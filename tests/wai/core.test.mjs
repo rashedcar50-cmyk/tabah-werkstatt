@@ -229,6 +229,26 @@ test('unknown, missing usage, overage and deadline retain entire lease', async (
     assert.deepEqual(f.events.at(-1), ['settle', null]);
   }
 });
+test('reservation committed after the deadline is settled at 0 without a provider call', async () => {
+  let calls = 0;
+  const f = fixture({
+    timeout: 30,
+    respond: () => {
+      calls++;
+      return response();
+    },
+  });
+  const access = f.db.access;
+  f.db.access = async (ctx, lease) => {
+    if (lease) await new Promise((resolve) => setTimeout(resolve, 60));
+    return access(ctx, lease);
+  };
+  assert.equal((await f.send()).status, 503);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(calls, 0);
+  assert.deepEqual(f.events.map((e) => e[0]), ['reserve', 'settle']);
+  assert.deepEqual(f.events.at(-1), ['settle', 0]);
+});
 
 test('stalled upload is cancelled and unlocked before 503, late completion cannot authenticate', async () => {
   let auth = 0, access = 0, cancelled = false, producer;

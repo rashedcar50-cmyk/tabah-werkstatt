@@ -104,10 +104,17 @@ async function chat(deps, b, token, signal) {
     amount: 2 * cost(model, maxInput, maxOutput),
     fingerprint: await fingerprint(key, ctx, b.message, b.lang),
   };
-  if ((await access(lease)).state !== 'new') fail('UNAVAILABLE');
+  signal.throwIfAborted();
+  // A reservation may commit after the deadline. Enter the settling block
+  // before any further abort check so it is released (0, no provider call)
+  // instead of staying reserved and blocking the user and workshop limits.
+  const reserved = await db.access(ctx, lease, signal);
+  if (reserved.code) fail(reserved.code);
+  if (reserved.state !== 'new') fail('UNAVAILABLE');
   let spent = 0, unknown = false, answer;
   const evidence = [];
   try {
+    signal.throwIfAborted();
     const input = [{ role: 'user', content: b.message }];
     for (let round = 0; round < 2; round++) {
       const body = {
