@@ -11,7 +11,8 @@
     wsaNotSent:'تعذّر إرسال البريد.',wsaNewMail:'تغيير بريد الدخول',wsaNewMailHint:'فقط إذا فقدت الورشة الوصول إلى بريدها. يُرسل بريد تعيين كلمة السر إلى العنوان الجديد.',
     wsaNewMailLbl:'بريد الدخول الجديد',wsaBadMail:'البريد غير صحيح.',wsaUsed:'هذا البريد مستخدم لحساب آخر.',wsaFail:'تعذّر التنفيذ. حاول مرة أخرى.',wsaForbidden:'هذه الصفحة لمالك المنصة فقط.',
     wsaWaBtn:'دعوة عبر واتساب',wsaWaTitle:'دعوة ورشة جديدة عبر واتساب',wsaWaNum:'رقم واتساب الورشة',wsaWaOwn:'رقمك (يظهر في الرسالة)',wsaWaName:'اسم الشخص (اختياري)',wsaWaOpen:'فتح واتساب',wsaWaBad:'رقم الواتساب غير صحيح.',wsaWaHint:'يفتح واتساب والرسالة جاهزة. لا شيء يُرسل حتى تضغط أنت «إرسال» في واتساب.',wsaPend:'ورشة بانتظار التحقق',wsaPendNd:'بدون بيانات شركة',wsaPendOpen:'فتح',
-    wsaEmpty:'لم تُدخل الورشة تفاصيلها بعد.',wsaSend:'إرسال',wsaNoPass:'لا أحد غير الورشة يعرف كلمة سرها أو يضعها.'};
+    wsaEmpty:'لم تُدخل الورشة تفاصيلها بعد.',wsaSend:'إرسال',wsaNoPass:'لا أحد غير الورشة يعرف كلمة سرها أو يضعها.',
+    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة'};
   const L=(k,de)=>{ try{ const v=t(k); if(v&&v!==k) return v; if(((db.settings||{}).uiLang)==='ar'&&AR[k]) return AR[k]; }catch(e){} return de; };
   const state={list:null,loading:false,error:'',open:{},ver:null,noData:[]};
   const dt=s=>{ if(!s) return ''; try{ return new Date(s).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(s); } };
@@ -105,10 +106,11 @@
         ${(w.logins||[]).map(l=>`<tr><td class="muted">${L('wsaLogin','Anmelde-E-Mail')}</td><td><bdi dir="ltr">${esc(l.email)}</bdi></td></tr>
         <tr><td class="muted">${L('wsaCreated','Angelegt')}</td><td>${esc(dt(l.createdAt))}</td></tr>
         <tr><td class="muted">${L('wsaLast','Letzte Anmeldung')}</td><td>${l.lastSignInAt?esc(dt(l.lastSignInAt)):L('wsaNever','noch nie')}</td></tr>`).join('')}
+        ${w.own?'':`<tr><td class="muted">${L('wsaSections','Bereiche')}</td><td>${featText(w.features)}</td></tr>`}
         <tr><td class="muted">${L('wsaBackup','Letzte Cloud-Sicherung')}</td><td>${w.backup?esc(dt(w.backup.takenAt))+' · '+total(w.backup.counts)+' '+L('wsaRows','Datensätze'):L('wsaNoBackup','noch keine')}</td></tr>
       </table>
       ${open?`<div class="wsa-more">${details}
-        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
+        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-feat="${esc(w.id)}">${L('wsaSectionsEdit','Bereiche wählen')}</button><button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
         <button type="button" class="btn small" data-wsa-mail="${esc(w.id)}">${L('wsaNewMail','Anmelde-E-Mail ändern')}</button></div>
         <div class="hint">${L('wsaNoPass','Niemand außer der Werkstatt kennt oder setzt ihr Passwort.')}</div>`}</div>`:''}
     </div>`;
@@ -138,6 +140,25 @@
     c.querySelectorAll('[data-wsa-open]').forEach(b=>b.onclick=()=>{ const k=b.dataset.wsaOpen; state.open[k]=!state.open[k]; draw(); });
     c.querySelectorAll('[data-wsa-reset]').forEach(b=>b.onclick=()=>resetMail(b.dataset.wsaReset));
     c.querySelectorAll('[data-wsa-mail]').forEach(b=>b.onclick=()=>newMail(b.dataset.wsaMail));
+    c.querySelectorAll('[data-wsa-feat]').forEach(b=>b.onclick=()=>editFeatures(b.dataset.wsaFeat));
+  }
+  // ---- Sections of a workshop (owner 20.12.2026, js/workshop-features.js). null = every section. ----
+  function featText(list){
+    if(!Array.isArray(list)) return L('wsaSectionsAll','alle Bereiche');
+    const F=window.WP&&WP.Features; if(!F) return '';
+    return esc([list.length?list.map(F.label).join(', '):L('wsaSectionsNone','nur Start, Hilfe, Einstellungen'), 'Teiltool'].join(' + '));
+  }
+  function editFeatures(cid){
+    const w=(state.list||[]).find(x=>x.id===cid)||{}, F=window.WP&&WP.Features; if(!F) return;
+    modal(L('wsaSectionsEdit','Bereiche wählen'),`<p><b>${esc(w.name||cid)}</b></p>${F.pickerHtml(Array.isArray(w.features)?w.features:null,'wsaf')}
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="wsafFree" style="width:auto;min-height:0;margin:0"${Array.isArray(w.features)?'':' checked'}> ${L('wsaSectionsFree','Ohne Auswahl: alle Bereiche, auch künftige')}</label>`,async()=>{
+      const free=$('#wsafFree')&&$('#wsafFree').checked;
+      const r=await call({action:'features',companyId:cid,features:free?null:F.readPicker('wsaf')});
+      if(r.error) return toast(L('wsaFail','Das hat nicht geklappt. Bitte erneut versuchen.'));
+      closeModal(); audit('workshop.features',(w.name||cid)+': '+(free?'*':(r.features||[]).join(',')));
+      toast('✓'); load();
+    },t('save'));
+    F.bindPicker('wsaf');
   }
   function resetMail(cid){
     const w=(state.list||[]).find(x=>x.id===cid)||{};

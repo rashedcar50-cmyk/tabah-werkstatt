@@ -31,6 +31,17 @@ function cors(origin: string | null) {
 }
 const clean = (v: unknown, max: number) =>
   String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+// Program sections the owner can choose per workshop (owner 20.12.2026; same keys as js/workshop-features.js).
+// Start page, help, settings and Teiltool are always there and are not stored.
+const FEATURES = ['customers', 'vehicles', 'repairs', 'appointments', 'estimates', 'invoices', 'purchases', 'important',
+  'inventory', 'employees', 'expenses', 'taxbook', 'journal', 'cashbook', 'reports', 'integrations', 'audit'];
+// null = no choice (every section); otherwise the known keys, each once, in menu order.
+const features = (v: unknown): string[] | null => {
+  if (v === null || v === undefined) return null;
+  if (!Array.isArray(v)) return null;
+  const want = new Set(v.map((x) => String(x)));
+  return FEATURES.filter((k) => want.has(k));
+};
 const EMAIL = /^[^@\s<>"',;]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\.[A-Za-z]{2,24}$/;
 
 Deno.serve(async (req) => {
@@ -69,11 +80,12 @@ Deno.serve(async (req) => {
   // Never customers, vehicles, orders or invoices; no bank data, no logo -- only what a
   // workshop prints on its letterhead, its login e-mail and when it last signed in.
   if (action === 'list') {
-    const [mem, profs, baks, users] = await Promise.all([
+    const [mem, profs, baks, users, feats] = await Promise.all([
       admin.from('company_memberships').select('company_id,user_id,role,active'),
       admin.from('workshop_profiles').select('company_id,profile,updated_at'),
       admin.from('workshop_backups').select('company_id,day,taken_at,counts').order('day', { ascending: false }).limit(3000),
       admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+      admin.from('workshop_features').select('company_id,features'),
     ]);
     if (mem.error || users.error) return reply(502, { error: 'list' });
     const byId = new Map((users.data?.users || []).map((u) => [u.id, u]));
@@ -82,7 +94,7 @@ Deno.serve(async (req) => {
     const ws: Record<string, Record<string, unknown>> = {};
     for (const m of mem.data || []) {
       const cid = String(m.company_id);
-      const w = ws[cid] || (ws[cid] = { id: cid, own: cid === HOME_COMPANY, name: '', active: false, logins: [], profile: {}, hasLogo: false, profileUpdatedAt: '', backup: null, backups: 0 });
+      const w = ws[cid] || (ws[cid] = { id: cid, own: cid === HOME_COMPANY, name: '', active: false, logins: [], profile: {}, hasLogo: false, profileUpdatedAt: '', backup: null, backups: 0, features: null });
       const u = byId.get(m.user_id);
       if (m.active) w.active = true;
       const meta = (u?.user_metadata as Record<string, unknown> | undefined)?.workshops as Record<string, { name?: string }> | undefined;
@@ -102,7 +114,25 @@ Deno.serve(async (req) => {
       w.backups = Number(w.backups || 0) + 1;
       if (!w.backup) w.backup = { day: b.day, takenAt: b.taken_at, counts: b.counts };
     }
+    for (const f of feats.data || []) {        // table missing (before migration 0023): every workshop shows "all"
+      const w = ws[String(f.company_id)]; if (w) w.features = features(f.features);
+    }
     return reply(200, { workshops: Object.values(ws) });
+  }
+
+  // ---- Sections of one workshop (owner 20.12.2026). features null = every section (row removed). ----
+  if (action === 'features') {
+    const cid = clean(body.companyId, 80);
+    if (!cid || cid === HOME_COMPANY || !/^[A-Za-z0-9_-]{1,64}$/.test(cid)) return reply(400, { error: 'input' });
+    const { data: rows } = await admin.from('company_memberships').select('company_id').eq('company_id', cid).limit(1);
+    if (!rows || !rows.length) return reply(404, { error: 'not_found' });
+    const list = features(body.features);
+    const res = list === null
+      ? await admin.from('workshop_features').delete().eq('company_id', cid)
+      : await admin.from('workshop_features').upsert({ company_id: cid, features: list, updated_at: new Date().toISOString() }, { onConflict: 'company_id' });
+    if (res.error) return reply(500, { error: 'features' });
+    console.log('workshop_features', cid, list === null ? 'all' : list.length);
+    return reply(200, { companyId: cid, features: list });
   }
 
   // ---- A workshop lost its password (or its mailbox): new "set your password" mail. ----
@@ -140,6 +170,7 @@ Deno.serve(async (req) => {
   const country = /^[A-Z]{2}$/.test(String(body.country || '')) ? String(body.country) : 'DE';
   const currency = /^[A-Z]{3}$/.test(String(body.currency || '')) ? String(body.currency) : 'EUR';
   if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });
+  const chosen = features(body.features);     // null when the owner ticked nothing in an older app version
 
   // Owner 16.12.2026, rule for an e-mail that already has a login:
   //  - the platform owner's own login and a signed/active or paused workshop: blocked (one workshop = one login);
@@ -163,15 +194,23 @@ Deno.serve(async (req) => {
       if (trial) return reply(200, { companyId: trial.company_id, kept: true, mailed: false });
       return reply(409, { error: 'email_in_use' });
     }
+    if (chosen !== null) {
+      const { error: fErr } = await admin.from('workshop_features').insert({ company_id: id, features: chosen });
+      if (fErr) return reply(500, { error: 'features' });
+    }
     const { error: exMemErr } = await admin.from('company_memberships')
       .insert({ company_id: id, user_id: existing.id, role: 'manager', active: true });
-    if (exMemErr) return reply(500, { error: 'membership', detail: exMemErr.message });
+    if (exMemErr) {
+      await admin.from('workshop_features').delete().eq('company_id', id);
+      return reply(500, { error: 'membership', detail: exMemErr.message });
+    }
     const { error: exUserErr } = await admin.auth.admin.updateUserById(existing.id, {
       password: crypto.randomUUID() + crypto.randomUUID(), email_confirm: true,
       user_metadata: { workshopName: name, workshops: { [id]: { name, country, currency } } },
     });
     if (exUserErr) {
       await admin.from('company_memberships').delete().eq('company_id', id).eq('user_id', existing.id);
+      await admin.from('workshop_features').delete().eq('company_id', id);
       return reply(500, { error: 'user', detail: exUserErr.message });
     }
     await admin.from('company_memberships').update({ active: false }).eq('user_id', existing.id).neq('company_id', id);
@@ -179,17 +218,26 @@ Deno.serve(async (req) => {
     console.log('workshop_created_existing_login', id, mailedEx ? 'mailed' : 'not_mailed');
     return reply(200, { companyId: id, mailed: mailedEx, existing: true });
   }
+  // Sections first: if they cannot be stored, nothing else happens (no invitation mail goes out).
+  if (chosen !== null) {
+    const { error: fErr } = await admin.from('workshop_features').insert({ company_id: id, features: chosen });
+    if (fErr) return reply(500, { error: 'features' });
+  }
   // Owner 04.12.2026: the new workshop gets the invitation mail (template "Invite user",
   // supabase/auth-templates/invite.html) with its name; the link opens "Passwort festlegen".
   const { data: made, error: userErr } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo: APP_URL,
     data: { workshopName: name, workshops: { [id]: { name, country, currency } } },
   });
-  if (userErr || !made?.user) return reply(500, { error: 'user', detail: userErr?.message || '' });
+  if (userErr || !made?.user) {
+    await admin.from('workshop_features').delete().eq('company_id', id);
+    return reply(500, { error: 'user', detail: userErr?.message || '' });
+  }
   const { error: memErr } = await admin.from('company_memberships')
     .insert({ company_id: id, user_id: made.user.id, role: 'manager', active: true });
   if (memErr) {
     await admin.auth.admin.deleteUser(made.user.id);
+    await admin.from('workshop_features').delete().eq('company_id', id);
     return reply(500, { error: 'membership', detail: memErr.message });
   }
 
