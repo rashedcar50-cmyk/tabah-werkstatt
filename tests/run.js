@@ -2927,6 +2927,14 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
       assert(/advisor-pack\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /advisor-pack\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'advisor pack is loaded and cached offline');
     }
 }
+// ---- Inter Cars direct order: one-time tickets for the server (owner 20.12.2026) ----
+{
+  const m22=fs.readFileSync(path.join(root,'supabase/migrations/0022_ic_order_tickets.sql'),'utf8');
+  assert(/revoke all on public\.ic_order_tickets from public, anon, authenticated, service_role;/.test(m22) && /enable row level security/.test(m22), 'migration 0022: nobody reads or writes order tickets directly');
+  assert(/revoke all on function public\.ic_order_ticket\(text, jsonb, numeric, text, text, int\) from public, anon, authenticated, service_role;/.test(m22) && !/grant execute on function public\.ic_order_ticket\(/.test(m22), 'migration 0022: only the database owner issues order tickets');
+  assert(/t\.state = 'open' and t\.expires_at > now\(\)/.test(m22) && /set state = 'taken'/.test(m22) && /where t\.id = p_ticket and t\.state = 'taken'/.test(m22), 'migration 0022: a ticket is taken once and its result recorded once');
+  assert(/interval '30 minutes'/.test(m22) && /between 1 and 20/.test(m22) && /max_total_gross <= 3000/.test(m22) && /not between 1 and 50/.test(m22) && /kind in \('vorschau','bestellung'\)/.test(m22), 'migration 0022: at most 30 minutes, 20 lines, 50 pieces per line, 3000 EUR per order');
+}
 await require('./integrity.js')(assert, root);
 await require('./review.js')(assert, root);
 await require('./expense-cash.js')(assert, root);

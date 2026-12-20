@@ -28,6 +28,7 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0016_fiskaly.sql | Requires 0015. fiscal_config, fiscal_clients, schema wp_edge (keep it out of the exposed schemas). Applied to production 13.12.2026. |
 | 0017_expense_originals.sql | Requires 0012 and 0014. Same original-document guard for expenses. Not applied yet. |
 | 0021_archive_intake.sql | Requires 0001 and 0020. Ticket table and three owner/service functions for the Edge Function archiv-ablage (adding archive files without the app). Applied to WerkPilot-TEST and production 20.12.2026 (owner approved). No foreign key: production companies.id is bigint, the workshop key is the text id of company_memberships. |
+| 0022_ic_order_tickets.sql | Inter Cars direct order: one-time tickets (vorschau / bestellung) issued only by the database owner; the server takes a ticket once and records the result (fahrzeugsuche/icbestellung.py in teiltool-intercars-sync). Applied to WerkPilot-TEST 20.12.2026; production only after the owner approves. |
 
 ## Upgrading an existing workshop
 
