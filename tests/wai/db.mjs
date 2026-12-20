@@ -1,5 +1,5 @@
 import { testEntry } from './entry.mjs';
-import postgres from 'npm:postgres@3.4.7';
+import postgres from 'postgres';
 import assert from 'node:assert/strict';
 import { ledger } from '../../supabase/functions/werkstatt-ai/ledger.mjs';
 import { handler } from '../../supabase/functions/werkstatt-ai/core.mjs';
@@ -37,7 +37,7 @@ const ctx = (company = 'a', user = actor) => ({ company, user, id: uuid() });
 const lease = { model: 'gpt-6-luna', tariff: 'test', fingerprint: 'a'.repeat(64), amount: 100 };
 const reserve = (c) => db.access(c, lease);
 const rows = async () => await sql`select * from werkstatt_ai_private.request`;
-const migration = async (name) => Deno.readTextFile('supabase/migrations/' + name + '.sql');
+const migration = (name) => Deno.readTextFile('supabase/migrations/' + name + '.sql');
 async function reset(global = 100000, tenant = 100000) {
   await sql`truncate werkstatt_ai_private.request`;
   await sql`update werkstatt_ai_private.budget set enabled=true,turn_cap=100,

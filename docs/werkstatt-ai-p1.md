@@ -35,9 +35,10 @@ Vom Repository-Stamm mit Node 22+, Deno 2, PostgreSQL 16 (initdb und pg_ctl im P
 
 ```sh
 node tests/run.js
-node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs
+node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
 deno check --node-modules-dir=none --no-lock supabase/functions/werkstatt-ai/index.ts
 deno lint supabase/functions/werkstatt-ai
+deno lint --config tests/wai/deno.json tests/wai/db.mjs tests/wai/tls.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
 deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
 bash tests/wai/db.sh
 bash tests/wai/tls.sh
@@ -97,5 +98,7 @@ WAI_MOCK_DB_URL='postgres://<testnutzer>:<testpasswort>@localhost:<port>/postgre
 ```
 
 **Geprüft (lokal, Deno 2.9.9, postgres.js 3.4.7, PostgreSQL 16).** Vertrauenswürdige CA und richtiger Name: TLSv1.3, `pg_stat_ssl.ssl = true`. Abgelehnt: fremde CA (UNABLE_TO_VERIFY_LEAF_SIGNATURE, auch mit `PGSSLMODE=disable` und `NODE_TLS_REJECT_UNAUTHORIZED=0` im Prozess), Zertifikat für anderen Host (ERR_TLS_CERT_ALTNAME_INVALID), selbstsigniert (DEPTH_ZERO_SELF_SIGNED_CERT), Server ohne TLS (ECONNRESET). Das echte `index.ts` als Unterprozess: mit vertrauenswürdiger CA TLS-Anmeldung im Serverlog; mit fremder CA oder falschem Host keine Anmeldung (503); ohne CA, mit `sslmode=disable`, IP-Host oder `NODE_TLS_REJECT_UNAUTHORIZED=0` DISABLED. 13 unsichere Konfigurationen liefern keinen Pool.
+
+**P1-4-CONFIG-FIX.** `dbOptions` wirft nie. Fehlerhafte Prozentkodierung in Nutzer, Passwort oder Datenbankname (z. B. `%zz`) ergab vorher einen URIError beim Start. Jetzt liefert sie null, und `index.ts` läuft weiter mit 503 DISABLED. Jeder PEM-Block in `WAI_MOCK_DB_CA` muss als X.509-Zertifikat mit CA-Kennzeichen lesbar sein. PEM-förmiger Unsinn, ein Blattzertifikat, abgeschnittene oder mehr als vier Blöcke ergeben ebenfalls DISABLED. Ein abgelaufenes CA-Zertifikat scheitert erst beim Handshake, also ebenfalls ohne Verbindung. Tests: `tests/wai/connect.test.mjs` (Einheit, synthetische Zertifikate ohne Schlüssel) und fünf zusätzliche `index.ts`-Startfälle in `tls.sh`. Die Testskripte beziehen den Treiber über `tests/wai/deno.json` (Import-Map, gleiche Version 3.4.7).
 
 **Weiter BLOCKED.** Nicht nachgewiesen sind TLS im echten Supabase-Edge-Runtime, die CA-Kette und der Hostname des Supabase-Poolers bzw. der Datenbank in einem isolierten Staging sowie Rotation der CA. Keine gehosteten Ressourcen gestartet.

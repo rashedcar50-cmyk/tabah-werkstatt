@@ -62,13 +62,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs
+      - run: node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
       - name: Isolated mock tests
         run: |
           npm install --prefix "$RUNNER_TEMP/wai" --no-audit --no-fund deno@2.9.9 playwright-core@1.66.1
           export PATH="$RUNNER_TEMP/wai/node_modules/.bin:$(pg_config --bindir):$PATH"
           deno check --node-modules-dir=none --no-lock supabase/functions/werkstatt-ai/index.ts
           deno lint supabase/functions/werkstatt-ai
+          deno lint --config tests/wai/deno.json tests/wai/db.mjs tests/wai/tls.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
           deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
           bash tests/wai/db.sh
           bash tests/wai/tls.sh

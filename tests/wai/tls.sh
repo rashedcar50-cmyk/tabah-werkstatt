@@ -39,5 +39,5 @@ pass=$(openssl rand -hex 24)
 psql -h "$work" -p "$port" -U postgres -qAt -v ON_ERROR_STOP=1 \
   -c "create role wai_tls login password '$pass'" >/dev/null
 export WAI_TLS_WORK="$work" WAI_TLS_PORT="$port" WAI_TLS_PASS="$pass"
-deno run --node-modules-dir=none --no-lock --allow-read="$work",. --allow-write="$work" --allow-env \
+deno run --config tests/wai/deno.json --node-modules-dir=none --no-lock --allow-read="$work",. --allow-write="$work" --allow-env \
   --allow-run=pg_ctl,psql,deno --allow-net=127.0.0.1,localhost tests/wai/tls.mjs

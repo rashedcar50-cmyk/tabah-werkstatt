@@ -1,6 +1,5 @@
 // P1-3-FIX-TLS handshake matrix against a disposable local PostgreSQL (see tls.sh). Synthetic CAs only.
-// deno-lint-ignore no-import-prefix -- same pinned driver as index.ts.
-import postgres from 'npm:postgres@3.4.7';
+import postgres from 'postgres';
 import assert from 'node:assert/strict';
 import { dbOptions } from '../../supabase/functions/werkstatt-ai/connect.mjs';
 
@@ -178,6 +177,11 @@ for (
     ['no CA', { WAI_MOCK_DB_URL: dbUrl() }],
     ['sslmode=disable', { WAI_MOCK_DB_URL: dbUrl('localhost', '?sslmode=disable'), WAI_MOCK_DB_CA: good }],
     ['IP host', { WAI_MOCK_DB_URL: dbUrl('127.0.0.1'), WAI_MOCK_DB_CA: good }],
+    ['malformed database %zz', { WAI_MOCK_DB_URL: `postgres://wai_tls:${pass}@localhost:${port}/%zz`, WAI_MOCK_DB_CA: good }],
+    ['malformed password %zz', { WAI_MOCK_DB_URL: `postgres://wai_tls:%zz@localhost:${port}/postgres`, WAI_MOCK_DB_CA: good }],
+    ['malformed user %zz', { WAI_MOCK_DB_URL: `postgres://%zz:${pass}@localhost:${port}/postgres`, WAI_MOCK_DB_CA: good }],
+    ['PEM-shaped garbage CA', { WAI_MOCK_DB_URL: dbUrl(), WAI_MOCK_DB_CA: '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----' }],
+    ['leaf certificate as CA', { WAI_MOCK_DB_URL: dbUrl(), WAI_MOCK_DB_CA: pem('server') }],
     ['NODE_TLS_REJECT_UNAUTHORIZED=0', { WAI_MOCK_DB_URL: dbUrl(), WAI_MOCK_DB_CA: good, NODE_TLS_REJECT_UNAUTHORIZED: '0' }],
   ]
 ) {
