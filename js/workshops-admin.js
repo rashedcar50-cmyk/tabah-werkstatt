@@ -12,7 +12,7 @@
     wsaNewMailLbl:'بريد الدخول الجديد',wsaBadMail:'البريد غير صحيح.',wsaUsed:'هذا البريد مستخدم لحساب آخر.',wsaFail:'تعذّر التنفيذ. حاول مرة أخرى.',wsaForbidden:'هذه الصفحة لمالك المنصة فقط.',
     wsaWaBtn:'دعوة عبر واتساب',wsaWaTitle:'دعوة ورشة جديدة عبر واتساب',wsaWaNum:'رقم واتساب الورشة',wsaWaOwn:'رقمك (يظهر في الرسالة)',wsaWaName:'اسم الشخص (اختياري)',wsaWaOpen:'فتح واتساب',wsaWaBad:'رقم الواتساب غير صحيح.',wsaWaHint:'يفتح واتساب والرسالة جاهزة. لا شيء يُرسل حتى تضغط أنت «إرسال» في واتساب.',wsaPend:'ورشة بانتظار التحقق',wsaPendNd:'بدون بيانات شركة',wsaPendOpen:'فتح',
     wsaEmpty:'لم تُدخل الورشة تفاصيلها بعد.',wsaSend:'إرسال',wsaNoPass:'لا أحد غير الورشة يعرف كلمة سرها أو يضعها.',
-    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة'};
+    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة',wsaTeiltool:'حساب Teiltool'};
   const L=(k,de)=>{ try{ const v=t(k); if(v&&v!==k) return v; if(((db.settings||{}).uiLang)==='ar'&&AR[k]) return AR[k]; }catch(e){} return de; };
   const state={list:null,loading:false,error:'',open:{},ver:null,noData:[]};
   const dt=s=>{ if(!s) return ''; try{ return new Date(s).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(s); } };
@@ -110,7 +110,7 @@
         <tr><td class="muted">${L('wsaBackup','Letzte Cloud-Sicherung')}</td><td>${w.backup?esc(dt(w.backup.takenAt))+' · '+total(w.backup.counts)+' '+L('wsaRows','Datensätze'):L('wsaNoBackup','noch keine')}</td></tr>
       </table>
       ${open?`<div class="wsa-more">${details}
-        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-feat="${esc(w.id)}">${L('wsaSectionsEdit','Bereiche wählen')}</button><button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
+        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-feat="${esc(w.id)}">${L('wsaSectionsEdit','Bereiche wählen')}</button>${window.WP&&WP.TTKonto?`<button type="button" class="btn small" data-wsa-tt="${esc(w.id)}">${L('wsaTeiltool','Teiltool-Konto')}</button>`:''}<button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
         <button type="button" class="btn small" data-wsa-mail="${esc(w.id)}">${L('wsaNewMail','Anmelde-E-Mail ändern')}</button></div>
         <div class="hint">${L('wsaNoPass','Niemand außer der Werkstatt kennt oder setzt ihr Passwort.')}</div>`}</div>`:''}
     </div>`;
@@ -141,6 +141,7 @@
     c.querySelectorAll('[data-wsa-reset]').forEach(b=>b.onclick=()=>resetMail(b.dataset.wsaReset));
     c.querySelectorAll('[data-wsa-mail]').forEach(b=>b.onclick=()=>newMail(b.dataset.wsaMail));
     c.querySelectorAll('[data-wsa-feat]').forEach(b=>b.onclick=()=>editFeatures(b.dataset.wsaFeat));
+    c.querySelectorAll('[data-wsa-tt]').forEach(b=>b.onclick=()=>{ const w=(state.list||[]).find(x=>x.id===b.dataset.wsaTt); if(w&&WP.TTKonto) WP.TTKonto.accountModal(w); });
   }
   // ---- Sections of a workshop (owner 20.12.2026, js/workshop-features.js). null = every section. ----
   function featText(list){

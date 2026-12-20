@@ -7,15 +7,20 @@ function newWorkshopModal(){
     <div class="field span2"><label>${t('address')}</label><input id="nwAddr"></div>
     <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${t('wsEmailHint')}</div></div>
     ${window.WP&&WP.Features?`<div class="field span2"><label>${((db.settings||{}).uiLang==='ar')?'أقسام البرنامج لهالورشة':'Bereiche dieser Werkstatt'}</label>${WP.Features.pickerHtml([],'nwf')}</div>`:''}
+    ${window.WP&&WP.TTKonto?`<div class="field span2">${WP.TTKonto.fieldsHtml('nwtk')}<div class="hint">${((db.settings||{}).uiLang==='ar')?'بيُفتح بإيميل الورشة فوق، بس لما يكون في إيميل.':'Wird mit der E-Mail der Werkstatt oben angelegt (nur mit E-Mail).'}</div></div>`:''}
     <div class="field span2"><div class="login-fail" id="nwErr" role="alert"></div></div>
   </div>`, async ()=>{
     const showErr=(k)=>{ const e=$('#nwErr'); if(e) e.textContent=t(k); toast(t(k)); };
+    const showText=(s)=>{ const e=$('#nwErr'); if(e){ e.textContent=s; if(e.scrollIntoView) e.scrollIntoView({block:'center'}); } toast(s); };
     const brand=$('#nwBrand').value.trim(), name=$('#nwName').value.trim();
     if(!brand && !name) return showErr('enterWsName');
     const email=$('#nwEmail').value.trim();
     if(email){
       // Real workshop: registered in the cloud with its own login.
       if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) return showErr('wsEmailBad');
+      // Owner 20.12.2026: the Teiltool account is checked before anything is created, opened right after.
+      const tk=(window.WP&&WP.TTKonto)?WP.TTKonto.readFields('nwtk'):{on:false};
+      if(tk.error) return showText(tk.error);
       const btn=$('#msave'); if(btn) btn.disabled=true;
       { const e=$('#nwErr'); if(e) e.textContent=''; }
       let res=null, err='';
@@ -25,6 +30,10 @@ function newWorkshopModal(){
         const r=await window.supabaseClient.functions.invoke('workshop-admin',{body:{name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features}});
         res=r.data; if(r.error){ err='offline'; try{ const j=await r.error.context.json(); err=j.error||err; }catch(e){} }
       }catch(e){ err='offline'; }
+      let shop=null;
+      if(res && res.companyId && !res.kept && tk.on){
+        try{ shop=await WP.TTKonto.createAccount(email,brand||name,tk); }catch(e){ shop={ok:false,text:String(e&&e.message||e)}; }
+      }
       if(btn) btn.disabled=false;
       if(!res || !res.companyId){ showErr(err==='email_in_use'?'wsEmailUsed':err==='forbidden'?'wsNotAllowed':'wsCloudFail'); const e=$('#nwErr'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); return; }
       audit('workshop.create', brand||name);
@@ -37,7 +46,8 @@ function newWorkshopModal(){
           :(res.mailed?T('Werkstatt „'+who+'“ angelegt. Die Einladung mit dem Link zum Festlegen des Passworts wurde an '+em+' gesendet.','تم إنشاء الورشة «'+who+'». أُرسلت دعوة تعيين كلمة السر إلى '+em+'.')
             :T('Werkstatt „'+who+'“ angelegt, aber die Mail an '+em+' konnte nicht gesendet werden. Bitte unter „Werkstätten“ auf „Neues Passwort senden“ drücken.','تم إنشاء الورشة «'+who+'» لكن تعذّر إرسال الإيميل إلى '+em+'. اضغط «أرسل كلمة سر جديدة» في صفحة الورش.'));
         const ok=res.kept?false:!!res.mailed;
-        modal(T('Neue Werkstatt','ورشة جديدة'),`<div class="${ok?'alert ok':'alert'}" style="margin:8px 0"><b>${ok?'✓ ':'⚠ '}</b>${msg}</div>`,()=>{ closeModal(); if(typeof render==='function') try{ render(); }catch(e){} },'OK');
+        const tt=shop?`<div class="${shop.ok?'alert ok':'alert'}" style="margin:8px 0"><b>${shop.ok?'✓ ':'⚠ '}</b>${WP.TTKonto.resultText(shop)}</div>`:'';
+        modal(T('Neue Werkstatt','ورشة جديدة'),`<div class="${ok?'alert ok':'alert'}" style="margin:8px 0"><b>${ok?'✓ ':'⚠ '}</b>${msg}</div>${tt}`,()=>{ closeModal(); if(typeof render==='function') try{ render(); }catch(e){} },'OK');
         const mc=$('#mcancel'); if(mc) mc.style.display='none';
       }
       return;
@@ -54,6 +64,7 @@ function newWorkshopModal(){
     session.company=co; closeModal(); render(); toast(t('wsAdded'));
   });
   if(window.WP&&WP.Features) WP.Features.bindPicker('nwf');
+  if(window.WP&&WP.TTKonto) WP.TTKonto.bindFields('nwtk');
 }
 window.newWorkshopModal=newWorkshopModal;
 // Everything of one workshop as a file on this device (also taken automatically before a restore).
