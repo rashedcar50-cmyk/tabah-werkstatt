@@ -2,7 +2,7 @@
 
 Auftrag WAI-2026-12-20-P0-P1 · main `dbf6712dc116765a92256cc9dcb67d0be9539c0c` · PWA 1.78.16
 
-**P1 gesperrt.** Im eingebundenen Library-Verzeichnis lagen keine Dateien. Auch in main, Drive und der verfügbaren Seitensuche waren
+**Historischer P0-Befund.** Die Dateien wurden anschließend nachgereicht. Für P1 gelten [Mock-Betrieb und aktueller Tarif](werkstatt-ai-p1.md). Im eingebundenen Library-Verzeichnis lagen keine Dateien. Auch in main, Drive und der verfügbaren Seitensuche waren
 `Werkstatt-AI-Codex-Claude-Starter-2026-12-20.zip` und
 `Werkstatt-AI-Implementierungsplan-2026-12-20.md` nicht auffindbar.
 Die folgenden Prüfkriterien stammen aus dem Auftrag und der Codeanalyse. Es wurde kein Referenzcode übernommen.
@@ -25,7 +25,7 @@ Die folgenden Prüfkriterien stammen aus dem Auftrag und der Codeanalyse. Es wur
 
 [Expense OCR](../supabase/functions/expense-ocr/index.ts#L97), purchase-ocr und vehicle-ocr nutzen serverseitig Responses mit dem String gpt-5.6. [Schein OCR](../supabase/functions/schein-ocr/index.ts#L94) nutzt Chat Completions. Keine Übernahme der Rohantwort-Protokollierung aus expense-ocr. Für den Assistenten ausschließlich Responses über Edge, Anbieterzugang nur im Server-Secret-Store.
 
-Öffentliche Modellseiten beim P0-Abruf, USD je Million Texttoken. Beide dokumentieren Responses, Function Calling und Structured Outputs.
+Historischer Vergleich ohne Verwendung im P1-Tarif. Öffentliche Modellseiten beim P0-Abruf, USD je Million Texttoken. Beide dokumentieren Responses, Function Calling und Structured Outputs.
 
 | Modell | Eingabe | Cache-Treffer | Ausgabe | Beispiel USD |
 | --- | ---: | ---: | ---: | ---: |

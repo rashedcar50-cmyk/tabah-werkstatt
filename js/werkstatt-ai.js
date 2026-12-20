@@ -1,0 +1,201 @@
+// Memory only. No chat history, backup, analytics or provider settings.
+(function (W) {
+  const WP = W.WP;
+  if (!WP.registerPage) return;
+  let dispose = () => {};
+  WP.hook('beforeRender', () => dispose());
+  WP.registerPage('werkstattai', () => {
+    dispose();
+    if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
+    const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
+    const ar = db.settings.uiLang === 'ar', lang = ar ? 'ar' : 'de';
+    const tr = (de, arabic) => ar ? arabic : de;
+    const root = document.getElementById('content');
+    const page = document.createElement('form');
+    page.className = 'wai';
+    page.dir = ar ? 'rtl' : 'ltr';
+    page.lang = lang;
+    root.replaceChildren(page);
+    function add(parent, tag, text, cls) {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    const header = add(page, 'header', '');
+    add(header, 'h1', 'Werkstatt AI');
+    add(header, 'span', tr('Simulation · 0 $', 'محاكاة · ٠ دولار'));
+    add(
+      page,
+      'small',
+      tr(
+        'Nur Testfragen. Keine Namen, Fahrzeug- oder Zahlungsdaten eingeben. Keine Live-Daten oder Buchungen.',
+        'للأسئلة التجريبية فقط. لا تُدخل أسماء أو بيانات سيارات أو دفع. لا توجد بيانات حية أو معاملات.',
+      ),
+    );
+    const usage = add(page, 'small', '');
+    const answer = add(page, 'output', '');
+    const label = add(page, 'label', tr('Testfrage', 'سؤال تجريبي'));
+    const input = add(label, 'textarea', '');
+    input.maxLength = 1000;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = tr('Beispiel: Text für einen Termin', 'مثال لطلب موعد');
+    const actions = add(page, 'footer', '');
+    const send = add(actions, 'button', tr('Senden', 'إرسال'), 'btn primary');
+    const stop = add(actions, 'button', tr('Stoppen', 'إيقاف'), 'btn ghost');
+    const retry = add(actions, 'button', tr('Status prüfen', 'تحقق من الحالة'), 'btn ghost');
+    stop.type = retry.type = 'button';
+    const status = add(page, 'p', '');
+    status.setAttribute('role', 'status');
+    let active = true, controller, pending, canRetry = false;
+    const current = () =>
+      active && page.isConnected && session === owner && owner.authId === uid &&
+      owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true;
+    const offline = tr('Offline. Bitte Verbindung prüfen.', 'لا يوجد اتصال. تحقّق من الشبكة.');
+    const unavailable = tr('Testdienst nicht verfügbar.', 'خدمة الاختبار غير متاحة.');
+    const unclear = tr('Ergebnis offen. Erst Status prüfen.', 'النتيجة غير مؤكدة. تحقّق من الحالة أولاً.');
+    const invalid = tr('Testfrage ohne persönliche Daten eingeben.', 'أدخل سؤالاً تجريبياً بلا بيانات شخصية.');
+    const errors = {
+      400: invalid,
+      401: tr('Bitte erneut anmelden.', 'سجّل الدخول مجدداً.'),
+      403: tr('Kein Zugriff.', 'لا تملك صلاحية الوصول.'),
+      429: tr('Limit erreicht.', 'تم بلوغ الحد.'),
+    };
+    function controls() {
+      stop.hidden = !controller;
+      retry.textContent = canRetry
+        ? tr('Erneut senden', 'إعادة الإرسال')
+        : tr('Status prüfen', 'تحقق من الحالة');
+      retry.hidden = !!controller || (!pending && status.textContent !== unavailable);
+      send.disabled = !!controller || !!pending || !navigator.onLine;
+      input.disabled = !!pending;
+    }
+    function cancel() {
+      controller?.abort();
+      controller = null;
+      status.textContent = navigator.onLine ? (pending ? unclear : unavailable) : offline;
+      controls();
+    }
+    const online = () => {
+      if (current()) run('usage');
+    };
+    const observer = new MutationObserver(() => {
+      if (!page.isConnected) close();
+    });
+    observer.observe(document.getElementById('app') || root, { childList: true, subtree: true });
+    function close() {
+      active = false;
+      controller?.abort();
+      pending = null;
+      input.value = '';
+      page.replaceChildren();
+      observer.disconnect();
+      W.removeEventListener('offline', cancel);
+      W.removeEventListener('online', online);
+      W.removeEventListener('pagehide', close);
+      document.getElementById('company')?.removeEventListener('change', close, true);
+      document.getElementById('logout')?.removeEventListener('click', close, true);
+      subscription?.unsubscribe();
+      if (dispose === close) dispose = () => {};
+    }
+    let subscription;
+    dispose = close;
+    W.addEventListener('offline', cancel);
+    W.addEventListener('online', online);
+    W.addEventListener('pagehide', close);
+    document.getElementById('company')?.addEventListener('change', close, true);
+    document.getElementById('logout')?.addEventListener('click', close, true);
+    subscription = sb?.auth.onAuthStateChange((event, s) => {
+      if (event === 'SIGNED_OUT' || s?.user?.id !== uid) close();
+    }).data.subscription;
+    async function run(action) {
+      if (!current() || controller) return;
+      if (!navigator.onLine) {
+        cancel();
+        return;
+      }
+      if (action === 'send') canRetry = false;
+      const ctl = controller = new AbortController();
+      const valid = () => current() && controller === ctl;
+      const timer = setTimeout(() => {
+        if (valid()) cancel();
+      }, 28000);
+      status.textContent = tr('Verbindung …', 'جارٍ الاتصال…');
+      controls();
+      try {
+        const auth = (await sb.auth.getSession()).data.session;
+        if (!valid()) return;
+        if (!uid || auth?.user?.id !== uid || !auth.access_token) {
+          close();
+          return;
+        }
+        const body = { company_id: company, ...(action === 'send' ? pending : { action }) };
+        if (action === 'status') body.request_id = pending.request_id;
+        const { data, error } = await sb.functions.invoke('werkstatt-ai', {
+          body,
+          signal: ctl.signal,
+          headers: { Authorization: 'Bearer ' + auth.access_token },
+        });
+        if (!valid()) return;
+        if (error) {
+          const code = error.context?.status;
+          if (action === 'send' && [400, 401, 403, 429].includes(code)) pending = null;
+          status.textContent = errors[code] || (pending ? unclear : unavailable);
+          return;
+        }
+        if (data?.mode !== 'mock' || data.request_id !== body.request_id || !data.quota) throw Error();
+        const q = data.quota;
+        usage.textContent = tr('Monat · Nachrichten', 'رسائل الشهر') + ' ' + q.used + ' / ' + q.limit +
+          (q.percent >= 70 ? ' · ' + tr('Auslastung', 'الاستهلاك') + ' ' + q.percent + '%' : '');
+        status.textContent = tr('Verbunden', 'متصل');
+        if (action === 'send') {
+          if (typeof data.answer !== 'string') throw Error();
+          answer.textContent = data.answer;
+          input.value = '';
+          pending = null;
+        } else if (action === 'status') {
+          if (data.state === 'missing') {
+            canRetry = true;
+            status.textContent = tr('Kein Eintrag. Erneut senden möglich.', 'لا يوجد سجل. يمكن إعادة الإرسال.');
+          } else if (data.state === 'settled') {
+            pending = null;
+            input.value = '';
+            status.textContent = tr(
+              'Abgeschlossen. Antwort nicht gespeichert.',
+              'اكتمل الطلب ولم تُحفظ الإجابة.',
+            );
+          } else status.textContent = unclear;
+        } else if (pending) status.textContent = unclear;
+      } catch {
+        if (valid()) status.textContent = pending ? unclear : unavailable;
+      } finally {
+        clearTimeout(timer);
+        if (valid()) {
+          controller = null;
+          controls();
+        }
+      }
+    }
+    stop.onclick = cancel;
+    retry.onclick = () => run(canRetry ? 'send' : pending ? 'status' : 'usage');
+    page.onsubmit = (e) => {
+      e.preventDefault();
+      if (!current() || controller || pending || !navigator.onLine) return;
+      const message = input.value.trim();
+      if (
+        !message ||
+        /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu
+          .test(message.normalize('NFKC'))
+      ) {
+        status.textContent = invalid;
+        return;
+      }
+      pending = { message, lang, request_id: crypto.randomUUID() };
+      answer.textContent = '';
+      run('send');
+    };
+    run('usage');
+  });
+})(window);

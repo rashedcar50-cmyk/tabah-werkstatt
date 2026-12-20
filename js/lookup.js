@@ -596,6 +596,7 @@ function isAccountant(){return session?.user?.role==='accountant'}
 function canEditBooks(){return canEdit() || isAccountant()}
 function roleCan(section){
  const r=session.user.role;
+ if(section==='werkstattai') return WP.features?.werkstattAI===true && ['manager','developer','office','mechanic'].includes(r);
  if(r==='developer') return true;
  // Sections the platform owner chose for this workshop (js/workshop-features.js, owner 20.12.2026).
  if(typeof WP!=='undefined' && WP.Features && !WP.Features.allowed(section)) return false;
