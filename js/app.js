@@ -91,7 +91,7 @@ function registerScreen(){
  <div class="field"><label>${t('newPasswordConfirm')}</label><input id="rgP2" type="password" autocomplete="new-password"></div>
  <div style="position:absolute;left:-5000px" aria-hidden="true"><input id="rgWeb" tabindex="-1" autocomplete="off"></div>
  <div id="rgCaptcha" style="margin:0 0 8px"></div>
- <p class="muted" style="margin:0 0 8px;font-size:.9em">${tx('Passwort: mindestens 8 Zeichen.','كلمة السر: 8 أحرف على الأقل.')}</p>
+ <p class="muted" style="margin:0 0 8px;font-size:.9em">${tx('Passwort: mindestens 4 Zeichen (Ziffern oder Buchstaben, keine Pflichtzeichen).','كلمة السر: 4 أحرف أو أرقام على الأقل، بدون رموز إجبارية.')}</p>
  <div class="login-fail" id="rgErr"></div>
  <button class="btn primary full" id="rgBtn">${tx('Registrieren','تسجيل')}</button>
  <p style="margin-top:14px"><a href="#" id="rgBack">${tx('Schon registriert? Anmelden','لديك حساب؟ تسجيل الدخول')}</a></p>
@@ -111,7 +111,7 @@ function registerScreen(){
   const err=$('#rgErr'), name=$('#rgName').value.trim(), mail=$('#rgMail').value.trim(), p1=$('#rgP1').value, p2=$('#rgP2').value;
   if(name.length<2){ err.textContent=tx('Bitte den Namen der Werkstatt eingeben.','أدخل اسم الورشة.'); return; }
   if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(mail)){ err.textContent=tx('Bitte eine gültige E-Mail-Adresse eingeben.','أدخل إيميلاً صحيحاً.'); return; }
-  if(p1.length<8){ err.textContent=tx('Das Passwort muss mindestens 8 Zeichen haben.','يجب ألا تقل كلمة السر عن 8 أحرف.'); return; }
+  if(p1.length<4){ err.textContent=tx('Das Passwort muss mindestens 4 Zeichen haben.','يجب ألا تقل كلمة السر عن 4 أحرف أو أرقام.'); return; }
   if(p1!==p2){ err.textContent=t('setPasswordMismatch'); return; }
   if(/^[0-9A-Za-z_-]{8,80}$/.test(tsKey) && !rgCaptchaToken){ err.textContent=tx('Bitte bestätigen Sie, dass Sie kein Roboter sind.','يرجى تأكيد أنك لست روبوتاً.'); return; }
   $('#rgBtn').disabled=true; err.textContent='';
@@ -153,7 +153,7 @@ function login(){
  applyUiLang();
  $('#app').innerHTML=`<div class="login-screen"><div class="login-card">
  <div class="brand-mark"><img class="app-logo login-logo" src="logo-tabah-werkstatt.png" alt="Tabah Werkstatt – Werkstattsoftware"></div>
- <div class="field"><label>${t('resetPasswordEmailLabel')}</label><input id="lu" type="email" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+ <div class="field"><label>${db.settings.uiLang==='ar'?'اسم المستخدم أو الإيميل':'Benutzername oder E-Mail'}</label><input id="lu" type="text" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
  <div class="field"><label>${t('pass')}</label><input id="lp" type="password" autocomplete="current-password"></div>
  <div class="field"><label>${t('language')}</label><select id="loginLang" class="lang-sel" data-lang="${esc(db.settings.uiLang||'de')}">${langOptions(db.settings.uiLang||'de')}</select></div>
  <button class="btn primary full" id="loginBtn">${t('login')}</button>
@@ -180,6 +180,10 @@ function login(){
   $('#loginBtn').disabled=true;
   let r;
   try{ r=await WP.CloudAuth.signInCloud(email, pass); } finally { $('#loginBtn').disabled=false; }
+  if(r && r.error && r.error.message==='locked'){
+    const mins=Number(r.error.minutes)||15, msg=db.settings.uiLang==='ar'?('محاولات غلط كتير. جرّب بعد '+mins+' دقيقة.'):('Zu viele falsche Versuche. Bitte in '+mins+' Minuten erneut versuchen.');
+    $('#loginErr').textContent=msg; return toast(msg);
+  }
   if(!r || !r.ok){ window._loginFails++; $('#loginErr').textContent=t('loginBad'); return toast(t('loginBad')); }
   window._loginFails=0;
   completeLogin(r.user);
@@ -263,6 +267,7 @@ function forgotPasswordModal(){
    <div class="modal-head"><h2>${t('resetPasswordTitle')}</h2><button type="button" class="btn ghost small" id="fpClose">✕</button></div>
    ${cloudAvailable?`
    <p class="muted" style="margin:0 0 12px">${t('resetPasswordHint')}</p>
+   <p class="muted" style="margin:0 0 12px">${db.settings.uiLang==='ar'?'إذا دخولك باسم مستخدم بدون إيميل: اطلب كلمة سر جديدة من Teiltool.':'Anmeldung mit Benutzername ohne E-Mail: ein neues Passwort vergibt Teiltool.'}</p>
    <div class="field"><label>${t('resetPasswordEmailLabel')}</label><input id="fpEmail" type="email" autocomplete="email" placeholder="name@example.com"></div>
    <div id="fpMsg" class="muted" style="margin:8px 0"></div>
    <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="fpSend">${t('resetPasswordSendBtn')}</button></div>
@@ -305,7 +310,7 @@ function passwordResetScreen(){
    <p class="muted" style="margin:0 0 12px">${hint}</p>
    <div class="field"><label>${t('newPassword')}</label><input id="rp1" type="password" autocomplete="new-password"></div>
    <div class="field"><label>${t('newPasswordConfirm')}</label><input id="rp2" type="password" autocomplete="new-password"></div>
-   <p class="muted" style="margin:0 0 8px;font-size:.9em">${tx('Mindestens 8 Zeichen.','8 أحرف على الأقل.')}</p>
+   <p class="muted" style="margin:0 0 8px;font-size:.9em">${tx('Mindestens 4 Zeichen.','4 أحرف أو أرقام على الأقل.')}</p>
    <div class="login-fail" id="rpErr"></div>
    <button class="btn primary full" id="rpSave">${tx('Passwort speichern und anmelden','حفظ كلمة السر والدخول')}</button>`;
   $('#app').innerHTML=`<div class="login-screen"><div class="login-card">
@@ -328,7 +333,7 @@ function passwordResetScreen(){
   }
   $('#rpSave').onclick=async()=>{
     const p1=$('#rp1').value, p2=$('#rp2').value, err=$('#rpErr');
-    if(!p1 || p1.length<8){ err.textContent=tx('Das Passwort muss mindestens 8 Zeichen haben.','يجب ألا تقل كلمة السر عن 8 أحرف.'); return; }
+    if(!p1 || p1.length<4){ err.textContent=tx('Das Passwort muss mindestens 4 Zeichen haben.','يجب ألا تقل كلمة السر عن 4 أحرف أو أرقام.'); return; }
     if(p1!==p2){ err.textContent=t('setPasswordMismatch'); return; }
     $('#rpSave').disabled=true;
     const r=await WP.CloudAuth.completePasswordReset(p1);

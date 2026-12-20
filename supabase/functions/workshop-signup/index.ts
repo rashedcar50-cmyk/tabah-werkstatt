@@ -11,6 +11,7 @@
 // so nobody can find out which e-mails are registered. If the membership or the trial row cannot be written,
 // the new login is removed again. Nothing personal is logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { MAX_PIN, MIN_PIN, pepperOf, setPin } from '../_shared/pin.ts';
 
 const APP_ORIGIN = 'https://werkstatt.teiltool24.de';
 const APP_URL = APP_ORIGIN + '/';
@@ -77,14 +78,16 @@ Deno.serve(async (req) => {
   const password = String(body.password ?? '');
   const country = /^[A-Z]{2}$/.test(String(body.country || '')) ? String(body.country) : 'DE';
   if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });
-  if (password.length < 8 || password.length > 72) return reply(400, { error: 'password' });
+  // Owner 20.12.2026: at least 4 characters, nothing required (see _shared/pin.ts and migration 0024).
+  if (password.length < MIN_PIN || password.length > MAX_PIN) return reply(400, { error: 'password' });
 
   const id = 'ws_' + Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
   const pub = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  // The auth server gets a long random password first; the short one is stored right after (setPin).
   const { data, error } = await pub.auth.signUp({
-    email, password,
+    email, password: crypto.randomUUID() + crypto.randomUUID(),
     options: { emailRedirectTo: APP_URL, data: { workshopName: name, workshops: { [id]: { name, country, currency: 'EUR' } } } },
   });
   if (error) return reply(error.status === 429 ? 429 : 400, { error: error.status === 429 ? 'rate' : 'signup' });
@@ -105,6 +108,14 @@ Deno.serve(async (req) => {
     await admin.from('company_memberships').delete().eq('company_id', id);
     await admin.auth.admin.deleteUser(user.id);
     return reply(500, { error: 'access' });
+  }
+  try {
+    await setPin(admin, await pepperOf(admin), user.id, password);
+  } catch {
+    await admin.from('workshop_access').delete().eq('company_id', id);
+    await admin.from('company_memberships').delete().eq('company_id', id);
+    await admin.auth.admin.deleteUser(user.id);
+    return reply(500, { error: 'password' });
   }
   console.log('workshop_signup', id);
   return reply(200, { ok: true });

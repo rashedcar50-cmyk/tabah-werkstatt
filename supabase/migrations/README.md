@@ -30,6 +30,7 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0021_archive_intake.sql | Requires 0001 and 0020. Ticket table and three owner/service functions for the Edge Function archiv-ablage (adding archive files without the app). Applied to WerkPilot-TEST and production 20.12.2026 (owner approved). No foreign key: production companies.id is bigint, the workshop key is the text id of company_memberships. |
 | 0022_ic_order_tickets.sql | Inter Cars direct order: one-time tickets (vorschau / bestellung) issued only by the database owner; the server takes a ticket once and records the result (fahrzeugsuche/icbestellung.py in teiltool-intercars-sync). Applied to WerkPilot-TEST 20.12.2026; production only after the owner approves. |
 | 0023_workshop_features.sql | Sections per workshop (owner 20.12.2026): which program sections a workshop sees; no row = every section. Written only by workshop-admin (platform owner); members read their own row. |
+| 0024_pin_login.sql | User name + short password (owner 20.12.2026): `login_names`, `pin_hashes`, `login_attempts` and a pepper in `private.pin_secret`; nothing readable by the app. The function `pin-auth` checks the short password (5 wrong tries lock a name 15 minutes) and hands out a long derived auth password. |
 
 ## Upgrading an existing workshop
 

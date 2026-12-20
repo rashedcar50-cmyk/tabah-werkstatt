@@ -14,6 +14,7 @@
 // leaves the server (Supabase provides it to the function as an env variable).
 // Nothing personal is logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { cleanName, internalEmail, isInternal, MAX_NAME, normName, pepperOf, pinOk, setName, setPin } from '../_shared/pin.ts';
 
 const APP_ORIGIN = 'https://werkstatt.teiltool24.de';
 const APP_URL = APP_ORIGIN + '/';
@@ -80,13 +81,15 @@ Deno.serve(async (req) => {
   // Never customers, vehicles, orders or invoices; no bank data, no logo -- only what a
   // workshop prints on its letterhead, its login e-mail and when it last signed in.
   if (action === 'list') {
-    const [mem, profs, baks, users, feats] = await Promise.all([
+    const [mem, profs, baks, users, feats, names] = await Promise.all([
       admin.from('company_memberships').select('company_id,user_id,role,active'),
       admin.from('workshop_profiles').select('company_id,profile,updated_at'),
       admin.from('workshop_backups').select('company_id,day,taken_at,counts').order('day', { ascending: false }).limit(3000),
       admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       admin.from('workshop_features').select('company_id,features'),
+      admin.from('login_names').select('user_id,name'),
     ]);
+    const nameOf = new Map(((names as any).data || []).map((n: any) => [String(n.user_id), String(n.name)]));
     if (mem.error || users.error) return reply(502, { error: 'list' });
     const byId = new Map((users.data?.users || []).map((u) => [u.id, u]));
     const KEYS = ['workshopBrand', 'workshopName', 'workshopAddress', 'workshopPhone', 'workshopEmail', 'workshopTaxId',
@@ -99,7 +102,7 @@ Deno.serve(async (req) => {
       if (m.active) w.active = true;
       const meta = (u?.user_metadata as Record<string, unknown> | undefined)?.workshops as Record<string, { name?: string }> | undefined;
       if (!w.name && meta && meta[cid]?.name) w.name = String(meta[cid].name);
-      (w.logins as unknown[]).push({ email: u?.email || '', role: m.role, active: !!m.active, createdAt: u?.created_at || '', lastSignInAt: u?.last_sign_in_at || '' });
+      (w.logins as unknown[]).push({ email: isInternal(u?.email || '') ? '' : (u?.email || ''), username: nameOf.get(String(m.user_id)) || '', role: m.role, active: !!m.active, createdAt: u?.created_at || '', lastSignInAt: u?.last_sign_in_at || '' });
     }
     for (const p of profs.data || []) {
       const w = ws[String(p.company_id)]; if (!w) continue;
@@ -135,6 +138,27 @@ Deno.serve(async (req) => {
     return reply(200, { companyId: cid, features: list });
   }
 
+  // ---- User name and short password of a workshop's login, set by the owner (owner 20.12.2026). No mail. ----
+  if (action === 'credentials') {
+    const cid = clean(body.companyId, 80);
+    if (!cid || cid === HOME_COMPANY) return reply(400, { error: 'input' });
+    const uname = cleanName(body.username), pin = String(body.pin ?? '');
+    if (!uname && !pin) return reply(400, { error: 'input' });
+    if (uname && (!normName(uname) || normName(uname).length > MAX_NAME)) return reply(400, { error: 'username' });
+    if (pin && !pinOk(pin)) return reply(400, { error: 'pin' });
+    const { data: rows } = await admin.from('company_memberships').select('user_id,role,active').eq('company_id', cid).eq('active', true);
+    const mgr = (rows || []).find((r) => r.role === 'manager') || (rows || [])[0];
+    if (!mgr) return reply(404, { error: 'not_found' });
+    const { data: others } = await admin.from('company_memberships').select('company_id').eq('user_id', mgr.user_id).neq('company_id', cid).eq('active', true).limit(1);
+    if (others && others.length) return reply(409, { error: 'shared_login' });
+    try {
+      if (uname && !(await setName(admin, mgr.user_id, uname))) return reply(409, { error: 'username_taken' });
+      if (pin) await setPin(admin, await pepperOf(admin), mgr.user_id, pin);
+    } catch { return reply(500, { error: 'save' }); }
+    console.log('workshop_credentials', cid, uname ? 'name' : '-', pin ? 'pin' : '-');
+    return reply(200, { companyId: cid, username: uname || undefined, pin: !!pin });
+  }
+
   // ---- A workshop lost its password (or its mailbox): new "set your password" mail. ----
   // Nobody at the platform ever knows or sets a workshop's password.
   if (action === 'reset_mail' || action === 'set_email') {
@@ -159,6 +183,7 @@ Deno.serve(async (req) => {
       to = next;
     }
     if (!to) return reply(404, { error: 'not_found' });
+    if (isInternal(to)) return reply(409, { error: 'no_mail' });   // a user-name login has no mailbox: never mail it
     const mailed = await sendReset(to);
     console.log('workshop_' + action, cid, mailed ? 'mailed' : 'not_mailed');
     return reply(200, { companyId: cid, email: to, mailed });
@@ -169,8 +194,53 @@ Deno.serve(async (req) => {
   const email = clean(body.email, 254).toLowerCase();
   const country = /^[A-Z]{2}$/.test(String(body.country || '')) ? String(body.country) : 'DE';
   const currency = /^[A-Z]{3}$/.test(String(body.currency || '')) ? String(body.currency) : 'EUR';
-  if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });
   const chosen = features(body.features);     // null when the owner ticked nothing in an older app version
+  const uname = cleanName(body.username), pin = String(body.pin ?? '');
+
+  // Owner 20.12.2026: the owner gives the workshop a user name and a password himself. No mail is sent; the
+  // e-mail is optional (without one the login gets an internal address nobody can receive mail at).
+  if (uname || pin) {
+    if (name.length < 2 || (email && !EMAIL.test(email))) return reply(400, { error: 'input' });
+    if (!normName(uname) || normName(uname).length > MAX_NAME) return reply(400, { error: 'username' });
+    if (!pinOk(pin)) return reply(400, { error: 'pin' });
+    const { data: taken } = await admin.from('login_names').select('user_id').eq('name_norm', normName(uname)).limit(1);
+    if (taken && taken.length) return reply(409, { error: 'username_taken' });
+    if (email) {
+      const { data: had } = await admin.rpc('auth_uid_by_email', { e: email });
+      if (had) return reply(409, { error: 'email_in_use' });
+    }
+    let pepper = '';
+    try { pepper = await pepperOf(admin); } catch { return reply(503, { error: 'not_configured' }); }
+    const cid = 'ws_' + Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (chosen !== null) {
+      const { error: fErr } = await admin.from('workshop_features').insert({ company_id: cid, features: chosen });
+      if (fErr) return reply(500, { error: 'features' });
+    }
+    const { data: made, error: userErr } = await admin.auth.admin.createUser({
+      email: email || internalEmail(), email_confirm: true, password: crypto.randomUUID() + crypto.randomUUID(),
+      user_metadata: { workshopName: name, workshops: { [cid]: { name, country, currency } } },
+    });
+    if (userErr || !made?.user) {
+      await admin.from('workshop_features').delete().eq('company_id', cid);
+      return reply(500, { error: 'user', detail: userErr?.message || '' });
+    }
+    const undo = async () => {
+      await admin.auth.admin.deleteUser(made.user.id);       // also removes its user name and password check
+      await admin.from('company_memberships').delete().eq('company_id', cid);
+      await admin.from('workshop_features').delete().eq('company_id', cid);
+    };
+    const { error: memErr } = await admin.from('company_memberships')
+      .insert({ company_id: cid, user_id: made.user.id, role: 'manager', active: true });
+    if (memErr) { await undo(); return reply(500, { error: 'membership' }); }
+    try {
+      if (!(await setName(admin, made.user.id, uname))) { await undo(); return reply(409, { error: 'username_taken' }); }
+      await setPin(admin, pepper, made.user.id, pin);
+    } catch { await undo(); return reply(500, { error: 'save' }); }
+    console.log('workshop_created_credentials', cid);
+    return reply(200, { companyId: cid, mailed: false, credentials: true, username: uname, email: email || '' });
+  }
+
+  if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });
 
   // Owner 16.12.2026, rule for an e-mail that already has a login:
   //  - the platform owner's own login and a signed/active or paused workshop: blocked (one workshop = one login);
