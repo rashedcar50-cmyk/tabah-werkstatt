@@ -44,5 +44,8 @@ auch wenn kein Browser mit angemeldeter App offen ist.
 Stand 20.12.2026: im Projekt **WerkPilot-TEST** veröffentlicht und geprüft (Ablage PDF und Foto, gleicher Name
 → 409 ohne Überschreiben, falscher Bereich / verbrauchtes / abgelaufenes / fremdes Ticket → 403, falscher
 Dateityp und Pfadtricks → 400, anon darf Tickets weder lesen noch ausstellen noch verwenden).
-In **Produktion** erst nach Freigabe des Inhabers: Migration 0021 anwenden, dann die Funktion veröffentlichen.
+In **Produktion** (WerkPilot) am 20.12.2026 nach Freigabe des Inhabers («1 موافق») angewendet und veröffentlicht
+(gleicher Code wie TEST). Abnahme ohne neue Datei: vorhandener Name → 409, fremdes Ticket → 403, falscher Typ → 400,
+anon gesperrt. Hinweis: In Produktion ist `companies.id` bigint; der Werkstattschlüssel ist die Text-ID aus
+`company_memberships` (z. B. `de`), daher prüft `archive_intake_ticket` die Werkstatt statt eines Fremdschlüssels.
 
