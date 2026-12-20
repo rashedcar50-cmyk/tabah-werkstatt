@@ -597,8 +597,11 @@ function canEditBooks(){return canEdit() || isAccountant()}
 function roleCan(section){
  const r=session.user.role;
  if(r==='developer') return true;
- // Teiltool catalogue: only once the owner opened it for workshops (WP.KATALOG_OPEN), never for the accountant.
- if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&WP.KATALOG_OPEN) && r!=='accountant';
+ // Sections the platform owner chose for this workshop (js/workshop-features.js, owner 20.12.2026).
+ if(typeof WP!=='undefined' && WP.Features && !WP.Features.allowed(section)) return false;
+ // Teiltool catalogue: once the owner opened it for workshops (WP.KATALOG_OPEN), and always in a workshop whose
+ // sections the owner chose ("Teiltool is always there"); never for the accountant.
+ if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&(WP.KATALOG_OPEN||(WP.Features&&WP.Features.chosen()))) && r!=='accountant';
  if(section==='supplierOrders') return false;
  if(section==='shopAdmin') return false;
  if(section==='workshops') return false;

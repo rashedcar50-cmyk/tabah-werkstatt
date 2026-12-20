@@ -914,25 +914,25 @@ function dashboard(){
  const kpi=(page,label,value,sub,dark)=>`<button type="button" class="d26-kpi${dark?' dark':''}" onclick="goPage('${page}')"><span class="k-l">${label}</span><span class="k-v">${value}</span><span class="k-s">${sub}</span></button>`;
  $('#content').innerHTML=head(t('todayBoard'))+`
  <div class="d26-kpis">
-  ${kpi('repairs',t('openJobs'),rep.length,newToday+' '+D26('dueToday'))}
-  ${kpi('repairs',t('carsInShop'),inside.length,waitParts+' '+D26('waitParts'))}
+  ${roleCan('repairs')?kpi('repairs',t('openJobs'),rep.length,newToday+' '+D26('dueToday')):''}
+  ${roleCan('repairs')?kpi('repairs',t('carsInShop'),inside.length,waitParts+' '+D26('waitParts')):''}
   ${roleCan('invoices')?kpi('invoices',D26('openInv'),money(unpaidSum),unpaid.length+' '+D26('unpaidN')):''}
-  ${kpi('appointments',t('todayAppts'),todayAp.length,t('openBtn'))}
+  ${roleCan('appointments')?kpi('appointments',t('todayAppts'),todayAp.length,t('openBtn')):''}
   ${roleCan('inventory')?kpi('inventory',t('lowStock'),low.length,t('openBtn')):''}
   ${roleCan('reports')?kpi('invoices',t('sales'),money(sales),session.user.role==='manager'?t('netApprox')+': '+money(sales-costs):t('openBtn'),true):''}
  </div>
  <div class="d26-cols">
-  <section class="d26-panel d26-main">
+  ${roleCan('repairs')?`<section class="d26-panel d26-main">
    <div class="d26-ph"><h2>${D26('jobsToday')}</h2><a href="#" onclick="goPage('repairs');return false">${D26('allJobs')}</a></div>
    ${inside.length?`<div class="d26-scroll"><table class="d26-table"><thead><tr><th>${D26('veh')}</th><th>${D26('cust')}</th><th>${D26('work')}</th><th>${D26('status')}</th></tr></thead><tbody>
    ${inside.map(r=>`<tr class="tap" onclick="openRepair('${r.id}')"><td><strong>${esc(vehicleName(r.vehicleId))}</strong></td><td>${esc((typeof customerOfVehicle==='function'&&customerOfVehicle(r.vehicleId)||{}).name||'–')}</td><td>${esc(dLabel(r.description||r.complaint||''))}${r.tech?`<div class="muted">${esc(dLabel(r.tech))}</div>`:''}</td><td><span class="status ${repairStatusClass(r.status)}">${esc(stLabel(r.status))}</span></td></tr>`).join('')}
    </tbody></table></div>`:`<p class="muted d26-empty">${t('noCarsInShop')}</p>`}
-  </section>
+  </section>`:''}
   <div class="d26-side">
    <section class="d26-panel"><h2 class="d26-cap">${D26('quick')}</h2>
     ${roleCan('invoices')?`<button type="button" class="d26-q" onclick="goPage('invoices')">${D26('qInv')}</button>`:''}
-    <button type="button" class="d26-q" onclick="goPage('customers')">${D26('qCust')}</button>
-    <button type="button" class="d26-q" onclick="goPage('vehicles')">${D26('qVeh')}</button>
+    ${roleCan('customers')?`<button type="button" class="d26-q" onclick="goPage('customers')">${D26('qCust')}</button>`:''}
+    ${roleCan('vehicles')?`<button type="button" class="d26-q" onclick="goPage('vehicles')">${D26('qVeh')}</button>`:''}
     <button type="button" class="d26-q dark" onclick="openTeiltool('')">${D26('qShop')}</button>
    </section>
    ${roleCan('invoices')?`<section class="d26-panel"><h2 class="d26-cap">${D26('unpaid')}</h2>
@@ -942,7 +942,7 @@ function dashboard(){
   </div>
  </div>
  ${low.length&&roleCan('inventory')?`<div class="alert tap" onclick="goPage('inventory')"><b>${t('stockAlert')}:</b> ${low.map(x=>esc(dLabel(x.name))+' ('+x.qty+')').join(' · ')}</div>`:''}
- ${due.length?`<div class="alert tap" onclick="goPage('vehicles')"><b>${t('maintDue')}:</b> ${due.map(v=>esc(v.plate||v.vin)+' '+Number(v.km)+' km').join(' · ')}</div>`:''}
+ ${due.length&&roleCan('vehicles')?`<div class="alert tap" onclick="goPage('vehicles')"><b>${t('maintDue')}:</b> ${due.map(v=>esc(v.plate||v.vin)+' '+Number(v.km)+' km').join(' · ')}</div>`:''}
  ${cloudSyncBannerHtml()}
  ${(roleCan('settings')&&window.WP&&WP.Quality&&WP.Quality.workshopLegalGaps().length)?`<div class="alert tap" onclick="goPage('settings')"><b>${t('legalGaps')}:</b> ${esc(WP.Quality.workshopLegalGaps().join(', '))}</div>`:''}
  ${!roleCan('reports')?'':(()=>{const list=issuedInvoices(); const teile=list.reduce((s,x)=>s+Number(x.parts||0),0); const leist=list.reduce((s,x)=>s+Number(x.labor||0),0); const vat=list.reduce((s,x)=>s+(Number(x.total||0)-Number(x.net||0)),0); const last=db.settings.lastBackup; const stale=!last||(Date.now()-new Date(last).getTime()>86400000);
@@ -953,9 +953,9 @@ function dashboard(){
   <div class="card tap" onclick="goPage('invoices')"><div class="muted">${t('vat19')}</div><div class="metric">${money(vat)}</div></div>
  </div></div>`+(stale?`<div class="alert tap" onclick="goPage('settings')">${t('backupWarn')}</div>`:'');
  })()}
- <div class="card" style="margin-top:12px"><b>${t('todayApptsTitle')}</b>
+ ${!roleCan('appointments')?'':`<div class="card" style="margin-top:12px"><b>${t('todayApptsTitle')}</b>
  ${todayAp.length?todayAp.map(a=>`<div class="today-item tap" onclick="goPage('appointments')"><div>${esc(a.time||'')} · ${esc(vehicleName(a.vehicleId))}<div class="muted">${esc(dLabel(a.note||''))} · ${esc(dLabel(a.tech||''))}</div></div><span class="status info">${esc(stLabel(a.status))}</span></div>`).join(''):`<p class="muted">${t('noApptsToday')}</p>`}
- </div>`;
+ </div>`}`;
 }
 function showSearchResults(q){
   const s=globalSearch(q);

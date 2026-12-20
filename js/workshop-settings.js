@@ -6,6 +6,7 @@ function newWorkshopModal(){
     <div class="field"><label>${t('currency')}</label><input id="nwCur" value="EUR"></div>
     <div class="field span2"><label>${t('address')}</label><input id="nwAddr"></div>
     <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${t('wsEmailHint')}</div></div>
+    ${window.WP&&WP.Features?`<div class="field span2"><label>${((db.settings||{}).uiLang==='ar')?'أقسام البرنامج لهالورشة':'Bereiche dieser Werkstatt'}</label>${WP.Features.pickerHtml([],'nwf')}</div>`:''}
     <div class="field span2"><div class="login-fail" id="nwErr" role="alert"></div></div>
   </div>`, async ()=>{
     const showErr=(k)=>{ const e=$('#nwErr'); if(e) e.textContent=t(k); toast(t(k)); };
@@ -19,7 +20,9 @@ function newWorkshopModal(){
       { const e=$('#nwErr'); if(e) e.textContent=''; }
       let res=null, err='';
       try{
-        const r=await window.supabaseClient.functions.invoke('workshop-admin',{body:{name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR'}});
+        // Owner 20.12.2026: the sections the owner ticked (js/workshop-features.js); Teiltool is always there.
+        const features=(window.WP&&WP.Features)?WP.Features.readPicker('nwf'):null;
+        const r=await window.supabaseClient.functions.invoke('workshop-admin',{body:{name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features}});
         res=r.data; if(r.error){ err='offline'; try{ const j=await r.error.context.json(); err=j.error||err; }catch(e){} }
       }catch(e){ err='offline'; }
       if(btn) btn.disabled=false;
@@ -50,6 +53,7 @@ function newWorkshopModal(){
     db.companies.push(co); db.settings.lastCompanyId=co.id; save();
     session.company=co; closeModal(); render(); toast(t('wsAdded'));
   });
+  if(window.WP&&WP.Features) WP.Features.bindPicker('nwf');
 }
 window.newWorkshopModal=newWorkshopModal;
 // Everything of one workshop as a file on this device (also taken automatically before a restore).
