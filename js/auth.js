@@ -33,14 +33,66 @@
     return location.origin + location.pathname;
   }
 
-  async function signInCloud(email, password){
+  // Owner 20.12.2026: sign in with a user name or the e-mail, password at least 4 characters, nothing required.
+  // The server function pin-auth checks the short password (5 wrong tries lock the name for 15 minutes) and
+  // hands out the long password the auth server knows (supabase/migrations/0024_pin_login.sql). A login that
+  // has no short password yet signs in the old way by e-mail and gets it stored right after (same password).
+  async function pinAuth(body){
     const sb = client();
-    if(!sb || !email) return {ok:false, skipped:true};
     try{
+      const r = await sb.functions.invoke('pin-auth', {body});
+      if(!r.error) return {ok:true, data:r.data||{}};
+      let j=null; try{ j=await r.error.context.json(); }catch(e){}
+      return {ok:false, status:(r.error.context&&r.error.context.status)||0, data:j||{}};
+    }catch(e){ return {ok:false, status:0, data:{}}; }
+  }
+  // The short password checked by pin-auth, then the long one at the auth server.
+  async function signInPin(name, pin){
+    const sb = client();
+    const p = await pinAuth({action:'login', name, pin});
+    if(!p.ok && p.data.error==='locked') return {ok:false, error:{message:'locked', minutes:p.data.minutes||15}};
+    if(!p.ok && p.data.error==='invalid') return {ok:false, error:{message:'Invalid login credentials'}};
+    if(p.ok && p.data.email && p.data.password){
+      const {data, error} = await sb.auth.signInWithPassword({email:p.data.email, password:p.data.password});
+      return error ? {ok:false, error} : {ok:true, user:data.user};
+    }
+    return {ok:false, legacy:!!(p.ok && p.data.legacy), email:(p.ok && p.data.email) || '', reachable:p.ok};
+  }
+  async function signInCloud(name, password){
+    const sb = client();
+    if(!sb || !name) return {ok:false, skipped:true};
+    try{
+      const first = await signInPin(name, password);
+      if(first.ok || first.error) return first;
+      // the old sign-in by e-mail (no short password stored yet, or the function cannot be reached)
+      const email = first.email || (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(name) ? name : '');
+      if(!email) return {ok:false, error:{message:first.reachable?'Invalid login credentials':'offline'}};
       const {data, error} = await sb.auth.signInWithPassword({email, password});
       if(error) return {ok:false, error};
+      // From now on the same password goes through pin-auth. Storing it ends this session (the auth server
+      // signs a login out everywhere when its password changes), so sign in again right away.
+      if(first.reachable && String(password).length>=4){
+        const set = await pinAuth({action:'set', pin:password});
+        if(set.ok){
+          const again = await signInPin(email, password);
+          return again.ok ? again : {ok:false, error:{message:'relogin'}};
+        }
+      }
       return {ok:true, user:data.user};
     }catch(e){ return {ok:false, error:e}; }
+  }
+  // Store a new password of the signed-in login (settings, set-password link) and sign in again with it.
+  async function setPassword(newPassword){
+    const sb = client();
+    let email = '';
+    try{ const {data} = await sb.auth.getUser(); email = (data && data.user && data.user.email) || ''; }catch(e){}
+    const p = await pinAuth({action:'set', pin:newPassword});
+    if(!p.ok) return {ok:false, error:{message:p.data.error||'offline'}};
+    if(email){
+      const again = await signInPin(email, newPassword);
+      if(!again.ok) return {ok:true, relogin:true};
+    }
+    return {ok:true};
   }
 
   // Session restore: a browser that is still signed in (until "logout") does
@@ -95,11 +147,7 @@
   async function changeCloudPassword(newPassword){
     const sb = client();
     if(!sb) return {ok:false, skipped:true};
-    try{
-      const {error} = await sb.auth.updateUser({password:newPassword});
-      if(error) return {ok:false, error};
-      return {ok:true};
-    }catch(e){ return {ok:false, error:e}; }
+    try{ return await setPassword(newPassword); }catch(e){ return {ok:false, error:e}; }
   }
 
   // Anti-enumeration by construction: Supabase's resetPasswordForEmail
@@ -214,8 +262,8 @@
       const {data:sessionData} = await sb.auth.getSession();
       if(!sessionData || !sessionData.session) return {ok:false, error:{message:'no-recovery-session'}};
       const email = sessionData.session.user && sessionData.session.user.email;
-      const {error} = await sb.auth.updateUser({password:newPassword});
-      if(error) return {ok:false, error};
+      const set = await setPassword(newPassword);
+      if(!set.ok) return {ok:false, error:set.error};
       window._wpRecoveryConfirmed=false; // one-time use, like the link itself
       window._wpRecoveryVerifiedTh='';
       return {ok:true, email};
@@ -227,7 +275,7 @@
   }
 
   W.CloudAuth = {
-    cloudAuthAvailable, signInCloud, signOutCloud, restoreCloudSession, loadMemberships,
+    cloudAuthAvailable, signInCloud, setPassword, signOutCloud, restoreCloudSession, loadMemberships,
     changeCloudPassword, requestPasswordReset, isRecoveryLink, linkInfo,
     completePasswordReset, clearRecoveryParamsFromUrl, redirectBase,
     signupLinkToken, confirmSignup, registerWorkshop

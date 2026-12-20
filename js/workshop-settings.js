@@ -5,7 +5,10 @@ function newWorkshopModal(){
     <div class="field"><label>${t('country')}</label><select id="nwCountry"><option value="DE">Deutschland</option><option value="AT">Österreich</option><option value="CH">Schweiz</option><option value="ES">España</option><option value="NL">Nederland</option></select></div>
     <div class="field"><label>${t('currency')}</label><input id="nwCur" value="EUR"></div>
     <div class="field span2"><label>${t('address')}</label><input id="nwAddr"></div>
-    <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${t('wsEmailHint')}</div></div>
+    <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'اسم المستخدم للورشة':'Benutzername der Werkstatt'}</label><input id="nwUser" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60"></div>
+    <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'كلمة السر (4 على الأقل)':'Passwort (mind. 4 Zeichen)'}</label><input id="nwPin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
+    <div class="field span2"><div class="hint">${((db.settings||{}).uiLang==='ar')?'بتعطي الورشة اسم المستخدم وكلمة السر بنفسك، وما بينبعت أي إيميل. بدونهم بينبعت للورشة إيميل دعوة متل قبل.':'Benutzername und Passwort geben Sie der Werkstatt selbst; es wird keine E-Mail gesendet. Ohne sie bekommt die Werkstatt wie bisher eine Einladung per E-Mail.'}</div></div>
+    <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${((db.settings||{}).uiLang==='ar')?'مع اسم مستخدم: اختياري، بس لازم لحساب Teiltool (عليه بتوصل الفواتير).':'Mit Benutzername freiwillig; nötig für das Teiltool-Konto (dorthin gehen die Rechnungen).'} ${t('wsEmailHint')}</div></div>
     ${window.WP&&WP.Features?`<div class="field span2"><label>${((db.settings||{}).uiLang==='ar')?'أقسام البرنامج لهالورشة':'Bereiche dieser Werkstatt'}</label>${WP.Features.pickerHtml([],'nwf')}</div>`:''}
     ${window.WP&&WP.TTKonto?`<div class="field span2">${WP.TTKonto.fieldsHtml('nwtk')}<div class="hint">${((db.settings||{}).uiLang==='ar')?'بيُفتح بإيميل الورشة فوق، بس لما يكون في إيميل.':'Wird mit der E-Mail der Werkstatt oben angelegt (nur mit E-Mail).'}</div></div>`:''}
     <div class="field span2"><div class="login-fail" id="nwErr" role="alert"></div></div>
@@ -15,19 +18,28 @@ function newWorkshopModal(){
     const brand=$('#nwBrand').value.trim(), name=$('#nwName').value.trim();
     if(!brand && !name) return showErr('enterWsName');
     const email=$('#nwEmail').value.trim();
-    if(email){
+    const uname=($('#nwUser')?$('#nwUser').value:'').trim(), upin=$('#nwPin')?$('#nwPin').value:'';
+    const arL=((db.settings||{}).uiLang==='ar');
+    if(email || uname || upin){
       // Real workshop: registered in the cloud with its own login.
-      if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) return showErr('wsEmailBad');
+      if(email && !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) return showErr('wsEmailBad');
+      // Owner 20.12.2026: user name without rules (even a single dot), password at least 4 characters.
+      if((uname||upin) && !uname) return showText(arL?'اكتب اسم المستخدم للورشة.':'Bitte den Benutzernamen eingeben.');
+      if((uname||upin) && upin.length<4) return showText(arL?'كلمة السر لازم تكون 4 أحرف أو أرقام على الأقل.':'Das Passwort braucht mindestens 4 Zeichen.');
+      if(uname.length>60) return showText(arL?'اسم المستخدم طويل كتير (60 حد أقصى).':'Der Benutzername ist zu lang (höchstens 60 Zeichen).');
       // Owner 20.12.2026: the Teiltool account is checked before anything is created, opened right after.
       const tk=(window.WP&&WP.TTKonto)?WP.TTKonto.readFields('nwtk'):{on:false};
       if(tk.error) return showText(tk.error);
+      if(tk.on && !email) return showText(arL?'حساب Teiltool بدّه إيميل الورشة (عليه بتوصل الفواتير). اكتب الإيميل أو شيل علامة حساب Teiltool.':'Das Teiltool-Konto braucht die E-Mail der Werkstatt (dorthin gehen die Rechnungen). Bitte E-Mail eingeben oder das Teiltool-Konto abwählen.');
       const btn=$('#msave'); if(btn) btn.disabled=true;
       { const e=$('#nwErr'); if(e) e.textContent=''; }
       let res=null, err='';
       try{
         // Owner 20.12.2026: the sections the owner ticked (js/workshop-features.js); Teiltool is always there.
         const features=(window.WP&&WP.Features)?WP.Features.readPicker('nwf'):null;
-        const r=await window.supabaseClient.functions.invoke('workshop-admin',{body:{name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features}});
+        const body={name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features};
+        if(uname){ body.username=uname; body.pin=upin; }
+        const r=await window.supabaseClient.functions.invoke('workshop-admin',{body});
         res=r.data; if(r.error){ err='offline'; try{ const j=await r.error.context.json(); err=j.error||err; }catch(e){} }
       }catch(e){ err='offline'; }
       let shop=null;
@@ -35,17 +47,21 @@ function newWorkshopModal(){
         try{ shop=await WP.TTKonto.createAccount(email,brand||name,tk); }catch(e){ shop={ok:false,text:String(e&&e.message||e)}; }
       }
       if(btn) btn.disabled=false;
-      if(!res || !res.companyId){ showErr(err==='email_in_use'?'wsEmailUsed':err==='forbidden'?'wsNotAllowed':'wsCloudFail'); const e=$('#nwErr'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); return; }
+      if(!res || !res.companyId){
+        if(err==='username_taken') return showText(arL?'اسم المستخدم هاد مستعمل لحساب تاني. اختار اسم تاني.':'Dieser Benutzername gehört schon zu einem anderen Konto. Bitte einen anderen wählen.');
+        if(err==='username'||err==='pin') return showText(arL?'اسم المستخدم أو كلمة السر غير صالحين.':'Benutzername oder Passwort ist nicht gültig.');
+        showErr(err==='email_in_use'?'wsEmailUsed':err==='forbidden'?'wsNotAllowed':'wsCloudFail'); const e=$('#nwErr'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); return; }
       audit('workshop.create', brand||name);
       closeModal();
       { const ar=((db.settings||{}).uiLang==='ar'), T=(de,a)=>ar?a:de, who=esc(brand||name), em=esc(email);
         // Owner 17.12.2026: the dialog closes and a clear confirmation says whether the mail went out.
-        const msg=res.kept?T('Diese E-Mail gehört einer Testwerkstatt. Ihr Zugang bleibt unverändert (gleicher Link, E-Mail, Passwort und Daten); es wurde keine neue Werkstatt angelegt.','هذا الإيميل لورشة تجريبية. حسابها يبقى كما هو (نفس الرابط والإيميل وكلمة السر والبيانات) ولم تُنشأ ورشة جديدة.')
+        const msg=res.credentials?T('Werkstatt „'+who+'“ angelegt. Anmeldung mit Benutzername „'+esc(res.username||uname)+'“ und dem Passwort, das Sie eingegeben haben. Es wurde keine E-Mail gesendet.','انعملت الورشة «'+who+'». الدخول باسم المستخدم «'+esc(res.username||uname)+'» وكلمة السر اللي كتبتها. ما انبعت أي إيميل.')
+          :res.kept?T('Diese E-Mail gehört einer Testwerkstatt. Ihr Zugang bleibt unverändert (gleicher Link, E-Mail, Passwort und Daten); es wurde keine neue Werkstatt angelegt.','هذا الإيميل لورشة تجريبية. حسابها يبقى كما هو (نفس الرابط والإيميل وكلمة السر والبيانات) ولم تُنشأ ورشة جديدة.')
           :res.existing?(res.mailed?T('Werkstatt angelegt. Der bisherige Zugang dieser E-Mail wurde beendet. Eine Mail mit dem Link zum Festlegen eines neuen Passworts wurde an '+em+' gesendet.','تم إنشاء الورشة. أُنهي الحساب السابق لهذا الإيميل، وأُرسل رابط تعيين كلمة سر جديدة إلى '+em+'.')
             :T('Werkstatt angelegt, aber die Mail an '+em+' konnte nicht gesendet werden. Bitte unter „Werkstätten“ auf „Neues Passwort senden“ drücken (nach einer Minute).','تم إنشاء الورشة لكن تعذّر إرسال الإيميل إلى '+em+'. اضغط «أرسل كلمة سر جديدة» في صفحة الورش بعد دقيقة.'))
           :(res.mailed?T('Werkstatt „'+who+'“ angelegt. Die Einladung mit dem Link zum Festlegen des Passworts wurde an '+em+' gesendet.','تم إنشاء الورشة «'+who+'». أُرسلت دعوة تعيين كلمة السر إلى '+em+'.')
             :T('Werkstatt „'+who+'“ angelegt, aber die Mail an '+em+' konnte nicht gesendet werden. Bitte unter „Werkstätten“ auf „Neues Passwort senden“ drücken.','تم إنشاء الورشة «'+who+'» لكن تعذّر إرسال الإيميل إلى '+em+'. اضغط «أرسل كلمة سر جديدة» في صفحة الورش.'));
-        const ok=res.kept?false:!!res.mailed;
+        const ok=res.credentials?true:res.kept?false:!!res.mailed;
         const tt=shop?`<div class="${shop.ok?'alert ok':'alert'}" style="margin:8px 0"><b>${shop.ok?'✓ ':'⚠ '}</b>${WP.TTKonto.resultText(shop)}</div>`:'';
         modal(T('Neue Werkstatt','ورشة جديدة'),`<div class="${ok?'alert ok':'alert'}" style="margin:8px 0"><b>${ok?'✓ ':'⚠ '}</b>${msg}</div>${tt}`,()=>{ closeModal(); if(typeof render==='function') try{ render(); }catch(e){} },'OK');
         const mc=$('#mcancel'); if(mc) mc.style.display='none';
@@ -246,7 +262,7 @@ function settings(){
      // Login-unification (2026-11-13): there is no local password left
      // to hash -- the account IS the cloud account, so "change password"
      // changes it there directly, the one real place it's checked.
-     if(np.length<6){ toast(t('setPasswordTooShort')); return render(); }
+     if(np.length<4){ toast(t('setPasswordTooShort')); return render(); }
      (async()=>{
        const r=await WP.CloudAuth.changeCloudPassword(np);
        if(r.ok) toast(t('saved')); else toast(t('linkCloudFailed'));
