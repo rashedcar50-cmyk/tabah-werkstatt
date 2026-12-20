@@ -625,3 +625,5 @@ select.lang-sel{box-shadow:inset 0 0 0 0 transparent}
 .pl24-panel{margin-top:8px}
 .pl24-eq td:first-child{white-space:nowrap;font-family:monospace}
 .pl24-eq{font-size:12px}
+/* Checkboxes show their tick (20.12.2026): the rule above removed the native look, so a ticked box looked empty. */
+html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-width:18px;min-height:0!important;padding:0!important;margin:0 4px;border-radius:3px;flex:0 0 18px;vertical-align:middle;accent-color:#c0602a}
