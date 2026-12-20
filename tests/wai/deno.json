@@ -1,5 +1,6 @@
 {
   "imports": {
+    "jose": "npm:jose@6.1.3",
     "postgres": "npm:postgres@3.4.7"
   }
 }

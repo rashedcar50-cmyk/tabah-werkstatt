@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { jwtVerify, SignJWT } from 'npm:jose@6.1.3';
+import { jwtVerify, SignJWT } from 'jose';
 import { edge } from '../../supabase/functions/werkstatt-ai/entry.ts';
 
 // Loopback-only Auth stand-in, with a new signing key per run. No project credentials.

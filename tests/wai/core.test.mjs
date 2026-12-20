@@ -25,7 +25,7 @@ function fixture(overrides = {}) {
       events.push(['access']);
       return { state, quota: { used: 1, limit: 100 } };
     },
-    settle(ctx, amount) {
+    settle(_ctx, amount) {
       events.push(['settle', amount]);
       state = amount === null ? 'uncertain' : 'settled';
       return state;

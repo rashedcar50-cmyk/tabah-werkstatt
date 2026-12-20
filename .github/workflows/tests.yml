@@ -69,7 +69,7 @@ jobs:
           export PATH="$RUNNER_TEMP/wai/node_modules/.bin:$(pg_config --bindir):$PATH"
           deno check --node-modules-dir=none --no-lock supabase/functions/werkstatt-ai/index.ts
           deno lint supabase/functions/werkstatt-ai
-          deno lint --config tests/wai/deno.json tests/wai/db.mjs tests/wai/tls.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
+          deno lint --config tests/wai/deno.json tests/wai
           deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
           bash tests/wai/db.sh
           bash tests/wai/tls.sh

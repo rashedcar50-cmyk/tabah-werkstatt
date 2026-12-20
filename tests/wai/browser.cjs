@@ -1,4 +1,5 @@
 // Isolated UI contract, all network requests intercepted. No real Auth or data.
+// Page callbacks use globalThis, which is the page's window in Chromium (also lint-clean under Deno rules).
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -28,38 +29,40 @@ const fs = require('node:fs');
           fs.readFileSync('js/lookup.js', 'utf8').match(/function roleCan\(section\)\{[\s\S]*?\n\}/)[0],
       });
       await page.evaluate((lang) => {
-        window.db = { settings: { uiLang: lang } };
-        window.session = {
+        globalThis.db = { settings: { uiLang: lang } };
+        globalThis.session = {
           authId: 'test',
           company: { id: 'a' },
           page: 'werkstattai',
           user: { role: 'manager' },
         };
-        window.calls = [];
+        globalThis.calls = [];
         const s = { user: { id: 'test' }, access_token: 'synthetic' };
-        window.features = { data: [], error: null };
-        window.supabaseClient = {
+        globalThis.features = { data: [], error: null };
+        globalThis.supabaseClient = {
           from: (table) => ({
             select: () => ({
               eq: (col, cid) => ({
-                limit: async () => {
-                  if (table !== 'workshop_features' || col !== 'company_id' || cid !== 'a') throw Error();
-                  return window.features;
-                },
+                // Same contract as the Supabase builder: a Promise that rejects on an unexpected query.
+                limit: () =>
+                  new Promise((resolve) => {
+                    if (table !== 'workshop_features' || col !== 'company_id' || cid !== 'a') throw Error();
+                    resolve(globalThis.features);
+                  }),
               }),
             }),
           }),
           auth: {
             getSession: () => ({ data: { session: s } }),
             onAuthStateChange: (fn) => {
-              window.authEvent = fn;
+              globalThis.authEvent = fn;
               return { data: { subscription: { unsubscribe() {} } } };
             },
           },
           functions: {
             async invoke(name, { body, headers }) {
               if (name !== 'werkstatt-ai' || headers.Authorization !== 'Bearer synthetic') throw Error();
-              window.calls.push(body);
+              globalThis.calls.push(body);
               const data = {
                 request_id: body.request_id,
                 mode: 'mock',
@@ -67,7 +70,7 @@ const fs = require('node:fs');
                 answer: '<img src=x onerror=alert()>',
                 state: 'missing',
               };
-              if (!body.action && window.delay) await new Promise((resolve) => window.finish = resolve);
+              if (!body.action && globalThis.delay) await new Promise((resolve) => globalThis.finish = resolve);
               return { data };
             },
           },
@@ -79,7 +82,7 @@ const fs = require('node:fs');
       // Fail closed: a workshop with an owner section choice, then a failed read, never shows the page.
       for (const rows of [{ data: [{ features: ['customers'] }], error: null }, { data: null, error: { message: 'x' } }]) {
         await page.evaluate(async (rows) => {
-          window.features = rows;
+          globalThis.features = rows;
           WP.features.werkstattAI = true;
           await WP.Features.load();
           WP.pages.werkstattai();
@@ -88,12 +91,12 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.wai').count(), 0);
       }
       await page.evaluate(async () => {
-        window.features = { data: [], error: null };
+        globalThis.features = { data: [], error: null };
         await WP.Features.load();
         WP.pages.werkstattai();
       });
       const input = page.locator('.wai textarea'), send = page.locator('.wai button').first();
-      await page.waitForFunction(() => window.calls.length === 1);
+      await page.waitForFunction(() => globalThis.calls.length === 1);
       assert.equal(await page.locator('.wai').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await input.fill('a@example.invalid');
@@ -106,34 +109,34 @@ const fs = require('node:fs');
       await page.context().setOffline(true);
       await page.waitForFunction(() => document.querySelector('.wai button').disabled);
       await page.context().setOffline(false);
-      await page.evaluate(() => window.delay = true);
+      await page.evaluate(() => globalThis.delay = true);
       await input.fill('Test');
       await send.click();
-      await page.waitForFunction(() => !!window.finish);
+      await page.waitForFunction(() => !!globalThis.finish);
       await page.locator('.wai button').nth(1).click();
       await page.locator('.wai button').last().click();
       assert.equal(await page.evaluate(() => calls.at(-1).action), 'status');
       await page.evaluate(() => {
-        window.delay = false;
-        window.finish();
+        globalThis.delay = false;
+        globalThis.finish();
       });
       await page.locator('.wai button').last().click();
       assert.equal(await page.evaluate(() => new Set(calls.slice(-3).map((c) => c.request_id)).size), 1);
       await page.evaluate(() => {
-        window.delay = true;
-        window.finish = null;
+        globalThis.delay = true;
+        globalThis.finish = null;
       });
       await input.fill('Test');
       await send.click();
-      await page.waitForFunction(() => !!window.finish);
+      await page.waitForFunction(() => !!globalThis.finish);
       await page.evaluate(() => {
         document.querySelector('#company').dispatchEvent(new Event('change'));
-        window.finish();
+        globalThis.finish();
       });
       assert.equal(await page.locator('.wai').innerText(), '');
       await page.evaluate(() => {
         WP.pages.werkstattai();
-        window.authEvent('SIGNED_OUT', null);
+        globalThis.authEvent('SIGNED_OUT', null);
       });
       assert.equal(await page.locator('textarea').count(), 0);
       assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
