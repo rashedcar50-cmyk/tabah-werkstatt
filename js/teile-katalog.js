@@ -60,6 +60,12 @@
     const parts=Object.keys(cart||{}).filter(v=>/^\d{6,20}$/.test(v) && cart[v].qty>0).map(v=>v+':'+Math.min(99, Math.floor(cart[v].qty)));
     return parts.length ? SHOP+'/cart/'+parts.join(',')+'?storefront=true' : '';
   }
+  // Quantity the shop accepts: articles sold only in pairs (answer "paar") go up to the next even number.
+  function fixQty(qty, paar){
+    let q=Math.min(99, Math.max(1, Math.floor(Number(qty)||1)));
+    if(paar){ q=Math.max(2, q); if(q%2) q=Math.min(98, q+1); }
+    return q;
+  }
   function cartSum(cart){
     let net=0, gross=0;
     Object.keys(cart||{}).forEach(v=>{ const c=cart[v], p=c.price||{}; net+=Number(p.netto||0)*c.qty; gross+=Number(p.brutto||0)*c.qty; });
@@ -146,6 +152,7 @@
     state.loading=L('Prüfe Preise und Verfügbarkeit …','جارٍ فحص الأسعار والتوفر …'); draw();
     const ids=found.map(m=>String(m.productId)).filter(id=>!state.avail[id]);
     for(let i=0;i<ids.length;i+=MAX) await loadAvailability({produkte:ids.slice(i,i+MAX)});
+    if(!state.availError) state.items=state.items.filter(it=>state.avail[it.key]);     // not on sale: left out
     state.loading=''; draw(); if(state.page===1) toResults();
   }
   async function byNumber(q){
@@ -189,7 +196,7 @@
         (state.catQ?'<p class="muted">'+e(L('Keine Kategorie gefunden.','ما في قسم بهالاسم.'))+'</p>':''))+'</div>';
   }
   function itemCard(it){
-    const a=state.avail[it.key]||null, qty=state.qty[it.key]||1;
+    const a=state.avail[it.key]||null, qty=fixQty(state.qty[it.key]||(a&&a.paar?2:1), a&&a.paar);
     const st=a?status(a.verfuegbar, qty):null, sx=st?statusText(st):null;
     const color={ok:'#1f7a3a', mid:'#9a6b00', no:'#b3261e'}[sx&&sx.cls]||'#666';
     const own=a&&a.werkstattpreis, price=own||(a&&a.preis);
@@ -204,12 +211,13 @@
         (a?'<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center">'+
             '<span style="font-size:1.15em"><b>'+money(price.netto)+'</b> '+e(L('netto','صافي'))+'</span>'+
             '<span class="muted">'+money(price.brutto)+' '+e(L('brutto','شامل الضريبة'))+(own?' · '+e(L('Shop','بالمتجر'))+' '+money(a.preis.brutto):'')+'</span>'+
+            (a.paar?'<span class="muted">'+e(L('Preis pro Stück · nur paarweise','السعر للقطعة · بتنباع زوج بس'))+'</span>':'')+
             (a.pfand?'<span class="muted">+ '+e(L('Altteilpfand','عربون القطعة القديمة'))+' '+money(a.pfand)+'</span>':'')+
           '</div>'+
           '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">'+
             '<span style="color:'+color+';font-weight:700">● '+e(sx.text)+'</span>'+
             '<span class="muted" style="font-size:12px">'+e(a.verfuegbar.quelle==='live'?L('gerade geprüft','مفحوص هلق'):L('Stand letzte Nacht','حسب بيانات الليلة'))+'</span>'+
-            '<label class="muted" style="font-size:12px">'+e(L('Menge','الكمية'))+' <input type="number" min="1" max="99" value="'+qty+'" data-tk-qty="'+e(it.key)+'" style="width:58px"></label>'+
+            '<label class="muted" style="font-size:12px">'+e(L('Menge','الكمية'))+' <input type="number" min="'+(a.paar?2:1)+'" step="'+(a.paar?2:1)+'" max="99" value="'+qty+'" data-tk-qty="'+e(it.key)+'" style="width:58px"></label>'+
             (st.code!=='nein'?'<button type="button" class="btn small'+(inCart?'':' primary')+'" data-tk-add="'+e(it.key)+'">'+e(inCart?L('Im Warenkorb ('+inCart.qty+')','بالسلة ('+inCart.qty+')'):L('In den Warenkorb','أضف للسلة'))+'</button>':'')+
           '</div>':
           (state.loading?'':'<div class="muted" style="margin-top:6px">'+e(state.availError||L('Preis und Verfügbarkeit nicht geladen.','السعر والتوفر ما انحملوا.'))+'</div>'))+
@@ -218,12 +226,13 @@
   function listBox(){
     if(state.mode!=='parts' && state.mode!=='number') return '';
     let list=state.items.slice();
-    if(state.onlyAvail) list=list.filter(it=>{ const a=state.avail[it.key]; return a && status(a.verfuegbar, state.qty[it.key]||1).code!=='nein'; });
+    const want=it=>{ const a=state.avail[it.key]; return fixQty(state.qty[it.key]||(a&&a.paar?2:1), a&&a.paar); };
+    if(state.onlyAvail) list=list.filter(it=>{ const a=state.avail[it.key]; return a && status(a.verfuegbar, want(it)).code!=='nein'; });
     const rank={morgen:0, spaeter:1, teil:2, nein:3};
     list.sort((x,y)=>{
       const a=state.avail[x.key], b=state.avail[y.key];
       if(!a||!b) return a?-1:b?1:0;
-      const sa=status(a.verfuegbar, state.qty[x.key]||1), sb=status(b.verfuegbar, state.qty[y.key]||1);
+      const sa=status(a.verfuegbar, want(x)), sb=status(b.verfuegbar, want(y));
       return (rank[sa.code]-rank[sb.code]) || ((sa.tage||0)-(sb.tage||0)) || (Number((a.werkstattpreis||a.preis).netto)-Number((b.werkstattpreis||b.preis).netto));
     });
     const title=state.mode==='parts'?(state.cat?state.cat.name:''):L('Nummer','الرقم')+' '+state.number;
@@ -270,10 +279,10 @@
     if($('tkCartGo')) $('tkCartGo').onclick=()=>{ const u=cartUrl(state.cart); if(u) W.open(u,'_blank','noopener'); };
     c.querySelectorAll('[data-tk-hit]').forEach(b=>b.onclick=()=>{ const v=state.kbaHits[Number(b.getAttribute('data-tk-hit'))]; if(v) setVehicle({id:String(v.vehicleId), label:vehicleLabel(v)}); });
     c.querySelectorAll('[data-tk-cat]').forEach(b=>b.onclick=()=>{ const cat=state.cats.find(x=>x.id===b.getAttribute('data-tk-cat')); if(cat) loadParts(cat, 1); });
-    c.querySelectorAll('[data-tk-qty]').forEach(i=>i.onchange=()=>{ state.qty[i.getAttribute('data-tk-qty')]=Math.min(99, Math.max(1, Math.floor(Number(i.value)||1))); draw(); });
+    c.querySelectorAll('[data-tk-qty]').forEach(i=>i.onchange=()=>{ const key=i.getAttribute('data-tk-qty'), a=state.avail[key]; state.qty[key]=fixQty(i.value, a&&a.paar); draw(); });
     c.querySelectorAll('[data-tk-add]').forEach(b=>b.onclick=()=>{
       const key=b.getAttribute('data-tk-add'), a=state.avail[key]; if(!a) return;
-      const qty=state.qty[key]||1, it=state.items.find(x=>x.key===key)||{};
+      const qty=fixQty(state.qty[key]||(a.paar?2:1), a.paar), it=state.items.find(x=>x.key===key)||{};
       state.cart[a.variante]={qty, title:[it.brand||a.marke, it.no||a.sku, it.name||a.titel].filter(Boolean).join(' '), price:a.werkstattpreis||a.preis};
       draw();
     });
@@ -290,7 +299,7 @@
     if(vehicleId) fromOwnVehicle(vehicleId);
   }
 
-  WP.Katalog={status, statusText, leaves, findLeaves, cartUrl, cartSum, open};
+  WP.Katalog={status, statusText, leaves, findLeaves, cartUrl, cartSum, fixQty, open};
   WP.pages=WP.pages||{}; WP.pages.ttKatalog=page;
   if(typeof module!=='undefined' && module.exports) module.exports=WP.Katalog;
 })(typeof window!=='undefined'?window:globalThis);
