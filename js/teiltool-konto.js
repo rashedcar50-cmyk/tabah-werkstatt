@@ -7,7 +7,7 @@
 (function(W){
   const WP=W.WP=W.WP||{};
   const API='https://teiltool-fahrzeugsuche.onrender.com';
-  const MIN=0, MAX=34;   // owner 20.12.2026: no own limit; from 35 % the workshop price would be above the shop price
+  const MIN=0, MAX=999;  // owner 20.12.2026: no limit, also above the shop price (from 35 % the order sets the price)
   const SEEN_KEY='tt_ws_orders_seen';
   const state={days:30,list:null,notes:[],loading:false,error:'',count:0,checked:0,timer:null};
   const ar=()=>{ try{ return ((db.settings||{}).uiLang)==='ar'; }catch(e){ return false; } };
@@ -43,7 +43,7 @@
     return `<div class="tk-box" id="${p}Box" style="border:1px solid #e3e8ee;border-radius:10px;padding:10px 12px">
       <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="${p}On" style="width:auto;min-height:0;margin:0"${o.on===false?'':' checked'}> ${T('Teiltool-Konto anlegen (Einkauf auf Rechnung)','افتح حساب Teiltool للورشة (شراء على الحساب)')}</label>
       <div id="${p}More" class="form-grid" style="margin-top:8px">
-        <div class="field"><label>${T('Marge der Werkstatt in %','نسبة الربح للورشة %')}</label><input id="${p}Marge" inputmode="numeric" dir="ltr" maxlength="2" placeholder="${T('z. B. 15','مثلاً 15')}" value="${e(o.marge==null?'':o.marge)}"><div class="hint">${T('0 bis 34 %. Darüber wäre der Werkstattpreis höher als der normale Shop-Preis.','من 0 لـ 34 %. أكتر من هيك بيصير سعر الورشة أغلى من سعر المتجر العادي.')}</div></div>
+        <div class="field"><label>${T('Marge der Werkstatt in %','نسبة الربح للورشة %')}</label><input id="${p}Marge" inputmode="numeric" dir="ltr" maxlength="3" placeholder="${T('z. B. 15','مثلاً 15')}" value="${e(o.marge==null?'':o.marge)}"><div class="hint">${T('Ganze Zahl ohne Grenze. Ab etwa 35 % liegt der Werkstattpreis über dem normalen Shop-Preis.','رقم صحيح بدون حد. من حوالي 35 % وطالع بيصير سعر الورشة أغلى من سعر المتجر العادي.')}</div></div>
         <div class="field"><label>${T('Telefon (optional)','الهاتف (اختياري)')}</label><input id="${p}Tel" inputmode="tel" dir="ltr" value="${e(o.telefon||'')}"></div>
         <div class="field span2"><label>${T('Lieferadresse: Straße und Nr.','عنوان التوصيل: الشارع والرقم')}</label><input id="${p}Str" value="${e(o.strasse||'')}"></div>
         <div class="field"><label>${T('PLZ','الرمز البريدي')}</label><input id="${p}Plz" inputmode="numeric" dir="ltr" value="${e(o.plz||'')}"></div>
@@ -63,8 +63,8 @@
     const on=document.getElementById(p+'On');
     if(!on||!on.checked) return {on:false};
     const raw=g('Marge').replace(/\s*%$/,'');
-    const marge=/^\d{1,2}$/.test(raw)?parseInt(raw,10):NaN;
-    if(!(marge>=MIN&&marge<=MAX)) return {error:T('Bitte die Marge der Werkstatt eingeben (0 bis 34 %).','اكتب نسبة الربح للورشة (من 0 لـ 34 %).')};
+    const marge=/^\d{1,3}$/.test(raw)?parseInt(raw,10):NaN;
+    if(!(marge>=MIN&&marge<=MAX)) return {error:T('Bitte die Marge der Werkstatt als ganze Zahl eingeben.','اكتب نسبة الربح للورشة كرقم صحيح.')};
     const str=g('Str'), plz=g('Plz'), ort=g('Ort'), tel=g('Tel');
     if((str||plz||ort)&&(str.length<3||!/^[A-Za-z0-9 -]{3,10}$/.test(plz)||ort.length<2))
       return {error:T('Bitte die Lieferadresse vollständig angeben (Straße, PLZ, Ort) oder leer lassen.','اكتب عنوان التوصيل كامل (الشارع، الرمز، المدينة) أو اتركه فاضي.')};
@@ -84,7 +84,7 @@
     if(!res.ok) return T('Teiltool-Konto: nicht angelegt – ','حساب Teiltool: لم يُفتح – ')+res.text+' '+T('(Unter „Werkstätten“ erneut versuchen.)','(جرّب مرة ثانية من صفحة «الورش».)');
     const d=res.data||{};
     const addr=d.adresse==='neu'?T('Lieferadresse gespeichert.','انحفظ عنوان التوصيل.'):d.adresse==='vorhanden'?T('Vorhandene Adresse bleibt.','العنوان الموجود بقي كما هو.'):T('Ohne Lieferadresse: nur Abholung.','بدون عنوان توصيل: استلام من المحل بس.');
-    return (d.neu?T('Teiltool-Konto angelegt','انفتح حساب Teiltool'):T('Vorhandenes Teiltool-Konto verknüpft','انربط حساب Teiltool الموجود'))+' · '+T('Marge','الربح')+' '+d.marge+' % ('+e(d.code||'')+'). '+addr;
+    return (d.neu?T('Teiltool-Konto angelegt','انفتح حساب Teiltool'):T('Vorhandenes Teiltool-Konto verknüpft','انربط حساب Teiltool الموجود'))+' · '+T('Marge','الربح')+' '+d.marge+' %'+(d.code?' ('+e(d.code)+')':d.aufschlag?T(' (über dem Shop-Preis)',' (فوق سعر المتجر)'):'')+'. '+addr;
   }
   // Workshops page: open or repair the account of an existing workshop.
   function accountModal(w){
