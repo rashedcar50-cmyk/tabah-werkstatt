@@ -6,4 +6,4 @@ work=$(mktemp -d /tmp/wai-pg.XXXXXXXX)
 initdb -U postgres --auth=trust -D "$work" --no-locale -E UTF8 >/dev/null
 pg_ctl -D "$work" -l "$work/log" -o "-c listen_addresses='' -k $work -c max_connections=140" start
 trap 'pg_ctl -D "$work" -m fast stop && rm -rf -- "$work"' EXIT
-deno run --node-modules-dir=none --no-lock --allow-read --allow-write="$work" --allow-env --allow-net tests/wai/db.mjs "$work"
+deno run --node-modules-dir=none --no-lock --allow-read --allow-write="$work" --allow-env --allow-net=127.0.0.1,unix:"$work/.s.PGSQL.5432" tests/wai/db.mjs "$work"

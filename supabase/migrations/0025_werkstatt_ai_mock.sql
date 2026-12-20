@@ -13,6 +13,15 @@ create table werkstatt_ai_private.entitlement (
   reason text not null check (reason in ('pilot','suspend','renew'))
 );
 
+-- Per authenticated principal, independent of company and budget rows.
+-- One fixed-size record, overwritten on the next window. No request content.
+create table werkstatt_ai_private.throttle (
+  actor uuid primary key,
+  started timestamptz not null default clock_timestamp(),
+  hits integer not null check (hits between 1 and 40)
+);
+alter table werkstatt_ai_private.throttle enable row level security;
+
 -- Empty scope is the platform. Positive simulated micro-USD limits are mandatory.
 create table werkstatt_ai_private.budget (
   scope text not null check (scope ~ '^[A-Za-z0-9_-]{0,64}$'),

@@ -86,10 +86,13 @@ async function chat(deps, b, token, signal) {
   const { db, model, key, respond = mock } = deps;
   const user = await deps.verify(token, signal);
   if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
+  signal.throwIfAborted();
+  if (await db.admit(user) !== true) fail('LIMIT');
+  signal.throwIfAborted();
   const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
   async function access(lease) {
     signal.throwIfAborted();
-    const result = await db.access(ctx, lease);
+    const result = await db.access(ctx, lease, signal);
     signal.throwIfAborted();
     if (result.code) fail(result.code);
     return result;
@@ -178,25 +181,38 @@ function aborted(signal) {
     else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
 }
-async function read(request) {
+async function read(request, signal) {
+  signal.throwIfAborted();
   const reader = request.body?.getReader();
   if (!reader) fail('BAD_REQUEST');
-  const data = new Uint8Array(12000);
-  let size = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (size + value.length > data.length) {
-      void reader.cancel().catch(() => {});
-      fail('BODY_LIMIT');
-    }
-    data.set(value, size);
-    size += value.length;
-  }
+  // cancel resolves pending reads even if the underlying source never
+  // resolves its own cancellation promise. Never wait for that promise.
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, size)));
-  } catch {
-    fail('BAD_REQUEST');
+    const data = new Uint8Array(12000);
+    let size = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      if (size + value.length > data.length) fail('BODY_LIMIT');
+      data.set(value, size);
+      size += value.length;
+    }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, size)));
+    } catch {
+      fail('BAD_REQUEST');
+    }
+  } catch (e) {
+    if (!signal.aborted) cancel();
+    throw e;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
   }
 }
 const statuses = new Map(
@@ -237,9 +253,9 @@ export function handler(deps) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deps.timeout ?? 25000);
     try {
-      const { signal } = controller;
+      const signal = AbortSignal.any([controller.signal, request.signal]);
       const result = await Promise.race([
-        read(request).then((b) => chat(deps, b, token, signal)),
+        read(request, signal).then((b) => chat(deps, b, token, signal)),
         aborted(signal),
       ]);
       return Response.json(result, { headers });

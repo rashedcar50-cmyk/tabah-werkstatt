@@ -13,6 +13,7 @@ function fixture(overrides = {}) {
   const events = [];
   let state = 'missing';
   const db = {
+    admit: () => true,
     access(ctx, lease) {
       assert.equal(ctx.user, actor);
       assert.equal(ctx.company, 'abc');
@@ -148,7 +149,7 @@ test('usage and request status never call provider or reserve', async () => {
 test('denial, quota, replay, DB outage fail closed', async () => {
   for (const [code, status] of [['DENIED', 403], ['LIMIT', 429], ['DUPLICATE', 409], ['DISABLED', 503]]) {
     let n = 0;
-    const f = fixture({ db: { access: () => ({ code }) }, respond: () => n++ });
+    const f = fixture({ db: { admit: () => true, access: () => ({ code }) }, respond: () => n++ });
     assert.equal((await f.send()).status, status);
     assert.equal(n, 0);
   }
@@ -226,5 +227,117 @@ test('unknown, missing usage, overage and deadline retain entire lease', async (
     assert.equal((await f.send()).status, 503);
     await new Promise((resolve) => setTimeout(resolve, 2));
     assert.deepEqual(f.events.at(-1), ['settle', null]);
+  }
+});
+
+test('stalled upload is cancelled and unlocked before 503, late completion cannot authenticate', async () => {
+  let auth = 0, access = 0, cancelled = false, producer;
+  const h = handler({
+    enabled: true,
+    model: 'gpt-6-luna',
+    key: 'x'.repeat(32),
+    timeout: 30,
+    verify() {
+      auth++;
+      return actor;
+    },
+    db: {
+      admit() {
+        access++;
+        return true;
+      },
+      access() {
+        access++;
+      },
+    },
+  });
+  const stream = new ReadableStream({
+    start(c) {
+      producer = c;
+      c.enqueue(new TextEncoder().encode('{'));
+    },
+    cancel() {
+      cancelled = true;
+      return new Promise(() => {});
+    },
+  });
+  const req = new Request(origin, {
+    method: 'POST',
+    duplex: 'half',
+    body: stream,
+    headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
+  });
+  const res = await h(req);
+  assert.equal(res.status, 503);
+  const observed = { cancelled, locked: req.body.locked };
+  try {
+    producer.enqueue(new TextEncoder().encode(JSON.stringify(body).slice(1)));
+    producer.close();
+  } catch (e) {
+    assert.ok(e instanceof TypeError);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual({ ...observed, auth, access }, { cancelled: true, locked: false, auth: 0, access: 0 });
+});
+
+test('upload reader released after oversized, malformed, errored and disconnected bodies', async () => {
+  const h = handler({
+    enabled: true,
+    model: 'gpt-6-luna',
+    key: 'x'.repeat(32),
+    verify() {
+      assert.fail();
+    },
+  });
+  for (const [kind, status] of [['large', 413], ['invalid', 400], ['error', 503], ['abort', 503]]) {
+    const ctl = new AbortController();
+    let cancelled = false;
+    const stream = new ReadableStream({
+      start(c) {
+        if (kind === 'large') c.enqueue(new Uint8Array(12001));
+        if (kind === 'invalid') {
+          c.enqueue(new Uint8Array([255]));
+          c.close();
+        }
+        if (kind === 'error') c.error(Error());
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const req = new Request(origin, {
+      method: 'POST',
+      duplex: 'half',
+      signal: ctl.signal,
+      body: stream,
+      headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json' },
+    });
+    const result = h(req);
+    if (kind === 'abort') ctl.abort();
+    assert.equal((await result).status, status);
+    assert.equal(req.body.locked, false);
+    if (kind === 'abort' || kind === 'large') assert.ok(cancelled);
+  }
+});
+
+test('verified endpoint throttle fails closed before any ledger access', async () => {
+  for (
+    const payload of [body, { company_id: 'abc', action: 'usage' }, {
+      company_id: 'abc',
+      action: 'status',
+      request_id: body.request_id,
+    }]
+  ) {
+    const f = fixture();
+    f.db.admit = (user) => {
+      assert.equal(user, actor);
+      return false;
+    };
+    assert.equal((await f.send(payload)).status, 429);
+    f.db.admit = () => {
+      throw Error('offline');
+    };
+    assert.equal((await f.send(payload)).status, 503);
+    assert.deepEqual(f.events, []);
   }
 });

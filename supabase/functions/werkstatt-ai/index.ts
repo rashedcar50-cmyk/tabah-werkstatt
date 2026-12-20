@@ -1,7 +1,6 @@
 // deno-lint-ignore no-import-prefix -- pinned like the fiscal Edge function, no shared import map.
 import postgres from 'npm:postgres@3.4.7';
-import { handler } from './core.mjs';
-import { ledger } from './ledger.mjs';
+import { edge } from './entry.ts';
 
 const env = Deno.env.get;
 const url = env('SUPABASE_URL');
@@ -19,20 +18,4 @@ const pool = enabled
   })
   : null;
 
-Deno.serve(handler({
-  enabled,
-  origin: env('WAI_ORIGIN'),
-  key: env('WAI_FINGERPRINT_KEY'),
-  model: env('WAI_MOCK_MODEL'),
-  db: pool && ledger(pool),
-  async verify(token: string, signal: AbortSignal) {
-    const response = await fetch(new URL('/auth/v1/user', url!), {
-      headers: { apikey: anon!, Authorization: 'Bearer ' + token },
-      signal,
-      redirect: 'error',
-    });
-    if (response.status === 401 || response.status === 403) return null;
-    if (!response.ok) throw Error('AUTH_UNAVAILABLE');
-    return (await response.json()).id;
-  },
-}));
+Deno.serve(edge(env, pool));
