@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/wai/core.test.mjs
+      - run: node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs
       - name: Isolated mock tests
         run: |
           npm install --prefix "$RUNNER_TEMP/wai" --no-audit --no-fund deno@2.9.9 playwright-core@1.66.1
@@ -71,4 +71,5 @@ jobs:
           deno lint supabase/functions/werkstatt-ai
           deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
           bash tests/wai/db.sh
+          bash tests/wai/tls.sh
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/browser.cjs

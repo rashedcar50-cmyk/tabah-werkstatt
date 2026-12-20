@@ -52,7 +52,8 @@
     let active = true, controller, pending, canRetry = false;
     const current = () =>
       active && page.isConnected && session === owner && owner.authId === uid &&
-      owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true;
+      owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true &&
+      roleCan('werkstattai') === true;
     const offline = tr('Offline. Bitte Verbindung prüfen.', 'لا يوجد اتصال. تحقّق من الشبكة.');
     const unavailable = tr('Testdienst nicht verfügbar.', 'خدمة الاختبار غير متاحة.');
     const unclear = tr('Ergebnis offen. Erst Status prüfen.', 'النتيجة غير مؤكدة. تحقّق من الحالة أولاً.');

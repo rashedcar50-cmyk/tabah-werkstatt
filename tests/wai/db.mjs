@@ -283,6 +283,161 @@ try {
   );
   assert.deepEqual((await rows()).map((r) => r.state).sort(), ['settled', 'uncertain']);
   console.log('HTTP → real ledger → mock → settlement OK');
+
+  // P1-3-FIX: manual orphan recovery. Owner connection only, one named row, full charge kept.
+  const quarantine = (c, ref = 'incident-WAI-0001') =>
+    sql`select werkstatt_ai_private.quarantine_reserved(${c.company},${c.user},${c.id},${ref}) as state`;
+  const age = (c) =>
+    sql`update werkstatt_ai_private.request set created_at=created_at-interval '16 minutes' where request_id=${c.id}`;
+  const charged = async () =>
+    (await sql`select period::text,company_id,sum(coalesce(actual,reserved))::int as cost,count(*)::int as turns
+      from werkstatt_ai_private.request group by 1,2 order by 1,2`).map((r) => ({ ...r }));
+  await reset();
+  await sql`truncate werkstatt_ai_private.throttle`;
+  const orphanA = ctx(), orphanB = ctx();
+  assert.equal((await reserve(orphanA)).state, 'new');
+  assert.equal((await reserve(orphanB)).state, 'new');
+  assert.equal((await reserve(ctx())).code, 'LIMIT', 'two orphans block the user');
+  await assert.rejects(quarantine(orphanA), (e) => e.code === 'P0002', 'young reservation is never touched');
+  await age(orphanA);
+  for (const ref of [null, '', 'short', 'Kunde Max Mustermann', 'x'.repeat(81)]) {
+    await assert.rejects(quarantine(orphanA, ref), (e) => e.code === '22023');
+  }
+  for (const role of ['wai_runner', 'authenticated', 'service_role', 'anon']) {
+    await assert.rejects(
+      sql.begin(async (tx) => {
+        await tx.unsafe('set local role ' + role);
+        await tx`select werkstatt_ai_private.quarantine_reserved(${orphanA.company},${orphanA.user},${orphanA.id},'incident-WAI-0001')`;
+      }),
+      (e) => e.code === '42501',
+      role,
+    );
+  }
+  await assert.rejects(
+    restricted`select werkstatt_ai_private.quarantine_reserved(${orphanA.company},${orphanA.user},${orphanA.id},'incident-WAI-0001')`,
+    (e) => e.code === '42501',
+  );
+  const before = await charged(), quotaBefore = (await db.access(orphanA)).quota;
+  assert.equal((await quarantine(orphanA))[0].state, 'uncertain');
+  assert.deepEqual(await charged(), before, 'full lease still charged, same period and workshop');
+  assert.deepEqual((await db.access(orphanA)).quota, quotaBefore);
+  assert.equal((await db.access(orphanA)).state, 'uncertain');
+  const [kept] = await sql`select actual,reserved,recovery_ref from werkstatt_ai_private.request where request_id=${orphanA.id}`;
+  assert.deepEqual({ ...kept }, { actual: null, reserved: 100, recovery_ref: 'incident-WAI-0001' });
+  assert.deepEqual(await reserve(orphanA), { code: 'DUPLICATE' }, 'no replay of the same request');
+  assert.equal((await db.access(orphanA, { ...lease, fingerprint: 'c'.repeat(64) })).code, 'CONFLICT');
+  assert.equal(await db.settle(orphanA, 0), undefined, 'late settlement cannot release the charge');
+  assert.equal(await db.settle(orphanA, null), undefined);
+  await assert.rejects(quarantine(orphanA), (e) => e.code === 'P0002', 'only once');
+  assert.deepEqual(await charged(), before);
+  assert.equal((await reserve(ctx())).state, 'new', 'one slot freed, nothing else');
+  assert.equal((await reserve(ctx())).code, 'LIMIT');
+  const done = ctx('b', people[2]);
+  assert.equal((await reserve(done)).state, 'new');
+  assert.equal(await db.settle(done, 40), 'settled');
+  await age(done);
+  await assert.rejects(quarantine(done), (e) => e.code === 'P0002', 'settled rows untouched');
+  // Race with a late worker: exactly one transition wins, the charge is never lowered by recovery.
+  await reset();
+  let settledWins = 0, quarantineWins = 0;
+  for (let i = 0; i < 30; i++) {
+    const c = ctx('a', people[10 + i]);
+    assert.equal((await reserve(c)).state, 'new');
+    await age(c);
+    // Same row, both queued on its lock; the stagger lets each side win some rounds.
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const [s, q] = await Promise.allSettled([
+      db.settle(c, 7),
+      pause(i % 3 === 0 ? 0 : i % 3 === 1 ? 3 : 25).then(() => quarantine(c)),
+    ]);
+    const [row] = await sql`select state,actual from werkstatt_ai_private.request where request_id=${c.id}`;
+    if (s.value === 'settled') {
+      settledWins++;
+      assert.equal(q.status, 'rejected');
+      assert.deepEqual({ ...row }, { state: 'settled', actual: 7 });
+    } else {
+      quarantineWins++;
+      assert.equal(s.value, undefined);
+      assert.equal(q.status, 'fulfilled');
+      assert.deepEqual({ ...row }, { state: 'uncertain', actual: null });
+    }
+  }
+  assert.equal(settledWins + quarantineWins, 30);
+  // Deterministic both orders: hold the row lock, queue one side first (seen waiting), then the other.
+  const holder = postgres({ host, user: 'postgres', database: 'postgres', port: 5432, max: 1, onnotice: () => {} });
+  const waiters = async (n) => {
+    for (let i = 0;; i++) {
+      const [w] = await sql`select count(*)::int as n from pg_stat_activity
+        where wait_event_type='Lock' and query like '%werkstatt_ai_private.%'`;
+      if (w.n >= n) return;
+      assert.ok(i < 400, 'not queued on the row lock');
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  try {
+    for (const first of ['settle', 'quarantine']) {
+      const c = ctx('a', people[50 + (first === 'settle' ? 0 : 1)]);
+      assert.equal((await reserve(c)).state, 'new');
+      await age(c);
+      let s, q;
+      await holder.begin(async (tx) => {
+        await tx`select 1 from werkstatt_ai_private.request where request_id=${c.id} for update`;
+        if (first === 'settle') {
+          s = db.settle(c, 7);
+          await waiters(1);
+          q = quarantine(c).then(() => 'ok', (e) => e.code);
+        } else {
+          q = quarantine(c).then(() => 'ok', (e) => e.code);
+          await waiters(1);
+          s = db.settle(c, 7);
+        }
+        await waiters(2);
+      });
+      const [sv, qv] = await Promise.all([s, q]);
+      const [row] = await sql`select state,actual from werkstatt_ai_private.request where request_id=${c.id}`;
+      if (first === 'settle') {
+        assert.deepEqual([sv, qv, row.state, row.actual], ['settled', 'P0002', 'settled', 7]);
+      } else {
+        assert.deepEqual([sv, qv, row.state, row.actual], [undefined, 'ok', 'uncertain', null]);
+      }
+    }
+  } finally {
+    await holder.end();
+  }
+  // An orphan from the previous month stays charged in that month only.
+  await reset();
+  const prev = ctx();
+  await reserve(prev);
+  await sql`insert into werkstatt_ai_private.budget select scope,period-interval '1 month',cap,turn_cap,enabled
+    from werkstatt_ai_private.budget on conflict do nothing`;
+  await sql`update werkstatt_ai_private.request set period=period-interval '1 month' where request_id=${prev.id}`;
+  await age(prev);
+  const prevBefore = await charged();
+  await quarantine(prev);
+  assert.deepEqual(await charged(), prevBefore);
+  assert.equal((await db.access(prev)).quota.used, 0, 'current month unaffected');
+  // A worker still alive after recovery: no second dispatch, no settlement, charge kept.
+  await reset();
+  const liveId = uuid();
+  let dispatched = 0;
+  const live = await post(liveId, {
+    respond: async () => {
+      dispatched++;
+      await sql`update werkstatt_ai_private.request set created_at=created_at-interval '16 minutes' where request_id=${liveId}`;
+      await quarantine({ company: 'a', user: actor, id: liveId });
+      const out = { type: 'function_call', name: 'general_chat', call_id: 'local', arguments: '{"language":"de"}' };
+      return { status: 'completed', output: [out], usage: { input_tokens: 10, output_tokens: 10 } };
+    },
+  });
+  assert.equal(live.status, 503);
+  assert.equal(dispatched, 1);
+  const [after] = await sql`select state,actual,reserved from werkstatt_ai_private.request where request_id=${liveId}`;
+  assert.equal(after.state, 'uncertain');
+  assert.equal(after.actual, null);
+  assert.ok(after.reserved > 0);
+  assert.equal((await post(liveId)).status, 409);
+  assert.equal(dispatched, 1);
+  console.log('orphan recovery: owner-only, evidence ref, full charge kept, no replay/dispatch, lock-ordered both ways, staggered race', settledWins, '/', quarantineWins, 'OK');
 } finally {
   await restricted.end();
   await setup.end();

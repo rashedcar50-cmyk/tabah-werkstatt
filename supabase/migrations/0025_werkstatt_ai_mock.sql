@@ -46,9 +46,14 @@ create table werkstatt_ai_private.request (
   state text not null default 'reserved' check (state in ('reserved','uncertain','settled')),
   created_at timestamptz not null default clock_timestamp(),
   finished_at timestamptz,
+  -- Manual recovery only (docs/werkstatt-ai-p1.md). An evidence reference, never free text or personal data.
+  recovered_at timestamptz,
+  recovery_ref text check (recovery_ref ~ '^[A-Za-z0-9._:-]{8,80}$'),
   primary key (company_id,actor,request_id),
   foreign key (period,company_id) references werkstatt_ai_private.budget(period,scope),
-  check ((state='settled') = (actual is not null))
+  check ((state='settled') = (actual is not null)),
+  check ((recovered_at is null) = (recovery_ref is null)),
+  check (recovered_at is null or (state='uncertain' and actual is null))
 );
 create index on werkstatt_ai_private.request(period,company_id);
 create index on werkstatt_ai_private.request(actor,created_at);
@@ -57,4 +62,27 @@ alter table werkstatt_ai_private.entitlement enable row level security;
 alter table werkstatt_ai_private.budget enable row level security;
 alter table werkstatt_ai_private.request enable row level security;
 revoke all on all tables in schema werkstatt_ai_private from public, anon, authenticated, service_role;
+
+-- Orphan recovery (P1-3-FIX). Operator-run, one named row, never automatic. A reservation whose worker is
+-- proven gone becomes 'uncertain': the full lease stays charged in its own period against the platform and
+-- the workshop, the row keeps blocking replay of the request id, and a still-running worker can no longer
+-- dispatch or settle it. It only frees the user's and workshop's concurrent-reservation slots. The age is a
+-- minimum guard, not proof; the evidence reference must point to that proof (docs/werkstatt-ai-p1.md).
+create function werkstatt_ai_private.quarantine_reserved(p_company text, p_actor uuid, p_request uuid, p_ref text)
+returns text language plpgsql security invoker set search_path = pg_catalog as $$
+begin
+  if p_ref is null or p_ref !~ '^[A-Za-z0-9._:-]{8,80}$' then
+    raise exception 'evidence reference required' using errcode = '22023';
+  end if;
+  update werkstatt_ai_private.request
+    set state = 'uncertain', finished_at = clock_timestamp(), recovered_at = clock_timestamp(), recovery_ref = p_ref
+    where company_id = p_company and actor = p_actor and request_id = p_request and state = 'reserved'
+      and actual is null and created_at < clock_timestamp() - interval '15 minutes';
+  if not found then
+    raise exception 'no eligible reserved row' using errcode = 'P0002';
+  end if;
+  return 'uncertain';
+end $$;
+revoke all on function werkstatt_ai_private.quarantine_reserved(text, uuid, uuid, text)
+  from public, anon, authenticated, service_role;
 commit;

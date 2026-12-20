@@ -4,13 +4,13 @@ WAI-2026-12-20-P0-P1, Fortsetzung von #199. Die nachgereichte v2 vom 20.12.2026 
 
 ## Grenze und Bedienung
 
-Die PWA lädt das Modul, zeigt die Seite nur bei explizitem `WP.features.werkstattAI` und passender Rolle. Standard aus. 1.78.18 hält Abstand zur angekündigten 1.78.17 in #198. Gemeinsame Versionsstellen vor einer späteren Integration gegen main prüfen. In einer lokalen Testkopie im angemeldeten Menü „Werkstatt AI“ öffnen. „Termin“ oder „موعد“ liefert einen Mustertext, „Übersetzung“ oder „ترجم“ ein Sprachbeispiel, sonst erscheint die Hilfe. Keine Buchung, Suche oder freie Modellantwort.
+Die PWA lädt das Modul, zeigt die Seite nur bei explizitem `WP.features.werkstattAI`, passender Rolle und bestätigter Bereichsauswahl der Werkstatt (siehe P1-3-FIX). Standard aus. Version 1.78.18 liegt über main (1.78.16) und steht einheitlich in index.html, sw.js und tests/run.js. Vor jedem Merge erneut gegen den dann aktuellen main und auf Konflikte prüfen. In einer lokalen Testkopie im angemeldeten Menü „Werkstatt AI“ öffnen. „Termin“ oder „موعد“ liefert einen Mustertext, „Übersetzung“ oder „ترجم“ ein Sprachbeispiel, sonst erscheint die Hilfe. Keine Buchung, Suche oder freie Modellantwort.
 
 POST werkstatt-ai verwendet Bearer und exakt company_id, request_id (UUID), message und lang (de/ar). Die Varianten mit action usage (Zugangs- und Verfügbarkeitsprüfung) oder status (zusätzlich request_id) fragen nur Metadaten ab. Antworten enthalten keine Modellkennung oder Preise. Bei Abbruch zuerst Status prüfen. Nur bei missing kann der Nutzer denselben Versuch erneut senden. Settled liefert keine gespeicherte Antwort. Bei uncertain oder reserved keine automatische Freigabe und kein erneuter Aufruf.
 
 ## Serverseite
 
-- Nur für isolierte Testsysteme. Ohne WAI_MODE=mock, WAI_MOCK_MODEL aus der Preisliste, WAI_FINGERPRINT_KEY (mindestens 32 zufällige Zeichen), WAI_MOCK_DB_URL, SUPABASE_URL und SUPABASE_ANON_KEY bleibt der Dienst gesperrt. WAI_ORIGIN muss für Browser exakt passen. Kein Anbieter-Key. Keine reale Supabase-Instanz für diese Tests verwenden.
+- Nur für isolierte Testsysteme. Ohne WAI_MODE=mock, WAI_MOCK_MODEL aus der Preisliste, WAI_FINGERPRINT_KEY (mindestens 32 zufällige Zeichen), WAI_MOCK_DB_URL, WAI_MOCK_DB_CA (PEM der vertrauenswürdigen CA, siehe P1-3-FIX-TLS), SUPABASE_URL und SUPABASE_ANON_KEY bleibt der Dienst gesperrt. WAI_ORIGIN muss für Browser exakt passen. Kein Anbieter-Key. Keine reale Supabase-Instanz für diese Tests verwenden.
 - Auth über GET /auth/v1/user mit dem übermittelten JWT. Der private DB-Adapter setzt ausschließlich die verifizierte Identität transaktionslokal. Als authenticated prüft er company_memberships unter RLS und wp_staff_can für workshop. Damit gelten manager, developer, office und mechanic. Keine neue Fachberechtigung. Eine aktive, nicht abgelaufene pilot_mock-Freigabe pro Firma ist zusätzlich erforderlich. Keine UI-Freischaltung oder Zahlungsintegration.
 - 0025 ist nur für die Simulation vorgesehen. Keine Daten oder Grants bei Installation. Das private Schema muss außerhalb der REST-Schemas bleiben. Der Eigentümer richtet ausschließlich die lokalen Fixtures ein. Die Anwendungstests laufen mit einem eingeschränkten Testkonto. Keine allgemeinen Datenbank-Zugangsdaten als Edge-Konfiguration übernehmen. Ein eingeschränkter, überprüfter DB-Zugang (inklusive Rollenwechsel und Ledger-Rechten) für Staging ist offen. Die Migration allein aktiviert nichts.
 - Monat Europe/Berlin. Die Plattformzeile mit leerem scope und die Werkstattzeile müssen beide enabled sein. Vorab Mitgliedschaft, Rolle, Freigabe und Limits prüfen. Nur für eine neue Reservierung unter READ COMMITTED zuerst Plattform, dann Firma sperren und erneut prüfen. Ein Eintrag belastet beide Summen. Maximal 100 Testnachrichten je Werkstatt, 10 Versuche mit Reservierung je Nutzer in 60 Sekunden, zwei laufende je Nutzer und acht je Werkstatt. Zusätzliche Turn- und Kostenlimits pro Monat. Web, Dateien und externe Werkzeuge sind ausgeschlossen.
@@ -35,11 +35,12 @@ Vom Repository-Stamm mit Node 22+, Deno 2, PostgreSQL 16 (initdb und pg_ctl im P
 
 ```sh
 node tests/run.js
-node --test tests/wai/core.test.mjs
+node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs
 deno check --node-modules-dir=none --no-lock supabase/functions/werkstatt-ai/index.ts
 deno lint supabase/functions/werkstatt-ai
 deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
 bash tests/wai/db.sh
+bash tests/wai/tls.sh
 node tests/wai/browser.cjs
 ```
 
@@ -58,3 +59,43 @@ Staging, echte Auth-Kette, restriktive DB-Identität, dauerhaftes Admin-Änderun
 - **F3** · Der DB-Test startet zwei HTTP-Server auf 127.0.0.1. Er verwendet dieselbe edge-Funktion aus entry.ts wie index.ts und ruft tatsächlich /auth/v1/user auf. Eine lokale Gegenstelle prüft mit jose synthetische signierte JWTs einschließlich Ablauf, Aussteller und Zielgruppe. Fehlende, fehlerhafte, abgelaufene und mit einem anderen Schlüssel signierte Tokens ergeben 401. Die SQL-Verbindung verwendet wai_runner ohne Eigentum, Vererbung, Superuser oder BYPASSRLS. Nur im Testcluster sind der Wechsel zu authenticated und begrenzte Rechte für die privaten Tabellen eingerichtet. Direkter Zugriff auf Benutzer und Mitgliedschaften, Wechsel zu service_role, Ändern der Limits und Freigaben, Löschen und Freigeben ungewisser Reservierungen sind gesperrt. Die Rolle kann für die globale Summenprüfung private Ledger-Metadaten mehrerer Firmen lesen. Sie darf niemals dem Browser zur Verfügung stehen.
 
 Offen bleiben insbesondere der tatsächliche Start von index.ts im Supabase-Runtime mit Projektkonfiguration und TLS-Pool, echte Supabase-Auth und Schlüsselrotation, die Rollen und vollständigen Migrationen im isolierten Staging sowie ein Ende-zu-Ende-Test der gesamten PWA. Die Tests erteilen keine Freigabe für Pilotbetrieb oder Produktion.
+
+## P1-3-FIX · Bereichssperre und verwaiste Reservierungen
+
+**Bereichssperre.** `roleCan('werkstattai')` kehrte vorher vor der Prüfung `WP.Features.allowed` zurück. Jetzt gilt für jede Rolle, auch developer: Flag exakt `true`, Rolle manager/developer/office/mechanic und `WP.Features.aiAllowed()`. Das ist nur wahr, wenn die Zeile `workshop_features` genau dieser Werkstatt erfolgreich gelesen wurde und der Eigentümer keine Bereichsauswahl gespeichert hat. Laufendes oder fehlgeschlagenes Lesen, fehlender Client, Werkstattwechsel bis zum neuen Lesen und jede gespeicherte Auswahl (Werkstatt AI ist dort nicht ankreuzbar) verbergen die Seite. Die Seite prüft das vor jeder Anfrage erneut. Andere Bereiche verhalten sich unverändert. Die Server-Freigabe (Mitgliedschaft, wp_staff_can, pilot_mock-Freigabe, Budget) bleibt die eigentliche Sperre. Keine neue Berechtigung. Tests: `node --test tests/wai/gate.test.mjs` (7 Fälle; 5 schlagen mit dem Stand von c153350 fehl) und der Browser-Test mit Auswahl- und Fehlerfall.
+
+**Verwaiste Reservierung.** Stirbt der Worker zwischen Reservierung und Abrechnung, bleibt die Zeile reserved. Sie blockiert einen der zwei Plätze des Nutzers und einen der acht der Werkstatt, überschreitet aber kein Budget. Die Lebensdauer eines Edge-Workers nach der Antwort ist nicht nachgewiesen. Deshalb gibt es **keinen Timer und keinen automatischen Ablauf**. Die Laufzeit-Freigabe bleibt BLOCKED.
+
+Stattdessen gibt es `werkstatt_ai_private.quarantine_reserved(company, actor, request_id, ref)` nur für den Eigentümer der Datenbank. Sie setzt genau eine benannte Zeile von reserved auf uncertain, wenn sie mindestens 15 Minuten alt ist. actual bleibt leer, damit bleibt die volle Reservierung in ihrer eigenen Periode auf Plattform und Werkstatt angerechnet. Gleiche UUID ergibt weiter DUPLICATE oder CONFLICT. Ein noch lebender Worker kann danach weder einen zweiten Aufruf starten (Prüfung vor dem Werkzeug verlangt reserved) noch abrechnen. Er erhält 503. Abgerechnete oder ungewisse Zeilen werden nie verändert. ref ist ein Vorgangskennzeichen (8–80 Zeichen A–Z, 0–9, `._:-`), keine Freitexte oder Personendaten. anon, authenticated, service_role und das Laufzeitkonto dürfen die Funktion nicht ausführen.
+
+Vorgehen, nur mit Nachweis:
+1. Betroffene Zeile über Firma, Periode und UUID aus `request where state='reserved'` bestimmen. Kein Inhalt vorhanden.
+2. Nachweisen, dass der Aufruf beendet ist: Edge-Log der Invocation mit Ende oder Abbruch des Workers und kein späterer Log-Eintrag für diese UUID. Ohne diesen Nachweis nichts tun. Das Mindestalter ersetzt den Nachweis nicht.
+3. Einen Vorgang mit Kennzeichen anlegen (Log-Referenz, Zeitpunkt, Bearbeiter) außerhalb des öffentlichen Repositorys.
+4. Als Eigentümer `select werkstatt_ai_private.quarantine_reserved(...)` mit diesem Kennzeichen ausführen. Ergebnis uncertain prüfen. Keine Änderung an actual, reserved, period oder Budgets.
+5. Ungewisse Beträge bleiben dauerhaft angerechnet. Eine spätere Korrektur ist nicht vorgesehen.
+
+Der DB-Test prüft im Wegwerf-Cluster: junge Zeile, ungültige Kennzeichen und alle Nicht-Eigentümer abgelehnt; Summen je Periode und Werkstatt unverändert; Replay DUPLICATE/CONFLICT; späte Abrechnung wirkungslos; nur ein Übergang; ein Platz frei; abgerechnete Zeile unverändert; Wettlauf mit später Abrechnung in beiden Sperrreihenfolgen und 30 gestaffelten Runden; Vormonatszeile bleibt im Vormonat; lebender Worker nach der Quarantäne: genau ein Mock-Aufruf, 503, Zeile uncertain mit voller Reservierung, erneuter Versuch 409.
+
+## P1-3-FIX-TLS · Verbindung zur Ledger-Datenbank
+
+**Befund.** c153350 übergab `ssl: 'require'` an postgres.js 3.4.7. Der Treiber macht daraus `rejectUnauthorized: false` (src/connection.js, secure()). Das Zertifikat des Servers wurde also nicht geprüft. Zusätzlich hätten `?sslmode=`/`?ssl=`/`?sslrootcert=` in der URL oder `PGSSLMODE` den Modus wählen können.
+
+**Korrektur.** [connect.mjs](../supabase/functions/werkstatt-ai/connect.mjs) baut die Verbindung aus Einzelfeldern, nie aus der URL-Zeichenkette. Ohne gültiges `WAI_MOCK_DB_CA` (1–4 PEM-Zertifikate, `\n` erlaubt) bleibt der Pool leer und der Dienst antwortet DISABLED. Abgelehnt werden ebenfalls: jede URL-Query (sslmode, ssl, sslrootcert …), Fragment, mehrere Hosts, Socket-Pfade, fremde Schemata, fehlende Datenbank oder Nutzer, IP-Adressen statt DNS-Namen und gesetztes `NODE_TLS_REJECT_UNAUTHORIZED=0`. Die TLS-Optionen sind fest: `ca`, `rejectUnauthorized: true`, `minVersion: 'TLSv1.2'`, `servername` = Host. Es gibt keinen Schalter zum Abschwächen, weder per URL noch per Umgebung.
+
+IP-Adressen sind gesperrt, weil der lokale Test zeigte: Deno/node:tls akzeptierte das Zertifikat für `localhost` auch bei Verbindung zu `127.0.0.1` (IP nicht im SAN). Mit DNS-Namen wird der Name geprüft (ERR_TLS_CERT_ALTNAME_INVALID).
+
+**Lokale synthetische CA** (nur Wegwerfdaten, keine Produktionszugänge). `bash tests/wai/tls.sh` erzeugt in `/tmp/wai-tls.*` zwei Test-CAs, ein Serverzertifikat für `DNS:localhost`, eines für einen anderen Namen und ein selbstsigniertes, startet PostgreSQL 16 nur auf 127.0.0.1 mit `ssl=on`, `hostssl … scram-sha-256` und einem zufälligen Testpasswort und löscht alles am Ende. Von Hand gleichwertig:
+
+```sh
+openssl req -x509 -new -newkey rsa:2048 -nodes -days 2 -subj '/CN=WAI test CA' -keyout ca.key -out ca.crt
+openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout server.key -out server.csr
+printf 'subjectAltName=DNS:localhost\n' > ext
+openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out server.crt
+# postgresql.conf: ssl=on, ssl_cert_file/ssl_key_file; pg_hba.conf: hostssl … scram-sha-256
+WAI_MOCK_DB_URL='postgres://<testnutzer>:<testpasswort>@localhost:<port>/postgres' WAI_MOCK_DB_CA="$(cat ca.crt)"
+```
+
+**Geprüft (lokal, Deno 2.9.9, postgres.js 3.4.7, PostgreSQL 16).** Vertrauenswürdige CA und richtiger Name: TLSv1.3, `pg_stat_ssl.ssl = true`. Abgelehnt: fremde CA (UNABLE_TO_VERIFY_LEAF_SIGNATURE, auch mit `PGSSLMODE=disable` und `NODE_TLS_REJECT_UNAUTHORIZED=0` im Prozess), Zertifikat für anderen Host (ERR_TLS_CERT_ALTNAME_INVALID), selbstsigniert (DEPTH_ZERO_SELF_SIGNED_CERT), Server ohne TLS (ECONNRESET). Das echte `index.ts` als Unterprozess: mit vertrauenswürdiger CA TLS-Anmeldung im Serverlog; mit fremder CA oder falschem Host keine Anmeldung (503); ohne CA, mit `sslmode=disable`, IP-Host oder `NODE_TLS_REJECT_UNAUTHORIZED=0` DISABLED. 13 unsichere Konfigurationen liefern keinen Pool.
+
+**Weiter BLOCKED.** Nicht nachgewiesen sind TLS im echten Supabase-Edge-Runtime, die CA-Kette und der Hostname des Supabase-Poolers bzw. der Datenbank in einem isolierten Staging sowie Rotation der CA. Keine gehosteten Ressourcen gestartet.

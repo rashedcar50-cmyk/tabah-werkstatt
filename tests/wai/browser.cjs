@@ -37,7 +37,18 @@ const fs = require('node:fs');
         };
         window.calls = [];
         const s = { user: { id: 'test' }, access_token: 'synthetic' };
+        window.features = { data: [], error: null };
         window.supabaseClient = {
+          from: (table) => ({
+            select: () => ({
+              eq: (col, cid) => ({
+                limit: async () => {
+                  if (table !== 'workshop_features' || col !== 'company_id' || cid !== 'a') throw Error();
+                  return window.features;
+                },
+              }),
+            }),
+          }),
           auth: {
             getSession: () => ({ data: { session: s } }),
             onAuthStateChange: (fn) => {
@@ -62,10 +73,23 @@ const fs = require('node:fs');
           },
         };
       }, lang);
+      await page.addScriptTag({ path: 'js/workshop-features.js' });
       await page.addScriptTag({ path: 'js/werkstatt-ai.js' });
       assert.equal(await page.evaluate(() => roleCan('werkstattai')), false);
-      await page.evaluate(() => {
-        WP.features.werkstattAI = true;
+      // Fail closed: a workshop with an owner section choice, then a failed read, never shows the page.
+      for (const rows of [{ data: [{ features: ['customers'] }], error: null }, { data: null, error: { message: 'x' } }]) {
+        await page.evaluate(async (rows) => {
+          window.features = rows;
+          WP.features.werkstattAI = true;
+          await WP.Features.load();
+          WP.pages.werkstattai();
+        }, rows);
+        assert.equal(await page.evaluate(() => roleCan('werkstattai')), false);
+        assert.equal(await page.locator('.wai').count(), 0);
+      }
+      await page.evaluate(async () => {
+        window.features = { data: [], error: null };
+        await WP.Features.load();
         WP.pages.werkstattai();
       });
       const input = page.locator('.wai textarea'), send = page.locator('.wai button').first();
