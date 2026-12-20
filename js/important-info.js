@@ -94,7 +94,9 @@
       'هنا الملفات التي يجب أن تحتفظ بها الورشة: نسخ PDF الأصلية لفواتير وإشعارات دائن وعروض Henry jr، وكل بيانات Henry كجداول، وفواتير المشتريات من الموردين وإيصالات مصروفات الورشة. الفواتير تُحفظ 8 إلى 10 سنوات.')+'</p>'+
       '<div class="toolbar"><input id="impQ" placeholder="'+e(L('Suchen: Nummer, Name, Datum','بحث: رقم، اسم، تاريخ'))+'" value="'+e(state.q)+'">'+
       (isWorkshopOwner()?'<input id="impFile" type="file" multiple class="hidden"><button type="button" class="btn" id="impAdd">'+e(L('Datei hinzufügen','إضافة ملف'))+'</button>':'')+
-      '<button type="button" class="btn ghost" id="impReload">'+e(L('Neu laden','تحديث'))+'</button></div></div>';
+      '<button type="button" class="btn ghost" id="impReload">'+e(L('Neu laden','تحديث'))+'</button>'+
+      (WP.AdvisorPack&&state.folders&&state.folders.length?'<button type="button" class="btn" id="impPack">'+e(L('Paket für den Steuerberater','ملف المحاسب'))+'</button>':'')+
+      '</div><div id="impPackBox"></div></div>';
     var body='';
     if(state.loading) body='<div class="card muted">'+e(L('Lade Dateien …','جارٍ تحميل الملفات …'))+'</div>';
     else if(state.error) body='<div class="card alert">'+e(state.error)+'</div>';
@@ -132,6 +134,8 @@
     c.innerHTML=head(L('Wichtige Informationen','معلومات مهمة'))+intro+body;
     var qi=document.getElementById('impQ'); if(qi){ qi.oninput=function(){ state.q=qi.value; var pos=qi.selectionStart; draw(); var n=document.getElementById('impQ'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } }; }
     var rl=document.getElementById('impReload'); if(rl) rl.onclick=load;
+    // Owner 19./20.12.2026: one ZIP for the tax advisor, also from the phone (js/advisor-pack.js).
+    var pk=document.getElementById('impPack'); if(pk) pk.onclick=function(){ WP.AdvisorPack.open(document.getElementById('impPackBox'), {files:state.files, company:state.company}); };
     var add=document.getElementById('impAdd'), fi=document.getElementById('impFile');
     if(add&&fi){ add.onclick=function(){ fi.click(); }; fi.onchange=function(){ upload(fi.files); }; }
     c.querySelectorAll('[data-imp-open]').forEach(function(b){ b.onclick=function(){ openFile(b.getAttribute('data-imp-open')); }; });
