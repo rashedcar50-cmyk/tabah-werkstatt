@@ -22,3 +22,27 @@ Stand 14.12.2026 (Prüfung H24):
    Supabase-Secrets und werden nur vom Inhaber eingetragen.
 
 Noch offen: Begrenzung der Anfragen je Werkstatt (braucht eine Tabelle, also eine Migration).
+
+## Archiv-Ablage ohne App: `archiv-ablage` (Inhaber 20.12.2026)
+
+Belege, die per E-Mail kommen (Lieferantenrechnungen, Abos, Barverkaufsrechnungen), landen in
+«معلومات مهمة» / Wichtige Informationen (`<werkstatt>/archiv/<bereich>/` im privaten Bucket `workshop-receipts`),
+auch wenn kein Browser mit angemeldeter App offen ist.
+
+- **Zugang nur mit Ticket** (Migration `0021_archive_intake.sql`): Nur der Datenbank-Inhaber stellt ein Ticket aus
+  (`select public.archive_intake_ticket('de', array['einkauf','ausgaben'], 12, 10, 'Notiz');`). Ein Ticket gilt für
+  eine Werkstatt, die genannten Bereiche (`einkauf`, `ausgaben`, `henry-rechnungen`, `henry-gutschriften`),
+  höchstens 100 Dateien und höchstens 30 Minuten. Kein dauerhafter Schlüssel, nichts im Repository.
+- **Nur hinzufügen:** `upsert: false`; eine vorhandene Datei bleibt unverändert (Antwort 409). Nichts wird
+  überschrieben, verschoben oder gelöscht. Jeder angenommene Dateiname bleibt am Ticket vermerkt.
+- **Prüfungen** (`rules.mjs`, auch in `tests/run.js`): Name beginnt mit dem Belegdatum `JJJJ-MM-TT_`, keine Ordner,
+  nur `.pdf/.jpg/.jpeg/.png/.webp`, echter Dateityp aus den ersten Bytes, höchstens 10 MB.
+- **Veröffentlichung:** `verify_jwt = false` (der Aufrufer hat keine Supabase-Sitzung; das Ticket ist der einzige
+  Zugang). Keine CORS-Header.
+- **Senden:** `node tools/archiv-ablage.mjs --project <ref> --ticket <uuid> --section einkauf 2026-12-19_….pdf …`
+
+Stand 20.12.2026: im Projekt **WerkPilot-TEST** veröffentlicht und geprüft (Ablage PDF und Foto, gleicher Name
+→ 409 ohne Überschreiben, falscher Bereich / verbrauchtes / abgelaufenes / fremdes Ticket → 403, falscher
+Dateityp und Pfadtricks → 400, anon darf Tickets weder lesen noch ausstellen noch verwenden).
+In **Produktion** erst nach Freigabe des Inhabers: Migration 0021 anwenden, dann die Funktion veröffentlichen.
+

@@ -27,6 +27,7 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0015_server_cash_payments.sql | Requires 0001..0014. Cash registers, cash operations, fiscal transactions, payment ledger and the wp_cash_* / wp_post_payment RPCs. One atomic cutover, back up first. Applied to production 13.12.2026. |
 | 0016_fiskaly.sql | Requires 0015. fiscal_config, fiscal_clients, schema wp_edge (keep it out of the exposed schemas). Applied to production 13.12.2026. |
 | 0017_expense_originals.sql | Requires 0012 and 0014. Same original-document guard for expenses. Not applied yet. |
+| 0021_archive_intake.sql | Requires 0001 and 0020. Ticket table and three owner/service functions for the Edge Function archiv-ablage (adding archive files without the app). Applied to WerkPilot-TEST 20.12.2026; production only after the owner approves. |
 
 ## Upgrading an existing workshop
 
