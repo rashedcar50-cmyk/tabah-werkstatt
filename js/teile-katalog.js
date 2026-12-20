@@ -120,9 +120,10 @@
     const y=x=>x?String(x).slice(0,4):'';
     return [v.make, v.model, v.engine, v.kw?Math.round(v.kw)+' kW':'', (v.from||v.to)?y(v.from)+'–'+(y(v.to)||'…'):''].filter(Boolean).join(' · ');
   }
+  function clearVehicle(){ state.vehicle=null; state.kbaHits=[]; state.cats=null; state.cat=null; state.catQ=''; state.items=[]; state.mode=''; state.error=''; state.note=''; }
   async function byKba(hsn, tsn){
     if(!WP.Teiltool) return;
-    state.error=''; state.loading=L('Suche Fahrzeug …','جارٍ البحث عن السيارة …'); draw();
+    clearVehicle();             // a new key number replaces the vehicle chosen before (its choices would stay hidden) state.loading=L('Suche Fahrzeug …','جارٍ البحث عن السيارة …'); draw();
     const r=await WP.Teiltool.kba(hsn, tsn);
     state.loading='';
     if(r.error){ state.error=r.error==='input'?L('HSN 4 Ziffern, TSN 3 Zeichen.','HSN أربع أرقام و TSN ثلاث خانات.'):L('Fahrzeugsuche gerade nicht erreichbar.','بحث السيارة غير متاح هلق.'); return draw(); }
@@ -269,7 +270,7 @@
     const $=id=>document.getElementById(id);
     if($('tkOwn')) $('tkOwn').onchange=ev=>{ if(ev.target.value) fromOwnVehicle(ev.target.value); };
     if($('tkKba')) $('tkKba').onclick=()=>byKba($('tkHsn').value, $('tkTsn').value);
-    if($('tkVehReset')) $('tkVehReset').onclick=()=>{ state.vehicle=null; state.cats=null; state.cat=null; state.items=[]; state.mode=''; state.catQ=''; draw(); };
+    if($('tkVehReset')) $('tkVehReset').onclick=()=>{ clearVehicle(); draw(); };
     if($('tkNumGo')) $('tkNumGo').onclick=()=>byNumber($('tkNum').value);
     if($('tkNum')) $('tkNum').onkeydown=ev=>{ if(ev.key==='Enter') byNumber($('tkNum').value); };
     if($('tkCatQ')) $('tkCatQ').oninput=ev=>{ state.catQ=ev.target.value; const pos=ev.target.selectionStart; draw(); const n=$('tkCatQ'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
@@ -294,6 +295,7 @@
   }
   // Open the page on one of the workshop's vehicles (vehicle list button).
   function open(vehicleId){
+    if(vehicleId) clearVehicle();
     session.page='ttKatalog';
     if(typeof render==='function') render();
     if(vehicleId) fromOwnVehicle(vehicleId);
