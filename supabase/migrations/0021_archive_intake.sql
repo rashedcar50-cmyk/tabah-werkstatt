@@ -10,12 +10,14 @@
 --   * The Edge Function (service_role) may only use a ticket: one call per file, atomically, and give a name back
 --     when the upload itself failed. Every accepted file name stays recorded on the ticket.
 --   * Nothing is ever overwritten or deleted: the function uploads with upsert = false.
--- Requires 0001 (companies) and 0020 (archive folder in workshop-receipts).
+-- Requires 0001 (companies, company_memberships) and 0020 (archive folder in workshop-receipts).
+-- The workshop key is the text id used for storage folders and memberships (e.g. 'de'). Production keeps
+-- companies.id as bigint, so there is no foreign key: the ticket function checks that the workshop exists.
 begin;
 
 create table if not exists public.archive_intake_tickets (
   id uuid primary key default gen_random_uuid(),
-  company_id text not null references public.companies(id) on delete cascade,
+  company_id text not null,
   sections text[] not null,
   max_files int not null default 1,
   files text[] not null default '{}',
@@ -31,14 +33,22 @@ create table if not exists public.archive_intake_tickets (
 alter table public.archive_intake_tickets enable row level security;
 revoke all on public.archive_intake_tickets from public, anon, authenticated, service_role;
 
--- Issue a ticket (database owner only). Minutes are kept between 1 and 30.
+-- Issue a ticket (database owner only). Minutes are kept between 1 and 30. Unknown workshops are refused.
 create or replace function public.archive_intake_ticket(p_company text, p_sections text[], p_max_files int default 1,
   p_minutes int default 10, p_note text default null) returns uuid
-language sql volatile security definer set search_path = public as $$
+language plpgsql volatile security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not exists (select 1 from public.company_memberships m where m.company_id = p_company and m.active)
+     and not exists (select 1 from public.companies c where c.id::text = p_company) then
+    raise exception 'unknown workshop %', p_company using errcode = '22023';
+  end if;
   insert into public.archive_intake_tickets(company_id, sections, max_files, note, created_at, expires_at)
   values (p_company, p_sections, p_max_files, left(p_note, 200), now(),
           now() + make_interval(mins => least(greatest(coalesce(p_minutes, 10), 1), 30)))
-  returning id
+  returning id into v_id;
+  return v_id;
+end
 $$;
 revoke all on function public.archive_intake_ticket(text, text[], int, int, text) from public, anon, authenticated, service_role;
 
