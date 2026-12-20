@@ -597,6 +597,8 @@ function canEditBooks(){return canEdit() || isAccountant()}
 function roleCan(section){
  const r=session.user.role;
  if(r==='developer') return true;
+ // Teiltool catalogue: only once the owner opened it for workshops (WP.KATALOG_OPEN), never for the accountant.
+ if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&WP.KATALOG_OPEN) && r!=='accountant';
  if(section==='supplierOrders') return false;
  if(section==='shopAdmin') return false;
  if(section==='workshops') return false;

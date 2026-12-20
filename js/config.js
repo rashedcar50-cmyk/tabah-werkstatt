@@ -13,6 +13,9 @@ WP.features = {
   mergeSync: true
 };
 WP.pages = WP.pages || {};
+// Teiltool catalogue for workshops (js/teile-katalog.js): false = only the platform owner sees it. The owner decides
+// when it opens for all workshops (20.12.2026).
+WP.KATALOG_OPEN = false;
 WP.hooks = WP.hooks || {
   beforeRender: [], afterRender: [], afterLogin: [], afterSave: [], onError: []
 };

@@ -2274,7 +2274,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const look=fs.readFileSync(path.join(root,'js/lookup.js'),'utf8');
   assert(/if\(section==='supplierOrders'\) return false;/.test(look),'only the developer role may open supplier orders');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(/CUR='1\.78\.6'/.test(ih) && /supplier-orders\.js\?v=1\.78\.6/.test(ih) && /baymeister-v1\.78\.6/.test(sw) && /supplier-orders\.js\?v=1\.78\.6/.test(sw),'version 1.78.6 in index and service worker');
+  assert(/CUR='1\.78\.7'/.test(ih) && /supplier-orders\.js\?v=1\.78\.7/.test(ih) && /baymeister-v1\.78\.7/.test(sw) && /supplier-orders\.js\?v=1\.78\.7/.test(sw),'version 1.78.7 in index and service worker');
 }
 // ---- Shop control page (1.70.2): owner only, nothing for workshops ----
 {
@@ -2294,7 +2294,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const look=fs.readFileSync(path.join(root,'js/lookup.js'),'utf8'), appS=fs.readFileSync(path.join(root,'js/app.js'),'utf8');
   assert(/if\(section==='shopAdmin'\) return false;/.test(look) && /isDev\(\)\?\[[^\n]*\['shopAdmin'/.test(appS),'only the developer role sees and may open the shop page');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(/shop-admin\.js\?v=1\.78\.6/.test(ih) && /shop-admin\.js\?v=1\.78\.6/.test(sw) && /baymeister-v1\.78\.6/.test(sw),'shop page loaded and cached with version 1.78.6');
+  assert(/shop-admin\.js\?v=1\.78\.7/.test(ih) && /shop-admin\.js\?v=1\.78\.7/.test(sw) && /baymeister-v1\.78\.7/.test(sw),'shop page loaded and cached with version 1.78.7');
 }
 // ---- Shop documents (1.70.2): invoice with VAT per rate, delivery note without prices or supplier prefixes ----
 {
@@ -2321,7 +2321,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const adm=fs.readFileSync(path.join(root,'js/shop-admin.js'),'utf8');
   assert(/action:'invoice'/.test(adm) && /WP\.ShopDocs\.delivery\(o\)/.test(adm) && /action:'return_open'/.test(adm) && /action:'refund'/.test(adm),'shop page offers invoice, delivery note, return and refund');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(ih.indexOf('shop-docs.js?v=1.78.6')>0 && ih.indexOf('shop-docs.js')<ih.indexOf('shop-admin.js') && /shop-docs\.js\?v=1\.78\.6/.test(sw),'documents module loaded before the shop page, version 1.78.6');
+  assert(ih.indexOf('shop-docs.js?v=1.78.7')>0 && ih.indexOf('shop-docs.js')<ih.indexOf('shop-admin.js') && /shop-docs\.js\?v=1\.78\.7/.test(sw),'documents module loaded before the shop page, version 1.78.7');
 }
 // ---- partslink24 vehicle data (1.76.0, owner 10.12.2026) ----
 {
@@ -2395,7 +2395,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   assert(/new\.created_by := old\.created_by/.test(sq) && /new\.updated_by := auth\.uid\(\)/.test(sq), 'database: every record keeps who created and who last changed it');
   assert(/drop policy if exists "wp_companies_all" on public\.companies/.test(sq), 'database: the open legacy policy on companies is removed');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(/js\/staff\.js\?v=1\.78\.6/.test(ih) && /js\/staff\.js\?v=1\.78\.6/.test(sw), 'staff module loaded and cached');
+  assert(/js\/staff\.js\?v=1\.78\.7/.test(ih) && /js\/staff\.js\?v=1\.78\.7/.test(sw), 'staff module loaded and cached');
   const inv=fs.readFileSync(path.join(root,'supabase/auth-templates/invite.html'),'utf8');
   assert(/\{\{ if \.Data\.staffName \}\}/.test(inv) && /\{\{ else \}\}/.test(inv) && /\{\{ end \}\}/.test(inv), 'invitation mail: own text for a staff login');
   const st=fs.readFileSync(path.join(root,'js/staff.js'),'utf8');
@@ -2638,7 +2638,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
     const cash=E.build(Object.assign({}, inv, {payment:'cash'}), seller, buyer, {});
     assert(cash.ok && /<ram:TypeCode>10<\/ram:TypeCode>/.test(cash.xml) && cash.totals.due===0 && /<ram:TotalPrepaidAmount>285\.60</.test(cash.xml), 'a cash invoice is marked as paid: nothing due');
     const ih2=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw2=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-    assert(/js\/e-invoice\.js\?v=1\.78\.6/.test(ih2) && /js\/e-invoice\.js\?v=1\.78\.6/.test(sw2), 'the e-invoice module is loaded and cached');
+    assert(/js\/e-invoice\.js\?v=1\.78\.7/.test(ih2) && /js\/e-invoice\.js\?v=1\.78\.7/.test(sw2), 'the e-invoice module is loaded and cached');
   }
   // Cash book with TSE connector -- owner 29.11.2026
   {
@@ -2700,7 +2700,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
     assert(/setInterval\(function\(\)\{ try\{ W\.cashAutoClose\(\)/.test(cashSrc) && /WP\.pages\.cashbook=cashPage/.test(cashSrc) && /\['cashbook', 'Kassenbuch'\]/.test(fs.readFileSync(path.join(root,'js/app.js'),'utf8')), 'the app checks the 23:00 closing every minute and has a cash book page');
     assert(/\.from\('cash_entries'\)\.insert/.test(cashSrc) && !/\.from\('cash_entries'\)\.(update|delete|upsert)/.test(cashSrc) && !/\.from\('cash_closings'\)\.(update|delete|upsert)/.test(cashSrc), 'the cloud copy of the cash book is insert only');
     const ih3=fs.readFileSync(path.join(root,'index.html'),'utf8'), editSrc3=fs.readFileSync(path.join(root,'js/invoice-edit.js'),'utf8'), appSrc3=fs.readFileSync(path.join(root,'js/app.js'),'utf8');
-    assert(/js\/cash\.js\?v=1\.78\.6/.test(ih3) && !/WP\.Cash/.test(editSrc3) && /P\.record\(inv/.test(appSrc3) &&
+    assert(/js\/cash\.js\?v=1\.78\.7/.test(ih3) && !/WP\.Cash/.test(editSrc3) && /P\.record\(inv/.test(appSrc3) &&
       /WP\.Cash\.record\(book/.test(fs.readFileSync(path.join(root,'js/payments.js'),'utf8')), 'invoice payments use the cash module instead of directly booking cash on issue');
   }
   {
@@ -2751,7 +2751,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const pr=TB.purchaseRows([k], TB.period('2026-12'));
   assert(pr.length===1 && pr[0].total===-23.8 && pr[0].vat===-3.8 && pr[0].vatKnown, 'a correction reduces purchases and input VAT in the tax book');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(ih.indexOf('teiltool-belege.js?v=1.78.6')>ih.indexOf('shop-docs.js') && /teiltool-belege\.js\?v=1\.78\.6/.test(sw), 'module loaded after the documents and cached');
+  assert(ih.indexOf('teiltool-belege.js?v=1.78.7')>ih.indexOf('shop-docs.js') && /teiltool-belege\.js\?v=1\.78\.7/.test(sw), 'module loaded after the documents and cached');
 }
 // ---- Invitation / new password links (1.70.2, owner 04.12.2026): straight to "Passwort festlegen" ----
 {
@@ -2777,10 +2777,10 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   assert(code, 'version guard script found');
   const run=(search,hash)=>{ let to=null; const sb={location:{pathname:'/',search,hash,replace:u=>{to=u;}}, localStorage:{getItem:()=>null,setItem:()=>{}}}; vm.createContext(sb); vm.runInContext(code,sb); return to; };
   const u=run('?th=pkce_abcdef0123456789&type=invite','');
-  assert(u==='/?v=1.78.6&th=pkce_abcdef0123456789&type=invite', 'the invitation link keeps its token through the version reload: '+u);
-  assert(run('?v=1.70.0&th=pkce_abcdef0123456789&type=recovery','')==='/?v=1.78.6&th=pkce_abcdef0123456789&type=recovery', 'a new-password link keeps its token and the old version number is replaced');
-  assert(run('?v=1.78.6&th=x&type=invite','')===null, 'no reload loop on the current version');
-  assert(run('','#x')==='/?v=1.78.6#x', 'plain reload unchanged');
+  assert(u==='/?v=1.78.7&th=pkce_abcdef0123456789&type=invite', 'the invitation link keeps its token through the version reload: '+u);
+  assert(run('?v=1.70.0&th=pkce_abcdef0123456789&type=recovery','')==='/?v=1.78.7&th=pkce_abcdef0123456789&type=recovery', 'a new-password link keeps its token and the old version number is replaced');
+  assert(run('?v=1.78.7&th=x&type=invite','')===null, 'no reload loop on the current version');
+  assert(run('','#x')==='/?v=1.78.7#x', 'plain reload unchanged');
 }
 // ---- German page name (1.76.2, owner 10.12.2026) ----
 {
@@ -2837,7 +2837,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   assert(/function employees\(\)\{\n if\(window\.WP&&WP\.Team\) return WP\.Team\.page\(\);/.test(ap) && /function auditPage\(\)\{\n if\(window\.WP&&WP\.Activity&&typeof isWorkshopOwner==='function'&&isWorkshopOwner\(\)\) return WP\.Activity\.page\(\);/.test(ap), 'activity: owner sees the cloud log; employees page from the cloud');
   assert(/try\{ if\(WP\.Activity\) await WP\.Activity\.flush\(\); \}catch\(e\)\{\} try\{ await WP\.CloudAuth\.signOutCloud\(\)/.test(ap), 'activity: sign-out is sent before the session ends');
   const ih=fs.readFileSync(path.join(root,'index.html'),'utf8'), sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-  assert(ih.indexOf('js/activity.js?v=1.78.6')>ih.indexOf('js/print.js') && ih.indexOf('js/activity.js')>ih.indexOf('js/core.js') && ih.indexOf('js/team.js?v=1.78.6')>0 && /activity\.js\?v=1\.78\.6/.test(sw) && /team\.js\?v=1\.78\.6/.test(sw), 'activity/team loaded after core and print, cached');
+  assert(ih.indexOf('js/activity.js?v=1.78.7')>ih.indexOf('js/print.js') && ih.indexOf('js/activity.js')>ih.indexOf('js/core.js') && ih.indexOf('js/team.js?v=1.78.7')>0 && /activity\.js\?v=1\.78\.7/.test(sw) && /team\.js\?v=1\.78\.7/.test(sw), 'activity/team loaded after core and print, cached');
   const sql=fs.readFileSync(path.join(root,'supabase/activity/migration-activity.sql'),'utf8');
   assert(/revoke update, delete, truncate on public\.wp_activity from authenticated;/.test(sql) && /new\.user_id := auth\.uid\(\);/.test(sql) && /with check \(public\.wp_member_role\(company_id\) is not null and source = 'app'\)/.test(sql), 'activity: nobody changes or deletes entries; the server sets who did it; the app cannot pose as the database');
   assert(/using \(public\.wp_staff_can\(company_id, 'admin'\)\)/.test(sql) && /'accountant' then p_area in \('books','purchase','billing_read','cash_read','profile_read','staff_read'\)/.test(sql), 'activity: only the owner reads the log; the accountant reads employees and hours');
@@ -2924,7 +2924,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
       assert(/navigator\.share\(\{files:\[file\]/.test(ap2) && /a\.download=name/.test(ap2), 'advisor pack: shared on the phone, downloaded on a computer');
       assert(/if\(opts\.beforeZip\) await opts\.beforeZip\(\);/.test(ap2) && /Erstelle die ZIP-Datei/.test(ap2), 'advisor pack: the page says the ZIP is being created before the busy step');
       assert(/id="impPack"/.test(ii) && /WP\.AdvisorPack\.open\(document\.getElementById\('impPackBox'\), \{files:state\.files, company:state\.company\}\)/.test(ii), 'archive page: button «ملف المحاسب» / Paket für den Steuerberater');
-      assert(/advisor-pack\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /advisor-pack\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'advisor pack is loaded and cached offline');
+      assert(/advisor-pack\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /advisor-pack\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'advisor pack is loaded and cached offline');
     }
 }
 // ---- Inter Cars direct order: one-time tickets for the server (owner 20.12.2026) ----
@@ -2934,6 +2934,24 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   assert(/revoke all on function public\.ic_order_ticket\(text, jsonb, numeric, text, text, int\) from public, anon, authenticated, service_role;/.test(m22) && !/grant execute on function public\.ic_order_ticket\(/.test(m22), 'migration 0022: only the database owner issues order tickets');
   assert(/t\.state = 'open' and t\.expires_at > now\(\)/.test(m22) && /set state = 'taken'/.test(m22) && /where t\.id = p_ticket and t\.state = 'taken'/.test(m22), 'migration 0022: a ticket is taken once and its result recorded once');
   assert(/interval '30 minutes'/.test(m22) && /between 1 and 20/.test(m22) && /max_total_gross <= 3000/.test(m22) && /not between 1 and 50/.test(m22) && /kind in \('vorschau','bestellung'\)/.test(m22), 'migration 0022: at most 30 minutes, 20 lines, 50 pieces per line, 3000 EUR per order');
+}
+// ---- Teiltool catalogue for workshops: workshop price and live availability (owner 20.12.2026) ----
+{
+  const K=require(path.join(root,'js/teile-katalog.js'));
+  const v={quelle:'live', stufen:[{tage:2,menge:7},{tage:1,menge:9},{tage:3,menge:2}]};
+  assert(K.status(v,1).code==='morgen' && K.status(v,9).code==='morgen' && K.status(v,10).code==='spaeter' && K.status(v,10).tage===2 && K.status(v,18).tage===3 && K.status(v,19).code==='teil' && K.status(v,19).menge===18, 'catalogue: availability for a quantity adds the warehouses, fastest first');
+  assert(K.status({stufen:[]},1).code==='nein' && K.status(null,1).code==='nein' && K.status({stufen:[{tage:4,menge:null}]},50).code==='spaeter' && K.status({stufen:[{tage:1,menge:null}]},5).code==='morgen', 'catalogue: no steps = not available; no number = orderable');
+  const tree=[{id:100001,name:'Bremsanlage',children:[{id:100032,name:'Bremsscheibe',children:[]},{id:100030,name:'Bremsbelag',children:[]},{id:5,name:'Leer',children:[],empty:true}]},{id:7,name:'Filter',children:[{id:8,name:'Ölfilter',children:[]}]}];
+  const lv=K.leaves(tree);
+  assert(lv.length===3 && lv[0].path==='Bremsanlage › Bremsscheibe' && K.findLeaves(lv,'brems scheibe').map(c=>c.id).join()==='100032' && K.findLeaves(lv,'').length===0, 'catalogue: leaf categories with their path, empty ones hidden, search by words');
+  assert(K.cartUrl({'55326535811405':{qty:2},'bad':{qty:1},'55397928862029':{qty:0}})==='https://teiltool24.de/cart/55326535811405:2?storefront=true' && K.cartUrl({})==='', 'catalogue: ordering opens the shop cart (permalink) with valid variants only');
+  const cs=K.cartSum({'1':{qty:2,price:{netto:'33.33',brutto:'39.66'}},'2':{qty:1,price:{netto:'10.00',brutto:'11.90'}}});
+  assert(cs.netto===76.66 && cs.brutto===91.22, 'catalogue: cart sums net and gross');
+  const kt=fs.readFileSync(path.join(root,'js/teile-katalog.js'),'utf8'), lk=fs.readFileSync(path.join(root,'js/lookup.js'),'utf8'), cf=fs.readFileSync(path.join(root,'js/config.js'),'utf8');
+  assert(/WP\.KATALOG_OPEN = false;/.test(cf) && /if\(section==='ttKatalog'\) return !!\(typeof WP!=='undefined'&&WP\.KATALOG_OPEN\) && r!=='accountant';/.test(lk), 'catalogue: only the platform owner until the owner opens it for workshops; never the accountant');
+  assert(!/ek_netto|unitCost|bezugsquelle|lieferant|Inter ?Cars|Auto ?Partner/i.test(kt), 'catalogue page: no purchase price and no supplier name');
+  assert(/\/wp\/katalog\/verfuegbarkeit/.test(kt) && /Authorization:'Bearer '\+tok/.test(kt), 'catalogue page: prices and availability only with the session');
+  assert(/teile-katalog\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /teile-katalog\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'catalogue page is loaded and cached offline');
 }
 await require('./integrity.js')(assert, root);
 await require('./review.js')(assert, root);
@@ -3057,6 +3075,6 @@ if(failed){ console.error(failed+' failed'); process.exit(1); }
     assert(/'ttBelege','important','expenses'/.test(lk2) && /if\(section==='important'\) return false;/.test(lk2), 'only owner, manager and accountant see the archive');
     assert(/createSignedUrl\(path, 600\)/.test(ii) && !/getPublicUrl/.test(ii) && /upsert:false/.test(ii) && !/\.remove\(/.test(ii), 'files open by short signed links, nothing is overwritten or deleted from the page');
     assert(/in \('einkauf','ausgaben','archiv'\)/.test(m20) && /in \('ausgaben','archiv'\) then 'books'/.test(m20) && /'text\/csv','application\/json','text\/html','text\/plain'/.test(m20), 'migration 0020: archiv folder for members, books area for staff, data file types');
-    assert(/important-info\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /important-info\.js\?v=1\.78\.6/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'the module is loaded and cached');
+    assert(/important-info\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'index.html'),'utf8')) && /important-info\.js\?v=1\.78\.7/.test(fs.readFileSync(path.join(root,'sw.js'),'utf8')), 'the module is loaded and cached');
   }
 }
