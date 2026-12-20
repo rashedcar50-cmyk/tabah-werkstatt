@@ -603,6 +603,7 @@ function roleCan(section){
  // sections the owner chose ("Teiltool is always there"); never for the accountant.
  if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&(WP.KATALOG_OPEN||(WP.Features&&WP.Features.chosen()))) && r!=='accountant';
  if(section==='supplierOrders') return false;
+ if(section==='wsOrders') return false;
  if(section==='shopAdmin') return false;
  if(section==='workshops') return false;
  if(r==='manager') return section!=='studio';
