@@ -2869,6 +2869,34 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const ac=fs.readFileSync(path.join(root,'js/activity.js'),'utf8');
   assert(/function openFor\(userId\)/.test(ac) && /T\('Kommen', 'حضور'\)/.test(ac) && /T\('Gehen', 'انصراف'\)/.test(ac), 'activity: log shows Kommen/Gehen');
 }
+// ---- Archive intake without the app: Edge Function archiv-ablage + tickets (owner 20.12.2026) ----
+{
+  const R=await import(require('url').pathToFileURL(path.join(root,'supabase/functions/archiv-ablage/rules.mjs')).href);
+  const T='3f2b8c1e-9a4d-4e6f-8b21-0c7d5e9a1f34', pdf=new Uint8Array([0x25,0x50,0x44,0x46,0x2d,0x31,0x2e,0x37,10,1,2,3,4,5]);
+  const png=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,1]), jpg=new Uint8Array([0xff,0xd8,0xff,0xe0,0,16,74,70,73,70,0,1]);
+  const ok=R.checkRequest({ticket:T, section:'einkauf', name:'2026-12-19_InterCars_DESIPF15261200001480.pdf'}, pdf);
+  assert(ok.ok && ok.contentType==='application/pdf' && ok.section==='einkauf' && ok.ticket===T, 'archive intake: a dated PDF for a known section is accepted');
+  assert(R.checkRequest({ticket:T, section:'ausgaben', name:'2026-12-20_Beleg_Tankstelle.jpg'}, jpg).ok && R.checkRequest({ticket:T, section:'ausgaben', name:'2026-12-20_Beleg.png'}, png).ok, 'archive intake: photos of receipts (jpg, png) are accepted');
+  const err=(f,b)=>R.checkRequest(f,b).error;
+  assert(err({ticket:'x', section:'einkauf', name:'2026-12-19_a.pdf'}, pdf)==='ticket' && err({ticket:T, section:'archiv', name:'2026-12-19_a.pdf'}, pdf)==='section' && err({ticket:T, section:'henry-daten', name:'2026-12-19_a.pdf'}, pdf)==='section', 'archive intake: only a ticket id and the four sections einkauf, ausgaben, henry-rechnungen, henry-gutschriften');
+  assert(['Rechnung.pdf','2026-13-01_a.pdf','2026-12-19_../a.pdf','2026-12-19_a/b.pdf','2026-12-19_a..pdf','2026-12-19_a.exe','2026-12-19_.pdf','2026-12-19_a.pdf.html'].every(n=>err({ticket:T, section:'einkauf', name:n}, pdf)==='name'), 'archive intake: names must start with the receipt date, no folders, no other file types');
+  assert(err({ticket:T, section:'einkauf', name:'2026-12-19_a.pdf'}, png)==='type' && err({ticket:T, section:'einkauf', name:'2026-12-19_a.jpg'}, pdf)==='type' && err({ticket:T, section:'einkauf', name:'2026-12-19_a.pdf'}, new Uint8Array(20))==='type', 'archive intake: the real file type must match the name (first bytes are checked)');
+  const big=new Uint8Array(R.MAX_BYTES+1); big.set(pdf);
+  assert(err({ticket:T, section:'einkauf', name:'2026-12-19_a.pdf'}, big)==='too_large' && err({ticket:T, section:'einkauf', name:'2026-12-19_a.pdf'}, new Uint8Array(0))==='empty' && R.MAX_BYTES===10485760, 'archive intake: empty files and files over 10 MB are refused');
+  const fx=fs.readFileSync(path.join(root,'supabase/functions/archiv-ablage/index.ts'),'utf8');
+  assert(/upsert: false/.test(fx) && !/upsert: true/.test(fx) && !/\.remove\(|\.move\(|\.update\(/.test(fx), 'archive intake: the function only adds files, nothing is overwritten, moved or deleted');
+  assert(fx.indexOf("rpc('archive_intake_use'")>0 && fx.indexOf("rpc('archive_intake_use'")<fx.indexOf('.upload(') && /reply\(403, \{ error: 'ticket' \}\)/.test(fx), 'archive intake: the ticket is used before anything reaches the bucket; no ticket, no upload');
+  assert(/rpc\('archive_intake_release'/.test(fx) && /exists \? 409 : 502/.test(fx), 'archive intake: a failed upload gives the name back; an existing file answers 409');
+  assert(!/Access-Control-Allow-Origin/.test(fx) && /\$\{row\.out_company\}\/archiv\/\$\{check\.section\}\/\$\{check\.name\}/.test(fx), 'archive intake: no CORS; the path is built from the ticket\'s workshop only');
+  const m21=fs.readFileSync(path.join(root,'supabase/migrations/0021_archive_intake.sql'),'utf8');
+  assert(/revoke all on public\.archive_intake_tickets from public, anon, authenticated, service_role;/.test(m21) && /enable row level security/.test(m21), 'migration 0021: nobody but the database owner reads or writes tickets directly');
+  assert(/revoke all on function public\.archive_intake_ticket\(text, text\[\], int, int, text\) from public, anon, authenticated, service_role;/.test(m21) && !/grant execute on function public\.archive_intake_ticket/.test(m21), 'migration 0021: only the database owner issues tickets (not the app, not the Edge Function)');
+  assert(/grant execute on function public\.archive_intake_use\(uuid, text, text\) to service_role;/.test(m21) && /grant execute on function public\.archive_intake_release\(uuid, text\) to service_role;/.test(m21) && /revoke all on function public\.archive_intake_use\(uuid, text, text\) from public, anon, authenticated;/.test(m21), 'migration 0021: the Edge Function may only use and give back a ticket');
+  assert(/interval '30 minutes'/.test(m21) && /max_files between 1 and 100/.test(m21) && /least\(greatest\(coalesce\(p_minutes, 10\), 1\), 30\)/.test(m21) && /cardinality\(t\.files\) < t\.max_files/.test(m21) && /t\.expires_at > now\(\)/.test(m21), 'migration 0021: a ticket lives at most 30 minutes and holds at most 100 files');
+  assert(/array\['einkauf','ausgaben','henry-rechnungen','henry-gutschriften'\]/.test(m21) && R.SECTIONS.join()==='einkauf,ausgaben,henry-rechnungen,henry-gutschriften', 'migration 0021 and the function allow the same four sections');
+  const tl=fs.readFileSync(path.join(root,'tools/archiv-ablage.mjs'),'utf8');
+  assert(/checkRequest/.test(tl) && !/SERVICE_ROLE|apikey|Authorization/i.test(tl), 'archive intake tool: same checks before sending, no key of any kind');
+}
 await require('./integrity.js')(assert, root);
 await require('./review.js')(assert, root);
 await require('./expense-cash.js')(assert, root);
