@@ -114,6 +114,7 @@
         data:'Diese Lieferantenrechnungen enthalten Werkstattbedarf. Sie liegen einmal im Ordner 2_Einkauf dieses Monats:\r\n\r\n'+p.mixed[m].map(function(n){ return '- '+n; }).join('\r\n')+'\r\n'});
     });
     files.splice(0,0,{name:root+'/LIESMICH.txt', data:opts.readme},{name:root+'/00_Uebersicht.csv', data:overview(p)});
+    if(opts.beforeZip) await opts.beforeZip();   // let the page show "creating ZIP" before the busy part
     return {bytes:opts.zip(files), count:done};
   }
 
@@ -157,7 +158,8 @@
             if(r.error) throw new Error(name+': '+(r.error.message||'nicht lesbar'));
             return new Uint8Array(await r.data.arrayBuffer());
           },
-          progress:function(d,n){ st.textContent=L('Lade Belege … ','جارٍ تحميل الفواتير … ')+d+' / '+n; }});
+          progress:function(d,n){ st.textContent=L('Lade Belege … ','جارٍ تحميل الفواتير … ')+d+' / '+n; },
+          beforeZip:function(){ st.textContent=L('Erstelle die ZIP-Datei … (bitte warten)','جارٍ إنشاء ملف ZIP … (انتظر قليلاً)'); return new Promise(function(r){ setTimeout(r,60); }); }});
         var how=await deliver(root+'_Stand_'+stand+'.zip', res.bytes);
         st.textContent=how==='aborted'?L('Abgebrochen.','أُلغي.'):
           L(res.count+' Belege, '+(res.bytes.length/1048576).toFixed(1).replace('.',',')+' MB – fertig.','تم: '+res.count+' فاتورة، '+(res.bytes.length/1048576).toFixed(1).replace('.',',')+' ميغا.');
