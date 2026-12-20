@@ -261,7 +261,7 @@ function vehicles(){
  table([t('photo'),t('customer'),t('plate'),'VIN',t('make'),t('model'),t('year'),t('action')],rows.map(v=>[
    carThumb(v),
    esc(customerName(v.customerId)),esc(v.plate||'-')+syncBadge(v,'vehicles'),esc(v.vin||'-'),esc(v.make||'-'),esc(v.model||'-'),esc(v.year||'-'),
-   `<button class="btn small" onclick="openTeiltool('${v.id}')" title="Teile für dieses Fahrzeug bei Teiltool24">🛒 Teiltool24</button> `+(canEdit()?`<button class="btn small" onclick="editVehicle('${v.id}')">${t('edit')}</button> <button class="btn small" onclick="addVehiclePhoto('${v.id}')">${t('photo')}</button>`+rowDeleteButton('vehicles',v):'')
+   `<button class="btn small" onclick="openTeiltool('${v.id}')" title="Teile für dieses Fahrzeug bei Teiltool24">🛒 Teiltool24</button> `+(typeof roleCan==='function'&&roleCan('ttKatalog')&&WP.Katalog?`<button class="btn small" onclick="WP.Katalog.open('${v.id}')" title="Teile mit Werkstattpreis und Lieferzeit">🔎 Katalog</button> `:'')+(canEdit()?`<button class="btn small" onclick="editVehicle('${v.id}')">${t('edit')}</button> <button class="btn small" onclick="addVehiclePhoto('${v.id}')">${t('photo')}</button>`+rowDeleteButton('vehicles',v):'')
  ]), 'vehicles');
  if(canEdit()){
    $('#add').onclick=()=>vehicleModal();

@@ -1,0 +1,296 @@
+// Teiltool catalogue for workshops (owner 20.12.2026): vehicle -> category -> parts with the workshop price and
+// live availability (next working day / later / not available). The public shop stays as it is; the data comes
+// from the company's own server: the catalogue lists are public, prices and availability only for a signed-in,
+// active workshop (POST /wp/katalog/verfuegbarkeit). Supplier names and purchase prices never reach this page.
+// Until the owner opens it for all workshops (WP.KATALOG_OPEN) only the platform owner sees the page.
+(function(W){
+  const API='https://teiltool-fahrzeugsuche.onrender.com';
+  const SHOP='https://teiltool24.de';
+  const MAX=30;
+  const WP=W.WP=W.WP||{};
+  const state={vehicle:null, kbaHits:[], cats:null, catQ:'', cat:null, items:[], page:1, totalPages:0, mode:'',
+    number:'', loading:'', error:'', note:'', avail:{}, availError:'', qty:{}, onlyAvail:false, cart:{}, info:null};
+
+  const lang=()=>{ try{ return (db.settings||{}).uiLang==='ar'?'ar':'de'; }catch(x){ return 'de'; } };
+  const L=(de,ar)=>lang()==='ar'?ar:de;
+  const e=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const eur=v=>{ const n=Number(v); return Number.isFinite(n)?n.toFixed(2).replace('.',',')+' €':''; };
+  const money=v=>'<bdi dir="ltr">'+e(eur(v))+'</bdi>';     // amounts stay "36,56 €" also in Arabic
+
+  // ---------------------------------------------------------------- pure helpers (tested in tests/run.js)
+  // Availability for a quantity: steps [{tage, menge}] (menge null = no number, orderable).
+  function status(v, qty){
+    qty=Math.max(1, Number(qty)||1);
+    const steps=(v&&Array.isArray(v.stufen)?v.stufen:[]).slice().sort((a,b)=>a.tage-b.tage);
+    if(!steps.length) return {code:'nein'};
+    let have=0;
+    for(const s of steps){
+      const day=Math.max(0, Number(s.tage)||0);
+      if(s.menge==null || !Number.isFinite(Number(s.menge))) return {code:day<=1?'morgen':'spaeter', tage:day};
+      have+=Number(s.menge);
+      if(have>=qty) return {code:day<=1?'morgen':'spaeter', tage:day};
+    }
+    return {code:'teil', menge:have};
+  }
+  function statusText(st){
+    if(st.code==='morgen') return {cls:'ok', text:L('Morgen da','تصل بكرا')};
+    if(st.code==='spaeter') return {cls:'mid', text:L('In '+st.tage+' Werktagen','بعد '+st.tage+' أيام عمل')};
+    if(st.code==='teil') return {cls:'mid', text:L('Nur '+st.menge+' Stück','متوفر '+st.menge+' فقط')};
+    return {cls:'no', text:L('Nicht lieferbar','غير متوفرة')};
+  }
+  // Category tree -> leaves with their path, without empty ones.
+  function leaves(tree){
+    const out=[];
+    (function walk(list, path){
+      (list||[]).forEach(c=>{
+        if(!c || c.empty) return;
+        const p=path.concat(String(c.name||''));
+        if(c.children && c.children.length) walk(c.children, p); else if(/^\d{1,9}$/.test(String(c.id))) out.push({id:String(c.id), name:String(c.name||''), path:p.join(' › ')});
+      });
+    })(tree, []);
+    return out;
+  }
+  function findLeaves(all, q){
+    const words=String(q||'').toLowerCase().split(/\s+/).filter(Boolean);
+    if(!words.length) return [];
+    return all.filter(c=>words.every(w=>c.path.toLowerCase().indexOf(w)>=0)).slice(0,40);
+  }
+  // Cart permalink of the shop: the shop's own cart page then adds the deposit lines itself.
+  function cartUrl(cart){
+    const parts=Object.keys(cart||{}).filter(v=>/^\d{6,20}$/.test(v) && cart[v].qty>0).map(v=>v+':'+Math.min(99, Math.floor(cart[v].qty)));
+    return parts.length ? SHOP+'/cart/'+parts.join(',')+'?storefront=true' : '';
+  }
+  function cartSum(cart){
+    let net=0, gross=0;
+    Object.keys(cart||{}).forEach(v=>{ const c=cart[v], p=c.price||{}; net+=Number(p.netto||0)*c.qty; gross+=Number(p.brutto||0)*c.qty; });
+    return {netto:Math.round(net*100)/100, brutto:Math.round(gross*100)/100};
+  }
+
+  // ---------------------------------------------------------------- server
+  async function bearer(){
+    try{ const sb=W.supabaseClient; if(!sb) return ''; const {data}=await sb.auth.getSession(); return (data&&data.session&&data.session.access_token)||''; }
+    catch(x){ return ''; }
+  }
+  async function call(path, opt){
+    const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(), 25000);
+    try{
+      const r=await fetch(API+path, Object.assign({signal:ctl.signal}, opt||{}));
+      let j=null; try{ j=await r.json(); }catch(x){}
+      return {ok:r.ok, status:r.status, data:j};
+    }catch(x){ return {ok:false, status:0, data:null}; }
+    finally{ clearTimeout(tm); }
+  }
+  function errorText(r){
+    const code=r&&r.data&&r.data.error;
+    if(r.status===401) return L('Bitte neu anmelden, dann erneut versuchen.','سجّل الدخول من جديد ثم حاول مرة ثانية.');
+    if(code==='locked') return L('Die Testzeit ist abgelaufen. Preise und Verfügbarkeit gibt es nach der Freischaltung.','انتهت فترة التجربة. الأسعار والتوفر بعد تفعيل الحساب.');
+    if(code==='no_workshop') return L('Kein aktiver Werkstattzugang.','لا يوجد حساب ورشة فعّال.');
+    if(r.status===429){ const s=Number(r.data&&r.data.retryAfter)||60; const m=Math.ceil(s/60); return L('Zu viele Abfragen. Bitte in '+m+' Min. erneut versuchen.','طلبات كثيرة. جرّب بعد '+m+' دقيقة.'); }
+    if(r.status===404) return L('Preise und Verfügbarkeit sind noch nicht freigeschaltet.','الأسعار والتوفر لسا مش مفعّلين.');
+    return L('Der Teiltool-Server antwortet gerade nicht.','سيرفر Teiltool ما عم يرد هلق.');
+  }
+  async function loadAvailability(body){
+    state.availError='';
+    const tok=await bearer();
+    if(!tok){ state.availError=L('Bitte anmelden, um Preise und Verfügbarkeit zu sehen.','سجّل الدخول لتشوف الأسعار والتوفر.'); return; }
+    const r=await call('/wp/katalog/verfuegbarkeit', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+tok}, body:JSON.stringify(body)});
+    if(!r.ok || !r.data || !Array.isArray(r.data.artikel)){ state.availError=errorText(r); return; }
+    r.data.artikel.forEach(a=>{ state.avail[a.produkt]=a; if(a.handle) state.avail['h:'+a.handle]=a; });
+    state.info={werkstattkunde:!!r.data.werkstattkunde, hinweis:String(r.data.hinweis||'')};
+  }
+
+  // ---------------------------------------------------------------- steps
+  async function setVehicle(v){
+    state.vehicle=v; state.kbaHits=[]; state.cats=null; state.cat=null; state.items=[]; state.mode=''; state.error='';
+    state.loading=L('Lade Kategorien …','جارٍ تحميل الأقسام …'); draw();
+    const r=await call('/fz/categories?vehicle='+encodeURIComponent(v.id));
+    state.loading='';
+    if(!r.ok || !r.data){ state.error=errorText(r); return draw(); }
+    state.cats=leaves(r.data.categories||[]);
+    draw();
+    const q=document.getElementById('tkCatQ'); if(q) try{ q.focus(); }catch(x){}
+  }
+  function vehicleLabel(v){
+    const y=x=>x?String(x).slice(0,4):'';
+    return [v.make, v.model, v.engine, v.kw?Math.round(v.kw)+' kW':'', (v.from||v.to)?y(v.from)+'–'+(y(v.to)||'…'):''].filter(Boolean).join(' · ');
+  }
+  async function byKba(hsn, tsn){
+    if(!WP.Teiltool) return;
+    state.error=''; state.loading=L('Suche Fahrzeug …','جارٍ البحث عن السيارة …'); draw();
+    const r=await WP.Teiltool.kba(hsn, tsn);
+    state.loading='';
+    if(r.error){ state.error=r.error==='input'?L('HSN 4 Ziffern, TSN 3 Zeichen.','HSN أربع أرقام و TSN ثلاث خانات.'):L('Fahrzeugsuche gerade nicht erreichbar.','بحث السيارة غير متاح هلق.'); return draw(); }
+    const list=(r.vehicles||[]).filter(v=>v&&v.vehicleId);
+    if(!list.length){ state.error=L('Kein Fahrzeug zu dieser Schlüsselnummer.','ما في سيارة بهالرقم.'); return draw(); }
+    if(list.length===1) return setVehicle({id:String(list[0].vehicleId), label:vehicleLabel(list[0])});
+    state.kbaHits=list.slice(0,15); draw();
+  }
+  async function fromOwnVehicle(id){
+    const v=(typeof companyRows==='function'?companyRows('vehicles'):[]).find(x=>String(x.id)===String(id));
+    if(!v) return;
+    if(/^\d{1,9}$/.test(String(v.catalogVehicleId||''))) return setVehicle({id:String(v.catalogVehicleId), label:[v.plate, v.make, v.model].filter(Boolean).join(' · ')});
+    if(v.hsn && v.tsn) return byKba(v.hsn, v.tsn);
+    state.error=L('Für dieses Fahrzeug fehlt die Schlüsselnummer (HSN/TSN).','هالسيارة ما إلها رقم مفتاح (HSN/TSN).'); draw();
+  }
+  async function loadParts(cat, page){
+    state.cat=cat; state.page=page||1; state.mode='parts'; state.error=''; state.note='';
+    if(state.page===1) state.items=[];
+    state.loading=L('Suche passende Teile …','جارٍ البحث عن القطع المناسبة …'); draw();
+    const r=await call('/fz/parts?vehicle='+encodeURIComponent(state.vehicle.id)+'&category='+encodeURIComponent(cat.id)+'&page='+state.page);
+    if(!r.ok || !r.data){ state.loading=''; state.error=errorText(r); return draw(); }
+    const found=(r.data.matches||[]).filter(m=>m&&/^\d{6,20}$/.test(String(m.productId)));
+    state.totalPages=Number(r.data.totalPages)||1;
+    state.items=state.items.concat(found.map(m=>({key:String(m.productId), id:String(m.productId), brand:m.brand, no:m.articleNo, name:m.name,
+      image:m.image, side:(m.side||[]).join(', '), fit:(m.fit||[]).map(f=>f.value).slice(0,3), crit:(m.criteria||[]).filter(c=>!/Einbauposition/.test(c.name)).slice(0,4).map(c=>c.name+': '+c.value)})));
+    if(!found.length && state.page<state.totalPages){ state.loading=''; return loadParts(cat, state.page+1); }
+    state.loading=L('Prüfe Preise und Verfügbarkeit …','جارٍ فحص الأسعار والتوفر …'); draw();
+    const ids=found.map(m=>String(m.productId)).filter(id=>!state.avail[id]);
+    for(let i=0;i<ids.length;i+=MAX) await loadAvailability({produkte:ids.slice(i,i+MAX)});
+    state.loading=''; draw(); if(state.page===1) toResults();
+  }
+  async function byNumber(q){
+    q=String(q||'').trim(); if(q.length<3) return;
+    state.mode='number'; state.number=q; state.items=[]; state.error=''; state.note='';
+    state.loading=L('Suche Nummer …','جارٍ البحث عن الرقم …'); draw();
+    const r=await call('/fz/nummer?q='+encodeURIComponent(q));
+    if(!r.ok || !r.data){ state.loading=''; state.error=r.status===400?L('Ungültige Nummer.','رقم غير صالح.'):errorText(r); return draw(); }
+    const seen={}, hits=(r.data.results||[]).filter(x=>x&&/^[a-z0-9][a-z0-9-]{0,199}$/.test(String(x.handle))&&!seen[x.handle]&&(seen[x.handle]=1)).slice(0,MAX);
+    state.items=hits.map(x=>({key:'h:'+x.handle, handle:x.handle, brand:x.brand, no:x.number, name:'', note:x.exact?'':(x.type==='OE'?L('Vergleichsnummer (OE)','رقم مقارنة (OE)'):L('Ähnliche Nummer','رقم مشابه'))}));
+    if(!hits.length){ state.loading=''; state.note=L('Nichts gefunden.','ما في نتيجة.'); return draw(); }
+    state.loading=L('Prüfe Preise und Verfügbarkeit …','جارٍ فحص الأسعار والتوفر …'); draw();
+    const handles=hits.map(x=>x.handle).filter(h=>!state.avail['h:'+h]);
+    if(handles.length) await loadAvailability({handles});
+    // Numbers of articles that are not on sale are left out once the server has answered.
+    if(!state.availError){ state.items=state.items.filter(it=>state.avail[it.key]); if(!state.items.length) state.note=L('Nichts gefunden.','ما في نتيجة.'); }
+    state.loading=''; draw(); toResults();
+  }
+
+  // ---------------------------------------------------------------- page
+  function vehicleBox(){
+    const own=(typeof companyRows==='function'?companyRows('vehicles'):[]).filter(v=>v.catalogVehicleId||(v.hsn&&v.tsn)).slice(0,500);
+    return '<div class="card"><h3 style="margin-top:0">1 · '+e(L('Fahrzeug','السيارة'))+'</h3>'+
+      (state.vehicle?'<p><b>✓ '+e(state.vehicle.label)+'</b> <button type="button" class="btn small ghost" id="tkVehReset">'+e(L('Anderes Fahrzeug','سيارة ثانية'))+'</button></p>':
+      '<div class="toolbar" style="flex-wrap:wrap;gap:8px">'+
+        (own.length?'<select id="tkOwn" style="min-width:220px"><option value="">'+e(L('Fahrzeug aus der Werkstatt …','سيارة من الورشة …'))+'</option>'+
+          own.map(v=>'<option value="'+e(v.id)+'">'+e([v.plate, v.make, v.model].filter(Boolean).join(' · '))+'</option>').join('')+'</select>':'')+
+        '<input id="tkHsn" placeholder="HSN" maxlength="4" inputmode="numeric" style="width:80px">'+
+        '<input id="tkTsn" placeholder="TSN" maxlength="3" style="width:70px;text-transform:uppercase">'+
+        '<button type="button" class="btn" id="tkKba">'+e(L('Suchen','بحث'))+'</button></div>'+
+      (state.kbaHits.length?'<div style="margin-top:8px">'+e(L('Bitte das Fahrzeug wählen:','اختار السيارة:'))+'<br>'+state.kbaHits.map((v,i)=>'<button type="button" class="btn small" style="margin:3px" data-tk-hit="'+i+'">'+e(vehicleLabel(v))+'</button>').join('')+'</div>':''))+
+      '<div class="toolbar" style="margin-top:10px;gap:8px"><input id="tkNum" placeholder="'+e(L('Oder Teilenummer / OE-Nummer','أو رقم القطعة / رقم OE'))+'" value="'+e(state.number)+'" style="min-width:220px"><button type="button" class="btn" id="tkNumGo">'+e(L('Nummer suchen','ابحث بالرقم'))+'</button></div></div>';
+  }
+  function catBox(){
+    if(!state.vehicle || !state.cats) return '';
+    const hits=findLeaves(state.cats, state.catQ);
+    return '<div class="card"><h3 style="margin-top:0">2 · '+e(L('Was wird gebraucht?','شو القطعة المطلوبة؟'))+'</h3>'+
+      '<input id="tkCatQ" placeholder="'+e(L('z. B. Bremsscheibe, Ölfilter, Zündkerze','مثلاً Bremsscheibe، Ölfilter'))+'" value="'+e(state.catQ)+'" style="width:100%;max-width:420px">'+
+      (state.cat?'<p class="muted" style="margin:6px 0 0">✓ '+e(state.cat.path)+'</p>':'')+
+      (hits.length?'<div style="margin-top:8px">'+hits.map(c=>'<button type="button" class="btn small" style="margin:3px" data-tk-cat="'+e(c.id)+'" title="'+e(c.path)+'">'+e(c.name)+'</button>').join('')+'</div>':
+        (state.catQ?'<p class="muted">'+e(L('Keine Kategorie gefunden.','ما في قسم بهالاسم.'))+'</p>':''))+'</div>';
+  }
+  function itemCard(it){
+    const a=state.avail[it.key]||null, qty=state.qty[it.key]||1;
+    const st=a?status(a.verfuegbar, qty):null, sx=st?statusText(st):null;
+    const color={ok:'#1f7a3a', mid:'#9a6b00', no:'#b3261e'}[sx&&sx.cls]||'#666';
+    const own=a&&a.werkstattpreis, price=own||(a&&a.preis);
+    const inCart=a&&state.cart[a.variante];
+    return '<div class="card" style="display:flex;gap:12px;align-items:flex-start">'+
+      (it.image?'<img src="'+e(it.image)+'" alt="" loading="lazy" style="width:84px;height:84px;object-fit:contain;flex:none;background:#fff;border-radius:6px">':'')+
+      '<div style="flex:1;min-width:0">'+
+        '<div><b>'+e(it.brand||(a&&a.marke)||'')+' '+e(it.no||'')+'</b>'+(it.note?' <span class="muted">· '+e(it.note)+'</span>':'')+'</div>'+
+        '<div>'+e(it.name||(a&&a.titel)||'')+(it.side?' · '+e(it.side):'')+'</div>'+
+        (it.fit&&it.fit.length?'<div class="muted" style="font-size:12px">'+e(it.fit.join(' · '))+'</div>':'')+
+        (it.crit&&it.crit.length?'<div class="muted" style="font-size:12px">'+e(it.crit.join(' · '))+'</div>':'')+
+        (a?'<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center">'+
+            '<span style="font-size:1.15em"><b>'+money(price.netto)+'</b> '+e(L('netto','صافي'))+'</span>'+
+            '<span class="muted">'+money(price.brutto)+' '+e(L('brutto','شامل الضريبة'))+(own?' · '+e(L('Shop','بالمتجر'))+' '+money(a.preis.brutto):'')+'</span>'+
+            (a.pfand?'<span class="muted">+ '+e(L('Altteilpfand','عربون القطعة القديمة'))+' '+money(a.pfand)+'</span>':'')+
+          '</div>'+
+          '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">'+
+            '<span style="color:'+color+';font-weight:700">● '+e(sx.text)+'</span>'+
+            '<span class="muted" style="font-size:12px">'+e(a.verfuegbar.quelle==='live'?L('gerade geprüft','مفحوص هلق'):L('Stand letzte Nacht','حسب بيانات الليلة'))+'</span>'+
+            '<label class="muted" style="font-size:12px">'+e(L('Menge','الكمية'))+' <input type="number" min="1" max="99" value="'+qty+'" data-tk-qty="'+e(it.key)+'" style="width:58px"></label>'+
+            (st.code!=='nein'?'<button type="button" class="btn small'+(inCart?'':' primary')+'" data-tk-add="'+e(it.key)+'">'+e(inCart?L('Im Warenkorb ('+inCart.qty+')','بالسلة ('+inCart.qty+')'):L('In den Warenkorb','أضف للسلة'))+'</button>':'')+
+          '</div>':
+          (state.loading?'':'<div class="muted" style="margin-top:6px">'+e(state.availError||L('Preis und Verfügbarkeit nicht geladen.','السعر والتوفر ما انحملوا.'))+'</div>'))+
+      '</div></div>';
+  }
+  function listBox(){
+    if(state.mode!=='parts' && state.mode!=='number') return '';
+    let list=state.items.slice();
+    if(state.onlyAvail) list=list.filter(it=>{ const a=state.avail[it.key]; return a && status(a.verfuegbar, state.qty[it.key]||1).code!=='nein'; });
+    const rank={morgen:0, spaeter:1, teil:2, nein:3};
+    list.sort((x,y)=>{
+      const a=state.avail[x.key], b=state.avail[y.key];
+      if(!a||!b) return a?-1:b?1:0;
+      const sa=status(a.verfuegbar, state.qty[x.key]||1), sb=status(b.verfuegbar, state.qty[y.key]||1);
+      return (rank[sa.code]-rank[sb.code]) || ((sa.tage||0)-(sb.tage||0)) || (Number((a.werkstattpreis||a.preis).netto)-Number((b.werkstattpreis||b.preis).netto));
+    });
+    const title=state.mode==='parts'?(state.cat?state.cat.name:''):L('Nummer','الرقم')+' '+state.number;
+    return '<div class="card" id="tkList"><h3 style="margin:0 0 6px">3 · '+e(title)+' <span class="muted">('+state.items.length+')</span></h3>'+
+      '<label class="muted" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="tkOnly" style="width:auto;min-height:0;margin:0"'+(state.onlyAvail?' checked':'')+'> '+e(L('Nur lieferbare','بس المتوفر'))+'</label>'+
+      (state.info&&!state.info.werkstattkunde?'<p class="muted" style="margin:6px 0 0">'+e(L('Gezeigt werden Shop-Preise. Werkstattpreise nach Freischaltung als Werkstattkunde bei Teiltool24.','الأسعار المعروضة أسعار المتجر. أسعار الورش بعد تفعيل حسابك كورشة عند Teiltool24.'))+'</p>':'')+
+      (state.availError?'<p class="alert" style="margin:6px 0 0">'+e(state.availError)+'</p>':'')+
+      '</div>'+list.map(itemCard).join('')+
+      (state.mode==='parts' && state.page<state.totalPages && !state.loading?'<div class="card" style="text-align:center"><button type="button" class="btn" id="tkMore">'+e(L('Weitere Teile laden','حمّل قطع زيادة'))+'</button></div>':'')+
+      (state.info&&state.info.hinweis?'<p class="muted" style="font-size:12px">'+e(L(state.info.hinweis,'مدة التوصيل بأيام العمل وهي تقديرية. السعر والكمية النهائيين بيظهروا بالسلة.'))+'</p>':'');
+  }
+  function cartBox(){
+    const keys=Object.keys(state.cart); if(!keys.length) return '';
+    const sum=cartSum(state.cart);
+    return '<div class="card" style="border:2px solid #1f7a3a"><h3 style="margin-top:0">'+e(L('Warenkorb','السلة'))+' ('+keys.length+')</h3>'+
+      keys.map(v=>{ const c=state.cart[v]; return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #eee;padding:4px 0"><span>'+c.qty+' × '+e(c.title)+'</span><span>'+money(c.price.netto*c.qty)+' <button type="button" class="btn small ghost" data-tk-del="'+e(v)+'">✕</button></span></div>'; }).join('')+
+      '<p><b>'+e(L('Summe','المجموع'))+': '+money(sum.netto)+' '+e(L('netto','صافي'))+'</b> <span class="muted">· '+money(sum.brutto)+' '+e(L('brutto','شامل الضريبة'))+'</span></p>'+
+      '<div class="toolbar" style="gap:8px"><button type="button" class="btn primary" id="tkCartGo">'+e(L('Bei Teiltool24 bestellen','اطلب من Teiltool24'))+'</button><button type="button" class="btn ghost" id="tkCartClear">'+e(L('Leeren','فضّي السلة'))+'</button></div>'+
+      '<p class="muted" style="font-size:12px;margin-bottom:0">'+e(L('Öffnet den Teiltool24-Warenkorb mit diesen Teilen (ersetzt den bisherigen Warenkorb). Dort mit dem Werkstattkonto anmelden und bestellen; das Altteilpfand ergänzt der Shop.','بيفتح سلة Teiltool24 بهالقطع (بتحل محل السلة القديمة). سجّل دخول بحساب الورشة هناك واطلب، وعربون القطع القديمة بيضيفه المتجر لحاله.'))+'</p></div>';
+  }
+  function draw(){
+    const c=document.getElementById('content'); if(!c || session.page!=='ttKatalog') return;
+    c.innerHTML=head(L('Teiltool-Katalog','كتالوج Teiltool'))+
+      '<div class="card muted" style="font-size:13px">'+e(L('Teile für das Fahrzeug finden, mit Werkstattpreis und Lieferzeit: grün = morgen da, gelb = später, rot = nicht lieferbar.','دوّر على قطع السيارة مع سعر الورشة ومدة التوصيل: أخضر = بتوصل بكرا، أصفر = بعدين، أحمر = غير متوفرة.'))+'</div>'+
+      vehicleBox()+catBox()+cartBox()+
+      (state.loading?'<div class="card muted">'+e(state.loading)+'</div>':'')+
+      (state.error?'<div class="card alert">'+e(state.error)+'</div>':'')+
+      (state.note?'<div class="card muted">'+e(state.note)+'</div>':'')+
+      listBox();
+    bind(c);
+  }
+  function toResults(){ const h=document.getElementById('tkList'); if(h&&h.scrollIntoView) try{ h.scrollIntoView({behavior:'smooth', block:'start'}); }catch(x){} }
+  function bind(c){
+    const $=id=>document.getElementById(id);
+    if($('tkOwn')) $('tkOwn').onchange=ev=>{ if(ev.target.value) fromOwnVehicle(ev.target.value); };
+    if($('tkKba')) $('tkKba').onclick=()=>byKba($('tkHsn').value, $('tkTsn').value);
+    if($('tkVehReset')) $('tkVehReset').onclick=()=>{ state.vehicle=null; state.cats=null; state.cat=null; state.items=[]; state.mode=''; state.catQ=''; draw(); };
+    if($('tkNumGo')) $('tkNumGo').onclick=()=>byNumber($('tkNum').value);
+    if($('tkNum')) $('tkNum').onkeydown=ev=>{ if(ev.key==='Enter') byNumber($('tkNum').value); };
+    if($('tkCatQ')) $('tkCatQ').oninput=ev=>{ state.catQ=ev.target.value; const pos=ev.target.selectionStart; draw(); const n=$('tkCatQ'); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(x){} } };
+    if($('tkOnly')) $('tkOnly').onchange=ev=>{ state.onlyAvail=ev.target.checked; draw(); };
+    if($('tkMore')) $('tkMore').onclick=()=>loadParts(state.cat, state.page+1);
+    if($('tkCartClear')) $('tkCartClear').onclick=()=>{ state.cart={}; draw(); };
+    if($('tkCartGo')) $('tkCartGo').onclick=()=>{ const u=cartUrl(state.cart); if(u) W.open(u,'_blank','noopener'); };
+    c.querySelectorAll('[data-tk-hit]').forEach(b=>b.onclick=()=>{ const v=state.kbaHits[Number(b.getAttribute('data-tk-hit'))]; if(v) setVehicle({id:String(v.vehicleId), label:vehicleLabel(v)}); });
+    c.querySelectorAll('[data-tk-cat]').forEach(b=>b.onclick=()=>{ const cat=state.cats.find(x=>x.id===b.getAttribute('data-tk-cat')); if(cat) loadParts(cat, 1); });
+    c.querySelectorAll('[data-tk-qty]').forEach(i=>i.onchange=()=>{ state.qty[i.getAttribute('data-tk-qty')]=Math.min(99, Math.max(1, Math.floor(Number(i.value)||1))); draw(); });
+    c.querySelectorAll('[data-tk-add]').forEach(b=>b.onclick=()=>{
+      const key=b.getAttribute('data-tk-add'), a=state.avail[key]; if(!a) return;
+      const qty=state.qty[key]||1, it=state.items.find(x=>x.key===key)||{};
+      state.cart[a.variante]={qty, title:[it.brand||a.marke, it.no||a.sku, it.name||a.titel].filter(Boolean).join(' '), price:a.werkstattpreis||a.preis};
+      draw();
+    });
+    c.querySelectorAll('[data-tk-del]').forEach(b=>b.onclick=()=>{ delete state.cart[b.getAttribute('data-tk-del')]; draw(); });
+  }
+  function page(){
+    if(typeof roleCan==='function' && !roleCan('ttKatalog')){ session.page='dashboard'; return render(); }
+    draw();
+  }
+  // Open the page on one of the workshop's vehicles (vehicle list button).
+  function open(vehicleId){
+    session.page='ttKatalog';
+    if(typeof render==='function') render();
+    if(vehicleId) fromOwnVehicle(vehicleId);
+  }
+
+  WP.Katalog={status, statusText, leaves, findLeaves, cartUrl, cartSum, open};
+  WP.pages=WP.pages||{}; WP.pages.ttKatalog=page;
+  if(typeof module!=='undefined' && module.exports) module.exports=WP.Katalog;
+})(typeof window!=='undefined'?window:globalThis);
