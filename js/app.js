@@ -1267,14 +1267,14 @@ function integrations(){
  </div>
  <div class="card"><b>${t('waTitle')}</b><p class="muted">${t('waHint')}</p></div>
  <div class="card"><b>TSE / Kasse</b><p class="muted">${t('tseHint')}</p></div>
- <div class="card"><b>OpenAI / Schlüssel-Server</b>
+ ${isDev()?`<div class="card"><b>OpenAI / Schlüssel-Server</b>
   <p class="muted">Der Schlüssel liegt auf dem Supabase-Server (Funktion schein-ocr). Das Handy schickt nur das Bild, nicht den Schlüssel. Notfall-Schlüssel nur für den Entwickler:</p>
-  <div class="field"><label>Notfall-Schlüssel (Gerät)</label><input id="oaKey" type="password" autocomplete="off" value="" placeholder="sk-… nur falls Server fehlt"></div>
+  <div class="field"><label>Notfall-Schlüssel (Gerät)</label><input id="oaKey" type="text" name="oa-notfall-key" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" style="-webkit-text-security:disc" value="" placeholder="sk-… nur falls Server fehlt"></div>
   <p class="hint" id="oaState">${(function(){ const k=typeof readOpenAI==='function'?readOpenAI():(db.settings.openaiKey||''); return k?('Gerät · …'+k.slice(-4)):'Server zuerst — Gerät leer'; })()}</p>
   <button type="button" class="btn primary full" id="oaSave">Notfall-Schlüssel speichern</button>
   <button type="button" class="btn ghost full" id="oaDel" style="margin-top:6px">Notfall-Schlüssel vom Gerät löschen</button>
   <p class="hint">Der gespeicherte Schlüssel wird hier nicht angezeigt und beim Abmelden vom Gerät gelöscht.</p>
- </div>
+ </div>`:''}
  <div class="card"><b>Autosiastik Fahrzeugschein-Scanner</b>
   <p class="muted">Primäre Dokumenten-Erkennung für Fahrzeugschein-Scans (<a href="https://api.fahrzeugschein-scanner.de/redoc" target="_blank" rel="noopener">api.fahrzeugschein-scanner.de</a>). Der Zugangsschlüssel liegt ausschließlich als Supabase-Secret <code>AUTOSIASTIK_ACCESS_KEY</code> auf dem Server (Funktion <code>autosiastik-scan</code>) — er wird nie im Browser, im Code oder in Git gespeichert. Kein Schlüsselfeld hier, bewusst.</p>
   <p class="hint">Ohne konfigurierten Server-Schlüssel wird automatisch mit der bisherigen OpenAI-Erkennung weitergearbeitet (Fallback). KBA-Anreicherung (<code>get_kba_data</code>) bleibt deaktiviert, solange sie nicht ausdrücklich über das Secret <code>AUTOSIASTIK_ALLOW_KBA=true</code> freigegeben ist.</p>
@@ -1303,8 +1303,9 @@ function integrations(){
      db.settings=db.settings||{};
      if($('#oaKey')){
        const typed=$('#oaKey').value.trim();
-       if(typed) writeOpenAI(typed);
-       else restoreOpenAI(db);
+       // Owner 21.12.2026: the browser filled a saved password into this field. Only a real OpenAI key is kept.
+       if(typed && /^sk-[A-Za-z0-9_-]{20,}$/.test(typed)) writeOpenAI(typed);
+       else { if(typed){ $('#oaKey').value=''; toast('Kein OpenAI-Schlüssel (beginnt mit sk-) – nicht gespeichert.'); } restoreOpenAI(db); }
      }
      if($('#vinKey')) db.settings.vincarioKey=$('#vinKey').value.trim();
      if($('#vinSec')) db.settings.vincarioSecret=$('#vinSec').value.trim();
