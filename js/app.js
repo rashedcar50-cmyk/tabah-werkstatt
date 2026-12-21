@@ -42,15 +42,19 @@ function nav(){
 // The owner's own workshop keeps its TABAH AUTO logo; every other workshop sees the program's logo.
 // Owner 03.12.2026: an eye button in the account password fields shows or hides what was typed.
 // Only the login and "new password" fields -- never the key fields of the developer pages.
-const PW_EYE_FIELDS='#lp,#rp1,#rp2,#newpass';
+// Owner 21.12.2026: an eye next to EVERY password or key field, for the owner and the workshops.
+const PW_EYE_FIELDS='input[type="password"],input[data-pw-eye]';
 function pwEyeEnhance(){
   document.querySelectorAll(PW_EYE_FIELDS).forEach(inp=>{
     if(inp.dataset.eye) return; inp.dataset.eye='1';
     const wrap=document.createElement('span'); wrap.className='pw-wrap';
     inp.parentNode.insertBefore(wrap,inp); wrap.appendChild(inp);
     const b=document.createElement('button'); b.type='button'; b.className='pw-eye'; b.textContent='👁';
-    const label=()=>{ const shown=inp.type==='text'; b.setAttribute('aria-label',shown?'Passwort verbergen':'Passwort anzeigen'); b.title=b.getAttribute('aria-label'); b.classList.toggle('on',shown); };
-    b.onclick=()=>{ inp.type=inp.type==='password'?'text':'password'; label(); try{ inp.focus(); }catch(e){} };
+    // A key field stays type=text (so browsers do not fill a saved password into it) and is masked with dots.
+    const masked=inp.hasAttribute('data-pw-eye');
+    const isShown=()=>masked?inp.style.webkitTextSecurity==='none':inp.type==='text';
+    const label=()=>{ const shown=isShown(); b.setAttribute('aria-label',shown?'Passwort verbergen':'Passwort anzeigen'); b.title=b.getAttribute('aria-label'); b.classList.toggle('on',shown); };
+    b.onclick=()=>{ if(masked) inp.style.webkitTextSecurity=isShown()?'disc':'none'; else inp.type=inp.type==='password'?'text':'password'; label(); try{ inp.focus(); }catch(e){} };
     label(); wrap.appendChild(b);
   });
 }
@@ -1269,7 +1273,7 @@ function integrations(){
  <div class="card"><b>TSE / Kasse</b><p class="muted">${t('tseHint')}</p></div>
  ${isDev()?`<div class="card"><b>OpenAI / Schlüssel-Server</b>
   <p class="muted">Der Schlüssel liegt auf dem Supabase-Server (Funktion schein-ocr). Das Handy schickt nur das Bild, nicht den Schlüssel. Notfall-Schlüssel nur für den Entwickler:</p>
-  <div class="field"><label>Notfall-Schlüssel (Gerät)</label><input id="oaKey" type="text" name="oa-notfall-key" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" style="-webkit-text-security:disc" value="" placeholder="sk-… nur falls Server fehlt"></div>
+  <div class="field"><label>Notfall-Schlüssel (Gerät)</label><input id="oaKey" type="text" name="oa-notfall-key" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-pw-eye style="-webkit-text-security:disc" value="" placeholder="sk-… nur falls Server fehlt"></div>
   <p class="hint" id="oaState">${(function(){ const k=typeof readOpenAI==='function'?readOpenAI():(db.settings.openaiKey||''); return k?('Gerät · …'+k.slice(-4)):'Server zuerst — Gerät leer'; })()}</p>
   <button type="button" class="btn primary full" id="oaSave">Notfall-Schlüssel speichern</button>
   <button type="button" class="btn ghost full" id="oaDel" style="margin-top:6px">Notfall-Schlüssel vom Gerät löschen</button>
