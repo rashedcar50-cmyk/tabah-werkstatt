@@ -1,0 +1,165 @@
+# Werkstatt AI P1 — free CI staging PREFLIGHT only (PR #199). Not a staging run, not a deployment.
+# Checks runner capacity, anonymous registry metadata for the pinned minimal Supabase stack, and an isolated
+# network-none/shared-loopback smoke with one tiny pinned image. It never pulls or starts the stack.
+# Runs once: only when this file changes in PR #199 from its own branch. No actions, no checkout, no token scopes,
+# no secrets, no OIDC, no artifacts or cache, standard ubuntu-24.04 runner, 10-minute ceiling.
+name: WAI staging preflight
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/wai-staging-preflight.yml
+
+permissions: {}
+
+concurrency:
+  group: wai-staging-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: >-
+      github.event.pull_request.number == 199 &&
+      github.event.pull_request.head.ref == 'codex/werkstatt-ai-p0-p1' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.repository == 'rashedcar50-cmyk/tabah-werkstatt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Supabase CLI 3.7.0 (npm @supabase/cli-linux-x64@3.7.0): official images from its service Dockerfile,
+      # ghcr mirror digests embedded in the binary. Kong has no embedded digest: index digest observed 2026-12-21.
+      # name | official repo:tag | expected official index digest (empty = record only) | ghcr mirror repo:tag@digest
+      STACK: |
+        postgres|supabase/postgres:17.12.0.009||supabase/cli/postgres:17.12.0.009-r0@sha256:11b5bc6d5b171158495f5db9fecfdb47e32e617508d8ba21d83cac8113059567
+        gotrue|supabase/gotrue:v2.199.0||supabase/cli/auth:v2.199.0-r0@sha256:ccfe7e1eba5458d32f54d8bd919588e09e47da73b5dfea969461f2de09afdea3
+        postgrest|postgrest/postgrest:v16.8||supabase/cli/postgrest:v16.8-r0@sha256:af4796f4afffbf489cf3a3b713c86f4cff9f443739dbead23a9da4afc3115a72
+        edge|supabase/edge-runtime:v1.82.0||supabase/cli/edge-runtime:v1.82.0-r0@sha256:08b8fa168865a2acfb0facd2c8d88b1c7c24f17f3dd815287d8f815641cce079
+        storage|supabase/storage-api:v1.112.4||supabase/cli/storage:v1.112.4-r0@sha256:bc9a68a34719dd4878b8896c57924508943d692a083135f691b538fddb024f36
+        gateway|library/kong:2.8.1|sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d|
+      # Only image pulled in this job: busybox 1.37.0, linux/amd64 manifest of index sha256:5b0da975….
+      SMOKE_INDEX: library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      # Worst case: compressed blobs kept plus layers unpacked at UNPACK_FACTOR x compressed, plus 2 GiB spare.
+      UNPACK_FACTOR: '5'
+      SPARE_BYTES: '2147483648'
+      MIN_MEM_BYTES: '7000000000'
+      MIN_CPUS: '2'
+    steps:
+      - name: Context and runner guard
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "$(uname -m)" = x86_64
+          . /etc/os-release; test "$VERSION_ID" = 24.04
+          test -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+          echo "runner=${RUNNER_NAME} env=${RUNNER_ENVIRONMENT} os=${PRETTY_NAME} arch=$(uname -m) image=${ImageVersion:-unknown}"
+
+      - name: Docker capacity and resource budget (fail closed)
+        run: |
+          set -euo pipefail
+          docker version --format 'docker server={{.Server.Version}} api={{.Server.APIVersion}}'
+          root=$(docker info --format '{{.DockerRootDir}}')
+          driver=$(docker info --format '{{.Driver}}')
+          cpus=$(docker info --format '{{.NCPU}}'); mem=$(docker info --format '{{.MemTotal}}')
+          avail=$(df -B1 --output=avail "$root" | tail -1 | tr -d ' ')
+          echo "docker root=$root driver=$driver cpus=$cpus mem_bytes=$mem disk_avail_bytes=$avail"
+          test "$cpus" -ge "$MIN_CPUS"; test "$mem" -ge "$MIN_MEM_BYTES"
+          echo "$avail" > "$RUNNER_TEMP/avail"
+          test "$(docker ps -aq | wc -l)" -eq 0 || { echo 'unexpected containers on runner'; exit 1; }
+
+      - name: Registry metadata, official amd64 digests and worst-case size (no pulls, one attempt each)
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit
+          acc='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+          token() { # registry repo -> anonymous pull token (never printed)
+            case "$1" in
+              docker.io) curl -fsS --retry 0 -m 20 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$2:pull" ;;
+              ghcr.io) curl -fsS --retry 0 -m 20 "https://ghcr.io/token?scope=repository:$2:pull" ;;
+            esac | jq -er .token
+          }
+          manifest() { # host repo ref token -> headers+body files
+            curl -fsS --retry 0 -m 20 -D "$RUNNER_TEMP/h" -o "$RUNNER_TEMP/m" -H "Authorization: Bearer $4" -H "Accept: $acc" "https://$1/v2/$2/manifests/$3"
+            tr -d '\r' < "$RUNNER_TEMP/h" | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}'
+          }
+          amd64() { # host repo ref token -> "index_digest amd64_digest compressed_bytes layers"
+            local d pd; d=$(manifest "$1" "$2" "$3" "$4")
+            if jq -e '.manifests' "$RUNNER_TEMP/m" >/dev/null; then
+              pd=$(jq -er '[.manifests[]|select(.platform.os=="linux" and .platform.architecture=="amd64")][0].digest' "$RUNNER_TEMP/m")
+              manifest "$1" "$2" "$pd" "$4" >/dev/null
+            else pd=$d; fi
+            echo "$d $pd $(jq -er '[.layers[].size]|add' "$RUNNER_TEMP/m") $(jq -er '.layers|length' "$RUNNER_TEMP/m")"
+          }
+          total=0
+          while IFS='|' read -r name off want mirror; do
+            [ -n "$name" ] || continue
+            repo=${off%%:*}; tag=${off##*:}
+            t=$(token docker.io "$repo"); out=$(amd64 registry-1.docker.io "$repo" "$tag" "$t")
+            read -r idx dig size layers <<< "$out"
+            [[ "$idx" == sha256:* && "$dig" == sha256:* && "$size" =~ ^[0-9]+$ ]] || { echo "$name: incomplete metadata"; exit 1; }
+            [ -z "$want" ] || [ "$idx" = "$want" ] || { echo "$name: official index digest changed ($idx)"; exit 1; }
+            line="$name official=docker.io/$off index=$idx amd64=$dig compressed=$size layers=$layers"
+            if [ -n "$mirror" ]; then
+              mrepo=${mirror%%:*}; mref=${mirror#*:}; mtag=${mref%@*}; mpin=${mref#*@}
+              t=$(token ghcr.io "$mrepo"); out=$(amd64 ghcr.io "$mrepo" "$mtag" "$t")
+              read -r midx mdig msize _ <<< "$out"
+              test "$midx" = "$mpin" || { echo "$name: ghcr mirror digest $midx != CLI pin $mpin"; exit 1; }
+              line="$line | cli_mirror=ghcr.io/$mrepo:$mtag index=$midx(=CLI pin) amd64=$mdig compressed=$msize"
+            fi
+            echo "$line"
+            total=$((total + size))
+          done <<< "$STACK"
+          avail=$(cat "$RUNNER_TEMP/avail")
+          need=$((total * (1 + UNPACK_FACTOR) + SPARE_BYTES))
+          echo "stack compressed_bytes=$total worst_case_need_bytes=$need (compressed + ${UNPACK_FACTOR}x unpack + spare) disk_avail_bytes=$avail"
+          test "$avail" -ge "$need" || { echo 'BLOCKED: insufficient disk for worst case'; exit 1; }
+
+      - name: Isolated network-none / shared-loopback smoke (one tiny pinned image)
+        run: |
+          set -euo pipefail
+          label="wai-preflight=$GITHUB_RUN_ID"
+          cleanup() {
+            docker ps -aq --filter "label=$label" | xargs -r docker rm -f >/dev/null
+            docker image rm "$SMOKE_INDEX" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker pull -q --platform linux/amd64 "$SMOKE_INDEX" >/dev/null
+          echo "smoke image pulled: $SMOKE_INDEX size_bytes=$(docker image inspect --format '{{.Size}}' "$SMOKE_INDEX")"
+          common=(--label "$label" --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges
+            --read-only --tmpfs /tmp:rw,size=1m,mode=1777 --user 65534:65534 --pids-limit 32 --memory 64m --cpus 0.5)
+          docker run -d --name wai-a --network none "${common[@]}" "$SMOKE_INDEX" \
+            sh -c 'echo loopback-ok > /tmp/index.html && exec httpd -f -p 127.0.0.1:8080 -h /tmp' >/dev/null
+          docker run --rm --name wai-b --network container:wai-a "${common[@]}" "$SMOKE_INDEX" sh -c '
+            set -e
+            i=0; until [ "$(wget -qO- -T 1 http://127.0.0.1:8080/ 2>/dev/null)" = loopback-ok ]; do
+              i=$((i+1)); [ "$i" -lt 20 ] || { echo "loopback unreachable"; exit 1; }; sleep 0.25; done
+            echo "shared loopback: OK"
+            [ "$(id -u)" = 65534 ] || { echo "FAIL uid"; exit 1; }; echo "uid: 65534"
+            grep -q "^CapEff:[[:space:]]*0000000000000000$" /proc/self/status || { echo "FAIL caps"; exit 1; }
+            echo "effective capabilities: none"
+            [ "$(ls /sys/class/net)" = lo ] || { echo "FAIL interfaces: $(ls /sys/class/net)"; exit 1; }; echo "interfaces: lo only"
+            [ "$(wc -l < /proc/net/route)" = 1 ] || { echo "FAIL ipv4 routes"; exit 1; }; echo "ipv4 routes: none"
+            if [ -e /proc/net/ipv6_route ] && [ -n "$(awk "\$10 != \"lo\"" /proc/net/ipv6_route)" ]; then echo "FAIL ipv6 routes"; exit 1; fi
+            echo "ipv6 routes: loopback only"
+            for t in http://169.254.169.254/ http://172.17.0.1/ http://140.82.112.3/ http://1.1.1.1/; do
+              if wget -qO- -T 3 "$t" >/dev/null 2>&1; then echo "REACHABLE $t"; exit 1; fi
+            done; echo "metadata/outbound: unreachable"
+            if nslookup github.com >/dev/null 2>&1; then echo "DNS RESOLVES"; exit 1; fi; echo "dns: none"
+            [ ! -e /var/run/docker.sock ] || { echo "FAIL docker socket"; exit 1; }; echo "docker socket: absent"
+          '
+          i() { docker inspect -f "$1" wai-a; }
+          test "$(i '{{.HostConfig.NetworkMode}}')" = none
+          test "$(i '{{.HostConfig.Privileged}} {{.HostConfig.ReadonlyRootfs}}')" = 'false true'
+          test -z "$(i '{{range .Mounts}}{{if ne .Type "tmpfs"}}{{.Type}}:{{.Source}} {{end}}{{end}}')"
+          test -z "$(i '{{range .HostConfig.Binds}}{{.}} {{end}}')"
+          case "$(i '{{json .HostConfig.PortBindings}}')" in '{}'|null) ;; *) echo 'port bindings present'; exit 1 ;; esac
+          test "$(i '{{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}}')" = '["ALL"] null'
+          test "$(i '{{json .NetworkSettings.Ports}}')" = '{}' || test "$(i '{{json .NetworkSettings.Ports}}')" = null
+          if ss -ltnH | grep -q ':8080 '; then echo 'host listener on 8080'; exit 1; fi
+          echo "inspect: network=none, not privileged, read-only, no bind/volume mounts, no published ports, CapDrop=ALL; host: no listener"
+
+      - name: Result
+        run: |
+          set -euo pipefail
+          test "$(docker ps -aq --filter "label=wai-preflight=$GITHUB_RUN_ID" | wc -l)" -eq 0
+          echo 'PASS-PREFLIGHT: capacity, registry metadata and isolation checks passed. Full stack not pulled or started.'
