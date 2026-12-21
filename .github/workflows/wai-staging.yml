@@ -1,0 +1,122 @@
+# Werkstatt AI P1-8 staging harness (PR #199 only). INERT: it runs only when the repository owner applies the label
+# `wai-staging-<full head SHA>` to PR #199, after ChatGPT approved exactly that head. Pushes, opened/synchronize/reopened
+# and every other label are ignored. Once per SHA (tests/wai/staging/guard.mjs); a re-run or re-applied label fails
+# before any download. Standard GitHub-hosted ubuntu-24.04 runner, public repository only, no secrets, no actions,
+# no OIDC, no artifacts or cache. Hard caps and isolation: tests/wai/staging/limits.sh and stack.sh.
+name: WAI staging harness
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  harness:
+    if: >-
+      github.event.action == 'labeled' &&
+      github.event.label.name == format('wai-staging-{0}', github.event.pull_request.head.sha) &&
+      github.repository == 'rashedcar50-cmyk/tabah-werkstatt' &&
+      github.event.repository.private == false &&
+      github.event.repository.visibility == 'public' &&
+      github.event.pull_request.number == 199 &&
+      github.event.pull_request.head.ref == 'codex/werkstatt-ai-p0-p1' &&
+      github.event.pull_request.head.repo.full_name == 'rashedcar50-cmyk/tabah-werkstatt' &&
+      github.event.pull_request.user.login == 'rashedcar50-cmyk' &&
+      github.event.sender.login == 'rashedcar50-cmyk' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: wai-staging-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: false
+    env:
+      WAI_HEAD: ${{ github.event.pull_request.head.sha }}
+      WAI_BASE: ${{ github.event.pull_request.base.sha }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Guard (event and runner) before any checkout
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ $WAI_HEAD =~ ^[0-9a-f]{40}$ && $WAI_BASE =~ ^[0-9a-f]{40}$ ]]
+          [[ $(jq -r .label.name "$GITHUB_EVENT_PATH") == "wai-staging-$WAI_HEAD" ]]
+          [[ $(jq -r '.repository.private, .repository.visibility' "$GITHUB_EVENT_PATH" | paste -sd ' ') == 'false public' ]]
+          [[ $GITHUB_RUN_ATTEMPT == 1 && $RUNNER_ENVIRONMENT == github-hosted && $(uname -m) == x86_64 ]]
+          . /etc/os-release; [[ $VERSION_ID == 24.04 ]]
+          [[ -z ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]]
+          echo "event guard ok: head $WAI_HEAD base $WAI_BASE run $GITHUB_RUN_ID attempt 1"
+
+      - name: Fetch exact head and base (public repository, no credentials stored)
+        id: checkout
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          git init -q wai && cd wai
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch -q --no-tags --depth=1 origin "$WAI_HEAD" "$WAI_BASE"
+          git checkout -q --detach "$WAI_HEAD"
+          [[ $(git rev-parse HEAD) == "$WAI_HEAD" ]]
+          [[ -z $(git config --get-regexp 'http\..*extraheader' || true) ]]
+          echo "checked out $(git rev-parse HEAD)"
+
+      - name: Node 22 from the runner tool cache
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          bin=$(ls -d /opt/hostedtoolcache/node/22.*/x64/bin | sort -V | tail -1)
+          [[ -x $bin/node && $("$bin/node" -p 'process.versions.node.split(".")[0]') == 22 ]]
+          echo "$bin" >>"$GITHUB_PATH"
+
+      - name: Guard (live API, public, head/base unchanged, once per SHA)
+        timeout-minutes: 1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node wai/tests/wai/staging/guard.mjs
+
+      - name: Static checks, baseline regression, secret scan
+        timeout-minutes: 4
+        run: bash wai/tests/wai/staging/run.sh static
+
+      - name: Verify pinned official images (metadata only)
+        timeout-minutes: 2
+        run: bash wai/tests/wai/staging/run.sh verify
+
+      - name: Hard limits (loop filesystems, slice, dedicated daemon) and self-test
+        timeout-minutes: 3
+        run: bash wai/tests/wai/staging/run.sh limits
+
+      - name: Pinned tools and Deno cache onto capped filesystems
+        timeout-minutes: 4
+        run: bash wai/tests/wai/staging/run.sh tools
+
+      - name: Acquire verified images (by digest, into the 20 GiB cap)
+        timeout-minutes: 4
+        run: bash wai/tests/wai/staging/run.sh acquire
+
+      - name: Start isolated stack, migrations 0001-0025, inspect isolation
+        timeout-minutes: 5
+        run: bash wai/tests/wai/staging/run.sh up
+
+      - name: Integration suite
+        timeout-minutes: 3
+        run: bash wai/tests/wai/staging/run.sh suite
+
+      - name: PWA end-to-end DE/AR
+        timeout-minutes: 3
+        run: bash wai/tests/wai/staging/run.sh pwa
+
+      - name: Edge worker killed mid-request
+        timeout-minutes: 2
+        run: bash wai/tests/wai/staging/run.sh lifecycle
+
+      - name: Teardown (run-owned resources only; failure fails the job)
+        if: always() && steps.checkout.outcome == 'success'
+        timeout-minutes: 3
+        run: bash wai/tests/wai/staging/run.sh down

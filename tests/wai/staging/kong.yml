@@ -1,0 +1,18 @@
+# Local gateway for the P1-8 harness. Everything listens on 127.0.0.1 inside one network-none namespace.
+_format_version: "2.1"
+services:
+  - name: auth
+    url: http://127.0.0.1:9999/
+    routes: [{ name: auth, paths: ["/auth/v1/"], strip_path: true }]
+  - name: rest
+    url: http://127.0.0.1:3000/
+    routes: [{ name: rest, paths: ["/rest/v1/"], strip_path: true }]
+  - name: storage
+    url: http://127.0.0.1:5000/
+    routes: [{ name: storage, paths: ["/storage/v1/"], strip_path: true }]
+  - name: werkstatt-ai
+    url: http://127.0.0.1:8000/
+    routes: [{ name: werkstatt-ai, paths: ["/functions/v1/werkstatt-ai"], strip_path: true }]
+  - name: app
+    url: http://127.0.0.1:8080/
+    routes: [{ name: app, paths: ["/"], strip_path: false }]
