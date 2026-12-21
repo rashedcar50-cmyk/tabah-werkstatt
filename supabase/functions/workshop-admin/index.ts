@@ -45,6 +45,41 @@ const features = (v: unknown): string[] | null => {
 };
 const EMAIL = /^[^@\s<>"',;]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\.[A-Za-z]{2,24}$/;
 
+// The owner's copy of a workshop's access (owner 21.12.2026, table workshop_saved_logins, migration 0025).
+// The password is kept with AES-GCM; the key comes from the pepper and is never stored.
+const te = new TextEncoder();
+const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function vaultKey(pepper: string): Promise<CryptoKey> {
+  const mac = await crypto.subtle.importKey('raw', te.encode(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const raw = await crypto.subtle.sign('HMAC', mac, te.encode('v1|saved-login'));
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+async function seal(pepper: string, text: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vaultKey(pepper), te.encode(text)));
+  return 'v1.' + b64u(iv) + '.' + b64u(ct);
+}
+async function unseal(pepper: string, box: string): Promise<string> {
+  const [v, iv, ct] = String(box || '').split('.');
+  if (v !== 'v1' || !iv || !ct) throw new Error('box');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(iv) }, await vaultKey(pepper), unb64u(ct));
+  return new TextDecoder().decode(pt);
+}
+// Keep (or update) the copy. Returns false when it could not be stored; the login itself is already set then.
+async function keepCopy(admin: any, pepper: string, cid: string, uname: string, pin: string, email: string): Promise<boolean> {
+  try {
+    const { data: had } = await admin.from('workshop_saved_logins').select('username,secret,email').eq('company_id', cid).limit(1);
+    const old = (had || [])[0] || null;
+    const username = uname || old?.username || '';
+    const secret = pin ? await seal(pepper, pin) : (old?.secret || '');
+    if (!username || !secret) return false;
+    const { error } = await admin.from('workshop_saved_logins').upsert({ company_id: cid, username, secret,
+      email: email || old?.email || null, updated_at: new Date().toISOString() }, { onConflict: 'company_id' });
+    return !error;
+  } catch { return false; }
+}
+
 Deno.serve(async (req) => {
   const headers = { ...cors(req.headers.get('origin')), 'Content-Type': 'application/json' };
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers });
@@ -81,13 +116,14 @@ Deno.serve(async (req) => {
   // Never customers, vehicles, orders or invoices; no bank data, no logo -- only what a
   // workshop prints on its letterhead, its login e-mail and when it last signed in.
   if (action === 'list') {
-    const [mem, profs, baks, users, feats, names] = await Promise.all([
+    const [mem, profs, baks, users, feats, names, saved] = await Promise.all([
       admin.from('company_memberships').select('company_id,user_id,role,active'),
       admin.from('workshop_profiles').select('company_id,profile,updated_at'),
       admin.from('workshop_backups').select('company_id,day,taken_at,counts').order('day', { ascending: false }).limit(3000),
       admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       admin.from('workshop_features').select('company_id,features'),
       admin.from('login_names').select('user_id,name'),
+      admin.from('workshop_saved_logins').select('company_id'),
     ]);
     const nameOf = new Map(((names as any).data || []).map((n: any) => [String(n.user_id), String(n.name)]));
     if (mem.error || users.error) return reply(502, { error: 'list' });
@@ -120,6 +156,7 @@ Deno.serve(async (req) => {
     for (const f of feats.data || []) {        // table missing (before migration 0023): every workshop shows "all"
       const w = ws[String(f.company_id)]; if (w) w.features = features(f.features);
     }
+    for (const r of ((saved as any).data || [])) { const w = ws[String(r.company_id)]; if (w) w.savedLogin = true; }
     return reply(200, { workshops: Object.values(ws) });
   }
 
@@ -143,20 +180,38 @@ Deno.serve(async (req) => {
     const cid = clean(body.companyId, 80);
     if (!cid || cid === HOME_COMPANY) return reply(400, { error: 'input' });
     const uname = cleanName(body.username), pin = String(body.pin ?? '');
+    const sentTo = clean(body.email, 254).toLowerCase();
     if (!uname && !pin) return reply(400, { error: 'input' });
     if (uname && (!normName(uname) || normName(uname).length > MAX_NAME)) return reply(400, { error: 'username' });
     if (pin && !pinOk(pin)) return reply(400, { error: 'pin' });
+    if (sentTo && !EMAIL.test(sentTo)) return reply(400, { error: 'input' });
     const { data: rows } = await admin.from('company_memberships').select('user_id,role,active').eq('company_id', cid).eq('active', true);
     const mgr = (rows || []).find((r) => r.role === 'manager') || (rows || [])[0];
     if (!mgr) return reply(404, { error: 'not_found' });
     const { data: others } = await admin.from('company_memberships').select('company_id').eq('user_id', mgr.user_id).neq('company_id', cid).eq('active', true).limit(1);
     if (others && others.length) return reply(409, { error: 'shared_login' });
+    let pep = '';
     try {
+      pep = await pepperOf(admin);
       if (uname && !(await setName(admin, mgr.user_id, uname))) return reply(409, { error: 'username_taken' });
-      if (pin) await setPin(admin, await pepperOf(admin), mgr.user_id, pin);
+      if (pin) await setPin(admin, pep, mgr.user_id, pin);   // replaces any password the workshop set itself
     } catch { return reply(500, { error: 'save' }); }
-    console.log('workshop_credentials', cid, uname ? 'name' : '-', pin ? 'pin' : '-');
-    return reply(200, { companyId: cid, username: uname || undefined, pin: !!pin });
+    const kept = body.keep === false ? false : await keepCopy(admin, pep, cid, uname, pin, sentTo);
+    console.log('workshop_credentials', cid, uname ? 'name' : '-', pin ? 'pin' : '-', kept ? 'kept' : 'not_kept');
+    return reply(200, { companyId: cid, username: uname || undefined, pin: !!pin, saved: kept });
+  }
+
+  // ---- The owner's saved copy of a workshop's access (owner 21.12.2026). Only for the owner, never logged. ----
+  if (action === 'saved') {
+    const cid = clean(body.companyId, 80);
+    if (!cid || cid === HOME_COMPANY) return reply(400, { error: 'input' });
+    const { data: had, error } = await admin.from('workshop_saved_logins').select('username,secret,email,updated_at').eq('company_id', cid).limit(1);
+    if (error) return reply(502, { error: 'saved' });
+    const row = (had || [])[0];
+    if (!row) return reply(200, { companyId: cid, saved: false });
+    let pin = '';
+    try { pin = await unseal(await pepperOf(admin), row.secret); } catch { return reply(500, { error: 'saved' }); }
+    return reply(200, { companyId: cid, saved: true, username: row.username, pin, email: row.email || '', updatedAt: row.updated_at });
   }
 
   // ---- A workshop lost its password (or its mailbox): new "set your password" mail. ----
@@ -199,12 +254,18 @@ Deno.serve(async (req) => {
 
   // Owner 20.12.2026: the owner gives the workshop a user name and a password himself. No mail is sent; the
   // e-mail is optional (without one the login gets an internal address nobody can receive mail at).
-  if (uname || pin) {
+  // Owner 21.12.2026 (invite: false): the workshop is created without any mail; right after, the owner types the
+  // user name and password in the confirmation dialog (action "credentials") and sends them himself.
+  const noInvite = body.invite === false;
+  if (uname || pin || noInvite) {
     if (name.length < 2 || (email && !EMAIL.test(email))) return reply(400, { error: 'input' });
-    if (!normName(uname) || normName(uname).length > MAX_NAME) return reply(400, { error: 'username' });
-    if (!pinOk(pin)) return reply(400, { error: 'pin' });
-    const { data: taken } = await admin.from('login_names').select('user_id').eq('name_norm', normName(uname)).limit(1);
-    if (taken && taken.length) return reply(409, { error: 'username_taken' });
+    const withLogin = !!(uname || pin);
+    if (withLogin && (!normName(uname) || normName(uname).length > MAX_NAME)) return reply(400, { error: 'username' });
+    if (withLogin && !pinOk(pin)) return reply(400, { error: 'pin' });
+    if (withLogin) {
+      const { data: taken } = await admin.from('login_names').select('user_id').eq('name_norm', normName(uname)).limit(1);
+      if (taken && taken.length) return reply(409, { error: 'username_taken' });
+    }
     if (email) {
       const { data: had } = await admin.rpc('auth_uid_by_email', { e: email });
       if (had) return reply(409, { error: 'email_in_use' });
@@ -232,12 +293,16 @@ Deno.serve(async (req) => {
     const { error: memErr } = await admin.from('company_memberships')
       .insert({ company_id: cid, user_id: made.user.id, role: 'manager', active: true });
     if (memErr) { await undo(); return reply(500, { error: 'membership' }); }
-    try {
-      if (!(await setName(admin, made.user.id, uname))) { await undo(); return reply(409, { error: 'username_taken' }); }
-      await setPin(admin, pepper, made.user.id, pin);
-    } catch { await undo(); return reply(500, { error: 'save' }); }
-    console.log('workshop_created_credentials', cid);
-    return reply(200, { companyId: cid, mailed: false, credentials: true, username: uname, email: email || '' });
+    if (withLogin) {
+      try {
+        if (!(await setName(admin, made.user.id, uname))) { await undo(); return reply(409, { error: 'username_taken' }); }
+        await setPin(admin, pepper, made.user.id, pin);
+      } catch { await undo(); return reply(500, { error: 'save' }); }
+      await keepCopy(admin, pepper, cid, uname, pin, email);
+    }
+    console.log('workshop_created_credentials', cid, withLogin ? 'login' : 'later');
+    return reply(200, { companyId: cid, mailed: false, credentials: withLogin, needsCredentials: !withLogin,
+      username: withLogin ? uname : '', email: email || '' });
   }
 
   if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });
