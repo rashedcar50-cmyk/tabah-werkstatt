@@ -104,3 +104,42 @@ WAI_MOCK_DB_URL='postgres://<testnutzer>:<testpasswort>@localhost:<port>/postgre
 **P1-5-LINT-FIX.** `deno lint --config tests/wai/deno.json tests/wai` prüft alle WAI-Testdateien (7) und meldet null Befunde, auch ohne `--config`. jose 6.1.3 und postgres 3.4.7 kommen über die Import-Map `tests/wai/deno.json` (unveränderte Versionen). `browser.cjs` nutzt in den Chromium-Callbacks `globalThis` (im Browser identisch mit window). Der Supabase-Stub gibt weiter ein Promise zurück, das bei unerwarteter Abfrage verworfen wird. Keine Lint-Ausnahmen in Testdateien.
 
 **Weiter BLOCKED.** Nicht nachgewiesen sind TLS im echten Supabase-Edge-Runtime, die CA-Kette und der Hostname des Supabase-Poolers bzw. der Datenbank in einem isolierten Staging sowie Rotation der CA. Keine gehosteten Ressourcen gestartet.
+
+## P1-7 · CI-Staging: Vorab-Prüfung zurückgezogen, Integrations-Harness BLOCKED
+
+**Zurückgezogen.** `.github/workflows/wai-staging-preflight.yml` (eingeführt in 302659c, einmal gelaufen: [Run 50699804537](https://github.com/rashedcar50-cmyk/tabah-werkstatt/actions/runs/50699804537)) ist entfernt. Pfadfilter von `pull_request` vergleichen den kumulierten PR-Diff (drei Punkte); die Datei hätte bei jedem weiteren Push erneut gepasst. Ohne Datei im Head gibt es keinen weiteren Lauf. Kein Workflow dieses Projekts lädt jetzt Images.
+
+**Gemessene Belege (unverändert, 21.12.2026 00:17 UTC, GitHub-hosted ubuntu-24.04, Image 20261129.29.1).** Docker 28.0.4 overlay2, 4 CPU, 16.759.283.712 B RAM, 91.104.202.752 B frei unter /var/lib/docker. Anonyme Registry-Metadaten, nur BusyBox 1.37.0 (4.417.150 B) geladen. Zwei Container (network none, gemeinsames Loopback, cap-drop ALL, read-only, uid 65534): Loopback erreichbar, nur lo, keine Routen, kein DNS, kein Docker-Socket, keine veröffentlichten Ports.
+
+**Korrektur der Formulierung.** Die frühere Angabe „worst case 10.907.420.954 B“ war ein **Modell** (komprimiert 1.459.989.551 B + angenommene 5-fache Entpackung + 2 GiB), **keine garantierte Obergrenze**. Entpackte Größen sind aus den Manifesten nicht ableitbar. Ein künftiger Lauf muss harte Grenzen technisch erzwingen statt zu schätzen.
+
+**Kandidaten-Pins, nur offizielle Docker-Hub-Images** (aus dem Joblog, Index und linux/amd64-Manifest). Die Supabase-CLI-Spiegel auf ghcr.io (`-r0`) sind nicht bytegleich (andere amd64-Digests, neu komprimiert) und werden nicht verwendet.
+
+| Dienst | Image | Index-Digest | linux/amd64-Digest | komprimiert B / Layer |
+| --- | --- | --- | --- | --- |
+| Postgres | supabase/postgres:17.12.0.009 | sha256:284152f16ba3f38a86092f53e7b9b7a42a32d01ef9f1f23d430413a1af3b22a5 | sha256:ba2838cc899e995476b6632c7e700cb47de3d2834ab3b4710e2b7d3decf984e5 | 735.419.397 / 28 |
+| GoTrue | supabase/gotrue:v2.199.0 | sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f | sha256:142266ae24accd46cc211d17dae89efa763c0e954f10cb43ca5a31f3c91d30cc | 31.066.606 / 6 |
+| PostgREST | postgrest/postgrest:v16.8 | sha256:ffef8afee67c1496cf617f21720073295ea5cf8809e8b9b9c1adbb58853f68fe | sha256:5098cf05ce4a0fbbccff855f8d3c05238187db1698267e5d8af0281e24533337 | 20.541.440 / 1 |
+| Edge | supabase/edge-runtime:v1.82.0 | sha256:fbb04a1cd39e603ea1fd9da2277dd5ce45368ee069ded446a9e6601ee955ee22 | sha256:6ab44584d91ec03895b36b957f0dafb09569e6fc3a2895a2af32480603531e2b | 391.004.856 / 6 |
+| Storage | supabase/storage-api:v1.112.4 | sha256:a312c1b1b0b241fe9bdddcd53f006056d9660db1c9e2e2bcca2180db0e0a77e8 | sha256:3b9c48cd81c3231b41b7d75dd5d62a8e12ad74fc021bcc4ebc13c335f1c0dfa6 | 232.621.595 / 13 |
+| Gateway | library/kong:2.8.1 | sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d | sha256:e21b0b793879ab96720ed4188f9441260273f4bf775bcbff8d435e019ffb759a | 49.335.657 / 4 |
+
+Diese Werte sind Review-Kandidaten, keine Freigabe zum Laden. Config- und Layer-Digests sind noch nicht festgehalten.
+
+**Pflichtbedingungen für jeden künftigen Harness** (aus den Befunden zu 302659c):
+1. Auslöser nur `pull_request` mit `types: [labeled]` (offiziell unterstützt; Labelname nur per `if` prüfbar). Kein `synchronize`/`opened`/`reopened`/`push`. Job-`if`: Label exakt `wai-staging-<volle Head-SHA>`, `github.event.pull_request.head.sha` gleich dieser SHA, PR 199, Branch `codex/werkstatt-ai-p0-p1` aus diesem Repository, Base `dbf6712…` bzw. die dann geprüfte Base, `github.event.repository.private == false && github.event.repository.visibility == 'public'`, `github.run_attempt == 1`, Auslöser = Repository-Owner. Erster Schritt prüft die Sichtbarkeit zusätzlich live per API und bricht ohne Beleg ab. Label erst nach ChatGPT-Review dieser SHA anlegen; jetzt existiert keines.
+2. Nur die offiziellen Pins oben: Rohbytes jedes Manifests per SHA-256 gegen den Pin, genau ein linux/amd64-Deskriptor, Child- und Config-OS/Arch, eindeutige Config-/Layer-Digests, getypte positive Größen, vollständige Zählungen, begrenzte Summen; jede Parse-Abweichung bricht ab (keine Werte über `echo`/Wortaufteilung). Lokale Image-ID nach dem Laden prüfen.
+3. Anonymes Token nur über Datei/Umgebung, nie in argv oder Log; leere eigene `DOCKER_CONFIG`; keine gespeicherten Zugangsdaten.
+4. Harte Grenzen statt Schätzung: Docker-Datenverzeichnis auf einem eigenen Dateisystem fester Größe (≤ 20 GiB inklusive Entpacken), DB-Scratch ≤ 4 GiB, Browser-Scratch ≤ 2 GiB, mindestens 8 GiB frei auf dem Host, gemeinsame cgroup ≤ 10 GiB RAM ohne Swap und ≤ 3 CPU, Zeitbudget 3 min Laden + 5 min Tests + 2 min Abbau. Kann eine Grenze nicht erzwungen werden: nicht starten. Laufende Überwachung mit Abbruch.
+5. Vorher vorhandene Images erfassen; nur in diesem Lauf geladene, gelabelte Ressourcen entfernen; Fehler beim Aufräumen lassen den Job scheitern; Endzustand prüfen. Kein `prune`.
+6. Isolation für alle Dienste und den Browser: network none mit gemeinsamem Loopback, keine Mounts außer tmpfs, kein Socket, keine veröffentlichten Ports, keine Host-Zugangsdaten. Erst Schnittstellen/Routen/Listener erfolgreich prüfen, dann Proben; Verbindungsfehler von HTTP-Status unterscheiden; Werkzeugfehler lassen den Job scheitern.
+
+**BLOCKED – warum kein Harness geliefert wird.** In der Claude-Sitzung läuft kein Docker-Daemon; ein Mehrdienst-Harness könnte vor dem Review nicht ein einziges Mal ausgeführt werden, und ein ungeprüfter Workflow wäre ein irreführender Platzhalter. Konkret unbewiesen:
+- Harte Speichergrenze inklusive Daemon verlangt, das Docker-Datenverzeichnis des Runners auf ein Loop-Dateisystem fester Größe zu verlegen und dockerd neu zu starten.
+- Gemeinsame RAM/CPU-Grenze für alle Container verlangt eine eigene übergeordnete cgroup.
+- Edge Runtime ohne Netz braucht vorab eingebettete Deno-Abhängigkeiten (postgres 3.4.7) in einem lokal gebauten Image, da Mounts ausgeschlossen sind.
+- Der PWA-E2E-Browser muss im selben Netz-Namespace laufen: Host-Chromium nur per root-`nsenter`, sonst ein zusätzliches Browser-Image außerhalb der geprüften Pins.
+- GoTrue-Passwort-Login, PostgREST-RLS mit zwei Firmen und widerrufenen Nutzern sowie die Migrationen 0001–0025 auf supabase/postgres 17.12 sind ungetestet.
+- Der Ablauf über das Label kann erst nach Review mit einem echten Label geprüft werden.
+
+Empfohlener nächster Schritt: Freigabe, diesen Harness in einer Umgebung mit nutzbarem Docker-Daemon zu entwickeln und dort mit genau diesen Pins vor jedem CI-Lauf lokal zu belegen, oder alternativ einen selbst verwalteten, kostenfreien Runner mit Docker zu benennen. Bis dahin bleiben Staging, TLS im Edge-Runtime, Worker-Lebensdauer, Datenschutz und Kosten BLOCKED.
