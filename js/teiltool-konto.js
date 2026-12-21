@@ -110,7 +110,8 @@
   }
 
   // ---- access of a workshop: user name + password, sent by mail on «send» (owner 21.12.2026)
-  // opts: {companyId, name, email, intro (html), username}. Saves the login (workshop-admin "credentials"), then mails
+  // opts: {companyId, name, email, intro (html), username, loadSaved}. With loadSaved the owner's saved copy
+  // (workshop-admin "saved") fills the fields; «send» then puts exactly that access back and mails it again. Saves the login (workshop-admin "credentials"), then mails
   // the link, the user name and the password to the workshop (server /wp/ws-zugang, shop mailbox). Nothing is sent
   // before the owner presses the button; without an e-mail only the login is saved.
   async function adminCall(body){
@@ -128,7 +129,7 @@
         <div class="field span2"><label>${T('E-Mail der Werkstatt','إيميل الورشة')}</label><input id="${p}Mail" type="email" dir="ltr" autocomplete="off" value="${e(o.email||'')}"></div>
         <div class="field"><label>${T('Benutzername','اسم المستخدم')}</label><input id="${p}User" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" value="${e(o.username||'')}"></div>
         <div class="field"><label>${T('Passwort (mind. 4 Zeichen)','كلمة السر (4 على الأقل)')}</label><input id="${p}Pin" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-        <div class="field span2"><div class="hint">${T('Mit «Senden» bekommt die Werkstatt eine E-Mail mit dem Link zum Programm, dem Benutzernamen und dem Passwort. Ohne E-Mail wird nur der Zugang gespeichert.','بـ«إرسال» بيوصل للورشة إيميل فيه رابط البرنامج واسم المستخدم وكلمة السر. بدون إيميل بينحفظ الدخول بس.')}</div><div class="login-fail" id="${p}Err" role="alert"></div></div>
+        <div class="field span2"><div class="hint" id="${p}Hint">${T('Mit «Senden» bekommt die Werkstatt eine E-Mail mit dem Link zum Programm, dem Benutzernamen und dem Passwort. Die Daten bleiben bei Ihnen gespeichert. Ohne E-Mail wird nur der Zugang gespeichert.','بـ«إرسال» بيوصل للورشة إيميل فيه رابط البرنامج واسم المستخدم وكلمة السر. البيانات بتضل محفوظة عندك. بدون إيميل بينحفظ الدخول بس.')}</div><div class="login-fail" id="${p}Err" role="alert"></div></div>
       </div>`,async()=>{
       const err=t=>{ const x=document.getElementById(p+'Err'); if(x) x.textContent=t; toast(t); };
       const mail=String(document.getElementById(p+'Mail').value||'').trim(), user=String(document.getElementById(p+'User').value||'').trim(), pin=String(document.getElementById(p+'Pin').value||'');
@@ -137,7 +138,7 @@
       if(pin.length<4) return err(T('Das Passwort braucht mindestens 4 Zeichen.','كلمة السر لازم تكون 4 أحرف أو أرقام على الأقل.'));
       if(mail && !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(mail)) return err(T('Die E-Mail-Adresse ist nicht gültig.','الإيميل غير صحيح.'));
       const btn=document.getElementById('msave'); if(btn) btn.disabled=true;
-      const c=await adminCall({action:'credentials',companyId:o.companyId,username:user,pin});
+      const c=await adminCall({action:'credentials',companyId:o.companyId,username:user,pin,email:mail});
       if(c.error){ if(btn) btn.disabled=false;
         const m={username_taken:T('Dieser Benutzername gehört schon zu einem anderen Konto.','اسم المستخدم هاد لحساب تاني. اختار اسم تاني.'),
           username:T('Der Benutzername ist nicht gültig.','اسم المستخدم غير صالح.'), pin:T('Das Passwort ist nicht gültig.','كلمة السر غير صالحة.'),
@@ -154,6 +155,18 @@
       if(o.onDone) o.onDone();
     },T('Senden','إرسال'));
     const mc=document.getElementById('mcancel'); if(mc) mc.textContent=T('Später','لاحقاً');
+    if(o.loadSaved){
+      adminCall({action:'saved',companyId:o.companyId}).then(s=>{
+        const box=document.getElementById(p+'Hint'); if(!box) return;
+        if(s && s.saved){
+          const set=(k,v)=>{ const x=document.getElementById(p+k); if(x && v && !(k==='Pin' && x.value)) x.value=v; };
+          set('Mail',s.email); set('User',s.username); set('Pin',s.pin);
+          box.textContent=T('Gespeicherte Zugangsdaten. Mit «Senden» gelten wieder genau diese Daten (ein Passwort, das die Werkstatt selbst geändert hat, wird ersetzt; sie wird auf allen Geräten abgemeldet) und die Werkstatt bekommt dieselbe E-Mail noch einmal.','بيانات الدخول المحفوظة عندك. بـ«إرسال» بترجع هي نفسها (أي كلمة سر غيّرتها الورشة بتنمسح وبتطلع من كل الأجهزة) وبيوصل للورشة نفس الإيميل مرة تانية.');
+        } else if(s && !s.error){
+          box.textContent=T('Noch keine Zugangsdaten gespeichert. Tragen Sie Benutzername und Passwort ein; mit «Senden» werden sie gespeichert und an die Werkstatt geschickt.','ما في بيانات دخول محفوظة لسا. اكتب اسم المستخدم وكلمة السر، وبـ«إرسال» بينحفظوا عندك وبينبعتوا للورشة.');
+        }
+      });
+    }
   }
 
   // ---- orders of workshops

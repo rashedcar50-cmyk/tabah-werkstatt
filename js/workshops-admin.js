@@ -12,7 +12,7 @@
     wsaNewMailLbl:'بريد الدخول الجديد',wsaBadMail:'البريد غير صحيح.',wsaUsed:'هذا البريد مستخدم لحساب آخر.',wsaFail:'تعذّر التنفيذ. حاول مرة أخرى.',wsaForbidden:'هذه الصفحة لمالك المنصة فقط.',
     wsaWaBtn:'دعوة عبر واتساب',wsaWaTitle:'دعوة ورشة جديدة عبر واتساب',wsaWaNum:'رقم واتساب الورشة',wsaWaOwn:'رقمك (يظهر في الرسالة)',wsaWaName:'اسم الشخص (اختياري)',wsaWaOpen:'فتح واتساب',wsaWaBad:'رقم الواتساب غير صحيح.',wsaWaHint:'يفتح واتساب والرسالة جاهزة. لا شيء يُرسل حتى تضغط أنت «إرسال» في واتساب.',wsaPend:'ورشة بانتظار التحقق',wsaPendNd:'بدون بيانات شركة',wsaPendOpen:'فتح',
     wsaEmpty:'لم تُدخل الورشة تفاصيلها بعد.',wsaSend:'إرسال',wsaNoPass:'لا أحد غير الورشة يعرف كلمة سرها أو يضعها.',
-    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة',wsaTeiltool:'حساب Teiltool',wsaNoMailbox:'هالورشة بتدخل باسم مستخدم بدون إيميل. استعمل «اسم المستخدم / كلمة السر».',wsaUser:'اسم المستخدم',wsaCred:'اسم المستخدم / كلمة السر',wsaPinNew:'كلمة سر جديدة (4 على الأقل، فاضي = بتضل متل ما هي)',wsaCredHint:'ما بينبعت أي إيميل. بتعطي الورشة البيانات بنفسك.',wsaCredNone:'اكتب اسم مستخدم أو كلمة سر جديدة.',wsaPinShort:'كلمة السر لازم تكون 4 على الأقل.',wsaUserTaken:'اسم المستخدم هاد لحساب تاني.',wsaShared:'هالحساب لأكتر من ورشة وما بيتغير من هون.',wsaNoPass2:'كلمة السر اللي بتعطيها بتعرفها انت والورشة بس؛ ما بتنعرض ولا بتنحفظ بأي مكان.'};
+    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة',wsaTeiltool:'حساب Teiltool',wsaNoMailbox:'هالورشة بتدخل باسم مستخدم بدون إيميل. استعمل «اسم المستخدم / كلمة السر».',wsaUser:'اسم المستخدم',wsaCred:'بيانات الدخول وإرسالها',wsaSaved:'بيانات الدخول',wsaSavedYes:'محفوظة عندك ✓',wsaSavedNo:'غير محفوظة',wsaPinNew:'كلمة سر جديدة (4 على الأقل، فاضي = بتضل متل ما هي)',wsaCredHint:'ما بينبعت أي إيميل. بتعطي الورشة البيانات بنفسك.',wsaCredNone:'اكتب اسم مستخدم أو كلمة سر جديدة.',wsaPinShort:'كلمة السر لازم تكون 4 على الأقل.',wsaUserTaken:'اسم المستخدم هاد لحساب تاني.',wsaShared:'هالحساب لأكتر من ورشة وما بيتغير من هون.',wsaNoPass2:'كلمة السر اللي بتعطيها بتعرفها انت والورشة بس؛ ما بتنعرض ولا بتنحفظ بأي مكان.'};
   const L=(k,de)=>{ try{ const v=t(k); if(v&&v!==k) return v; if(((db.settings||{}).uiLang)==='ar'&&AR[k]) return AR[k]; }catch(e){} return de; };
   const state={list:null,loading:false,error:'',open:{},ver:null,noData:[]};
   const dt=s=>{ if(!s) return ''; try{ return new Date(s).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(s); } };
@@ -104,13 +104,14 @@
         <button type="button" class="btn small" data-wsa-open="${esc(w.id)}">${L('wsaDetails','Details')} ${open?'▴':'▾'}</button></div>
       <table class="wsa-t">
         ${(w.logins||[]).map(l=>`${l.username?`<tr><td class="muted">${L('wsaUser','Benutzername')}</td><td><bdi>${esc(l.username)}</bdi></td></tr>`:''}${l.email||!l.username?`<tr><td class="muted">${L('wsaLogin','Anmelde-E-Mail')}</td><td><bdi dir="ltr">${esc(l.email||'–')}</bdi></td></tr>`:''}
+        ${w.own?'':`<tr><td class="muted">${L('wsaSaved','Zugangsdaten')}</td><td>${w.savedLogin?L('wsaSavedYes','bei Ihnen gespeichert ✓'):L('wsaSavedNo','nicht gespeichert')}</td></tr>`}
         <tr><td class="muted">${L('wsaCreated','Angelegt')}</td><td>${esc(dt(l.createdAt))}</td></tr>
         <tr><td class="muted">${L('wsaLast','Letzte Anmeldung')}</td><td>${l.lastSignInAt?esc(dt(l.lastSignInAt)):L('wsaNever','noch nie')}</td></tr>`).join('')}
         ${w.own?'':`<tr><td class="muted">${L('wsaSections','Bereiche')}</td><td>${featText(w.features)}</td></tr>`}
         <tr><td class="muted">${L('wsaBackup','Letzte Cloud-Sicherung')}</td><td>${w.backup?esc(dt(w.backup.takenAt))+' · '+total(w.backup.counts)+' '+L('wsaRows','Datensätze'):L('wsaNoBackup','noch keine')}</td></tr>
       </table>
       ${open?`<div class="wsa-more">${details}
-        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-feat="${esc(w.id)}">${L('wsaSectionsEdit','Bereiche wählen')}</button>${window.WP&&WP.TTKonto?`<button type="button" class="btn small" data-wsa-tt="${esc(w.id)}">${L('wsaTeiltool','Teiltool-Konto')}</button>`:''}<button type="button" class="btn small" data-wsa-cred="${esc(w.id)}">${L('wsaCred','Benutzername / Passwort')}</button><button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
+        ${w.own?'':`<div class="toolbar" style="margin-top:10px"><button type="button" class="btn small" data-wsa-feat="${esc(w.id)}">${L('wsaSectionsEdit','Bereiche wählen')}</button>${window.WP&&WP.TTKonto?`<button type="button" class="btn small" data-wsa-tt="${esc(w.id)}">${L('wsaTeiltool','Teiltool-Konto')}</button>`:''}<button type="button" class="btn small" data-wsa-cred="${esc(w.id)}">${L('wsaCred','Zugangsdaten senden')}</button><button type="button" class="btn small" data-wsa-reset="${esc(w.id)}">${L('wsaReset','Mail «Neues Passwort» senden')}</button>
         <button type="button" class="btn small" data-wsa-mail="${esc(w.id)}">${L('wsaNewMail','Anmelde-E-Mail ändern')}</button></div>
         <div class="hint">${L('wsaNoPass2','Ein Passwort, das Sie vergeben, kennen Sie und die Werkstatt; es wird nirgends angezeigt oder gespeichert.')}</div>`}</div>`:''}
     </div>`;
@@ -168,7 +169,7 @@
     // Owner 21.12.2026: same dialog as after creating a workshop -- save and send the access by mail on «send».
     if(window.WP && WP.TTKonto && WP.TTKonto.accessModal){
       return WP.TTKonto.accessModal({companyId:cid, name:w.name||cid, email:((w.logins||[])[0]||{}).email||'', username:cur,
-        intro:'<p><b>'+esc(w.name||cid)+'</b></p>', onDone:()=>load()});
+        intro:'<p><b>'+esc(w.name||cid)+'</b></p>', loadSaved:true, onDone:()=>load()});
     }
     modal(L('wsaCred','Benutzername / Passwort'),`<div class="form-grid"><div class="field span2"><b>${esc(w.name||cid)}</b></div>
       <div class="field"><label>${L('wsaUser','Benutzername')}</label><input id="wsaUn" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" value="${esc(cur)}"></div>

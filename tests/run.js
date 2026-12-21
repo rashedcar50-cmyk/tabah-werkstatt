@@ -3028,6 +3028,17 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   assert(/WP\.TTKonto\.accessModal\(\{companyId:cid/.test(wsa), 'workshops page: same dialog to send the access again');
   assert(/const noInvite = body\.invite === false;/.test(wa) && /needsCredentials: !withLogin/.test(wa), 'workshop-admin: creates without any mail when asked');
 }
+// ---- Saved access of a workshop (owner 21.12.2026) ----
+{
+  const tk=fs.readFileSync(path.join(root,'js/teiltool-konto.js'),'utf8'), wsa=fs.readFileSync(path.join(root,'js/workshops-admin.js'),'utf8');
+  const wa=fs.readFileSync(path.join(root,'supabase/functions/workshop-admin/index.ts'),'utf8');
+  const mg=fs.readFileSync(path.join(root,'supabase/migrations/0025_saved_logins.sql'),'utf8');
+  assert(/^begin;/m.test(mg) && /^commit;/m.test(mg) && /enable row level security/.test(mg) && /revoke all on public\.workshop_saved_logins from public, anon, authenticated;/.test(mg), 'saved access: table only for the server functions');
+  assert(/AES-GCM/.test(wa) && /'v1\|saved-login'/.test(wa) && !/console\.log\([^)]*pin\)/.test(wa), 'saved access: password kept encrypted, never logged');
+  assert(/await keepCopy\(admin, pep, cid, uname, pin, sentTo\)/.test(wa) && /action === 'saved'/.test(wa), 'saved access: kept on every change, readable by the owner');
+  assert(/loadSaved:true/.test(wsa) && /adminCall\(\{action:'saved',companyId:o\.companyId\}\)/.test(tk), 'saved access: the button fills the saved data, «send» puts it back and mails it');
+  assert(/w\.savedLogin\?/.test(wsa), 'saved access: the workshop shows whether its access is saved');
+}
 // ---- Order on account from the catalogue (owner 20.12.2026) ----
 {
   const K=require(path.join(root,'js/teile-katalog.js'));
