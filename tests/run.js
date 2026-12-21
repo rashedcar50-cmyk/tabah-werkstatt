@@ -3031,7 +3031,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
 // ---- Werkstatt AI migration order and cache ----
 {
   const sql=fs.readdirSync(path.join(root,'supabase/migrations')).filter(f=>f.endsWith('.sql')).sort();
-  assert(sql[24]==='0025_saved_logins.sql' && sql[25]==='0026_werkstatt_ai_mock.sql' &&
+  assert(sql[24]==='0025_saved_logins.sql' && sql[25]==='0026_werkstatt_ai_mock.sql' && sql[26]==='0027_werkstatt_ai_rpc.sql' &&
     sql.every((f,i)=>f.startsWith(String(i+1).padStart(4,'0')+'_')), 'WAI follows saved logins without migration gaps or duplicate numbers');
   for(const file of ['index.html','sw.js']){
     const source=fs.readFileSync(path.join(root,file),'utf8');

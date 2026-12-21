@@ -1,3 +1,4 @@
+import { testProof } from './proof.mjs';
 import { testEntry } from './entry.mjs';
 import postgres from 'postgres';
 import assert from 'node:assert/strict';
@@ -27,14 +28,33 @@ const restricted = postgres({
   database: 'postgres',
   port: 5432,
   prepare: false,
-  max: 105,
+  max: 1,
   onnotice: () => {},
 });
-const db = ledger(restricted);
+const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0'))
+  .join('');
+const invoke = (user, payload) =>
+  sql.begin(async (tx) => {
+    await tx`set local role authenticated`;
+    await tx`select set_config('request.jwt.claim.sub',${user},true)`;
+    const [r] = await tx`select public.wai_mock_v1(${payload.p_body},${payload.p_mac}) as result`;
+    return r.result;
+  });
+const client = (user) => ledger(user, secret, (p) => invoke(user, p));
+const db = {
+  admit: (user, c = ctx('a', user)) => client(user).admit(user, c),
+  access: (c, l, s) => client(c.user).access(c, l, s),
+  settle: (c, a) => client(c.user).settle(c, a),
+};
 const uuid = () => crypto.randomUUID();
 const actor = uuid();
 const ctx = (company = 'a', user = actor) => ({ company, user, id: uuid() });
-const lease = { model: 'gpt-6-luna', tariff: 'test', fingerprint: 'a'.repeat(64), amount: 100 };
+const lease = {
+  model: 'gpt-6-luna',
+  tariff: 'mock-2026-12-20-v1',
+  fingerprint: 'a'.repeat(64),
+  amount: 2640,
+};
 const reserve = (c) => db.access(c, lease);
 const rows = async () => await sql`select * from werkstatt_ai_private.request`;
 const migration = (name) => Deno.readTextFile('supabase/migrations/' + name + '.sql');
@@ -47,23 +67,41 @@ try {
   // Synthetic Supabase Auth boundary. Reuse actual membership RLS, role and lock helpers.
   await setup.unsafe(`
     create role anon; create role authenticated; create role service_role;
-    create schema auth; create table auth.users(id uuid primary key);
+    create schema extensions; create extension pgcrypto with schema extensions;
+    create schema storage; create table storage.buckets(id text primary key,name text, public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.objects(id uuid primary key,bucket_id text,name text);
+    create function storage.foldername(text) returns text[] language sql as $$select string_to_array($1,'/')$$;
+    create schema auth; create table auth.users(id uuid primary key,email text);
     create function auth.uid() returns uuid language sql stable as $$
       select current_setting('request.jwt.claim.sub',true)::uuid $$;
     grant usage on schema auth to authenticated;`);
-  for (
-    const [file, stop] of [
-      ['0001_workshop_tables', 'create table public.customers'],
-      ['0002_membership_and_staff', 'create or replace function public.wp_stamp_actor'],
-      ['0018_company_verification', 'create table if not exists public.workshop_verifications'],
-      ['0019_trial_limits', '-- One restrictive policy'],
-    ]
-  ) {
-    const source = await migration(file);
-    assert.ok(source.includes(stop));
-    await setup.unsafe(source.split(stop)[0] + 'commit;');
+  const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
+    f.endsWith('.sql')
+  ).sort();
+  assert.equal(files.length, 27);
+  for (const file of files.slice(0, 26)) {
+    await setup.unsafe(await migration(file.slice(0, -4)));
   }
-  await setup.unsafe(await migration('0026_werkstatt_ai_mock'));
+  if (Deno.args[1] === 'clean') {
+    await setup.unsafe(await migration('0027_werkstatt_ai_rpc'));
+    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer']) {
+      const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
+      assert.equal(row.n, 0);
+    }
+    await setup.end();
+    console.log('empty 0001–0027 with platform stubs, no default entitlement, signer or budget OK');
+    Deno.exit(0);
+  }
+  assert.equal(Deno.args[1], 'forward');
+  await setup`insert into werkstatt_ai_private.throttle(actor,hits) values(${actor},7)`;
+  await setup.unsafe(await migration('0027_werkstatt_ai_rpc'));
+  assert.equal((await sql`select hits from werkstatt_ai_private.throttle`)[0].hits, 7);
+  await sql`truncate werkstatt_ai_private.throttle`;
+  await assert.rejects(db.admit(actor), /UNAVAILABLE/);
+  await sql`insert into werkstatt_ai_private.signer(material) values(decode(${secret},'hex'))`;
+  console.log(
+    'clean migration replay 0001–0026 with platform stubs, 0027 forward preserved state, missing key closed OK',
+  );
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(
       sql.begin(async (tx) => {
@@ -73,27 +111,8 @@ try {
       (e) => e.code === '42501',
     );
   }
-  // Test-only role. Row locking needs an UPDATE privilege, while WITH CHECK
-  // false rules out changing configuration. No application role gets a grant.
-  await setup.unsafe(`
-    create role wai_runner login noinherit nosuperuser nobypassrls;
-    grant authenticated to wai_runner;
-    grant usage on schema werkstatt_ai_private to wai_runner;
-    set search_path=werkstatt_ai_private;
-    grant select on entitlement,budget,request,throttle to wai_runner;
-    grant update(active) on entitlement to wai_runner;
-    grant update(enabled) on budget to wai_runner;
-    grant insert(actor,hits),update(started,hits) on throttle to wai_runner;
-    grant insert(company_id,actor,request_id,fingerprint,period,model,tariff,reserved),
-          update(state,finished_at,actual) on request to wai_runner;
-    create policy budget_lock on budget for all to wai_runner using(true) with check(false);
-    create policy grant_lock on entitlement for all to wai_runner using(true) with check(false);
-    create policy ledger_read on request for select to wai_runner using(true);
-    create policy ledger_reserve on request for insert to wai_runner with check(state='reserved');
-    create policy ledger_settle on request for update to wai_runner using(state='reserved')
-      with check(state in ('settled','uncertain'));
-    create policy rate_access on throttle for all to wai_runner using(true) with check(true);
-    reset search_path;`);
+  // Local audit login receives only the same constrained privileges as the definer.
+  await setup.unsafe('create role wai_runner login inherit; grant wai_rpc_owner to wai_runner');
   for (
     const statement of [
       'select * from auth.users',
@@ -105,6 +124,8 @@ try {
   ) {
     await assert.rejects(restricted.unsafe(statement), (e) => e.code === '42501');
   }
+  await restricted`set role wai_rpc_owner`;
+  await restricted`select set_config('request.jwt.claim.sub',${actor},false)`;
   const people = Array.from({ length: 100 }, () => uuid());
   await sql`insert into auth.users select unnest(${[actor, ...people]}::uuid[])`;
   await sql`insert into public.company_memberships(company_id,user_id,role)
@@ -182,8 +203,8 @@ try {
     await tx`select * from werkstatt_ai_private.budget where scope='' for update`;
     waiting = reserve(ctx('a', people[1]));
     for (let i = 0;; i++) {
-      const [row] = await sql`select exists(select 1 from pg_stat_activity where usename='wai_runner'
-        and wait_event_type='Lock' and query like '%werkstatt_ai_private.budget%') as waiting`;
+      const [row] = await sql`select exists(select 1 from pg_stat_activity where usename='postgres'
+        and wait_event_type='Lock' and query like '%wai_mock_v1%') as waiting`;
       if (row.waiting) break;
       assert.ok(i < 100, 'reservation did not reach global lock');
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -206,19 +227,18 @@ try {
   assert.equal(await db.admit(rateActor), true);
   console.log('shared actor throttle: 40/50, independent actor and window reset OK');
   await reset();
-  await testEntry(restricted, actor, rows);
   await sql`truncate werkstatt_ai_private.throttle`;
-  for (const [global, tenant, expected] of [[700, 10000, 7], [10000, 300, 6]]) {
+  for (const [global, tenant, expected] of [[18480, 100000, 7], [100000, 7920, 6]]) {
     await reset(global, tenant);
     const results = await Promise.all(people.map((p, i) => reserve(ctx(i % 2 ? 'a' : 'b', p))));
     assert.equal(results.filter((r) => r.state === 'new').length, expected);
     assert.equal(results.filter((r) => r.code === 'LIMIT').length, 100 - expected);
     const entries = await rows();
     assert.equal(entries.length, expected);
-    for (const c of ['a', 'b']) assert.ok(entries.filter((r) => r.company_id === c).length * 100 <= tenant);
-    console.log('100 workers, global', global, 'tenant', tenant, 'reserved', entries.length * 100);
+    for (const c of ['a', 'b']) assert.ok(entries.filter((r) => r.company_id === c).length * 2640 <= tenant);
+    console.log('100 workers, global', global, 'tenant', tenant, 'reserved', entries.length * 2640);
   }
-  await reset(100, 100);
+  await reset(2640, 2640);
   const c = ctx();
   const results = await Promise.all(Array.from({ length: 100 }, () => reserve(c)));
   assert.equal(results.filter((r) => r.state === 'new').length, 1);
@@ -322,8 +342,9 @@ try {
   assert.deepEqual(await charged(), before, 'full lease still charged, same period and workshop');
   assert.deepEqual((await db.access(orphanA)).quota, quotaBefore);
   assert.equal((await db.access(orphanA)).state, 'uncertain');
-  const [kept] = await sql`select actual,reserved,recovery_ref from werkstatt_ai_private.request where request_id=${orphanA.id}`;
-  assert.deepEqual({ ...kept }, { actual: null, reserved: 100, recovery_ref: 'incident-WAI-0001' });
+  const [kept] =
+    await sql`select actual,reserved,recovery_ref from werkstatt_ai_private.request where request_id=${orphanA.id}`;
+  assert.deepEqual({ ...kept }, { actual: null, reserved: 2640, recovery_ref: 'incident-WAI-0001' });
   assert.deepEqual(await reserve(orphanA), { code: 'DUPLICATE' }, 'no replay of the same request');
   assert.equal((await db.access(orphanA, { ...lease, fingerprint: 'c'.repeat(64) })).code, 'CONFLICT');
   assert.equal(await db.settle(orphanA, 0), undefined, 'late settlement cannot release the charge');
@@ -364,11 +385,18 @@ try {
   }
   assert.equal(settledWins + quarantineWins, 30);
   // Deterministic both orders: hold the row lock, queue one side first (seen waiting), then the other.
-  const holder = postgres({ host, user: 'postgres', database: 'postgres', port: 5432, max: 1, onnotice: () => {} });
+  const holder = postgres({
+    host,
+    user: 'postgres',
+    database: 'postgres',
+    port: 5432,
+    max: 1,
+    onnotice: () => {},
+  });
   const waiters = async (n) => {
     for (let i = 0;; i++) {
       const [w] = await sql`select count(*)::int as n from pg_stat_activity
-        where wait_event_type='Lock' and query like '%werkstatt_ai_private.%'`;
+        where wait_event_type='Lock' and (query like '%quarantine_reserved%' or query like '%wai_mock_v1%')`;
       if (w.n >= n) return;
       assert.ok(i < 400, 'not queued on the row lock');
       await new Promise((r) => setTimeout(r, 5));
@@ -425,19 +453,36 @@ try {
       dispatched++;
       await sql`update werkstatt_ai_private.request set created_at=created_at-interval '16 minutes' where request_id=${liveId}`;
       await quarantine({ company: 'a', user: actor, id: liveId });
-      const out = { type: 'function_call', name: 'general_chat', call_id: 'local', arguments: '{"language":"de"}' };
+      const out = {
+        type: 'function_call',
+        name: 'general_chat',
+        call_id: 'local',
+        arguments: '{"language":"de"}',
+      };
       return { status: 'completed', output: [out], usage: { input_tokens: 10, output_tokens: 10 } };
     },
   });
   assert.equal(live.status, 503);
   assert.equal(dispatched, 1);
-  const [after] = await sql`select state,actual,reserved from werkstatt_ai_private.request where request_id=${liveId}`;
+  const [after] =
+    await sql`select state,actual,reserved from werkstatt_ai_private.request where request_id=${liveId}`;
   assert.equal(after.state, 'uncertain');
   assert.equal(after.actual, null);
   assert.ok(after.reserved > 0);
   assert.equal((await post(liveId)).status, 409);
   assert.equal(dispatched, 1);
-  console.log('orphan recovery: owner-only, evidence ref, full charge kept, no replay/dispatch, lock-ordered both ways, staggered race', settledWins, '/', quarantineWins, 'OK');
+  console.log(
+    'orphan recovery: owner-only, evidence ref, full charge kept, no replay/dispatch, lock-ordered both ways, staggered race',
+    settledWins,
+    '/',
+    quarantineWins,
+    'OK',
+  );
+  await reset();
+  await sql`truncate werkstatt_ai_private.throttle`;
+  await testProof({ sql, invoke, secret, actor, ctx, lease, rows, db });
+  await reset();
+  await testEntry({ invoke, secret }, actor, rows);
 } finally {
   await restricted.end();
   await setup.end();

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const GiB = 2 ** 30;
 const pins = '2292b9000975deef99cb18f94c4186a29df371c422a9cb4b88dcad31b292c7a7';
-const chain = '1c24b5ad718116751b29685fbfb4f93f4046b1659e12a5d5bb87914d845270f6';
+const chain = '75a243dc588b0d507a5bf5ed00c72fbea7bb481babeb5238e62b4c862e5c0a3a';
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const folders = ['tests/wai/stage-b', 'supabase/migrations', 'supabase/functions/werkstatt-ai'];
 
@@ -39,7 +39,7 @@ export function inspect([head, ...raw]) {
     return Number(s);
   });
   requireCheck(!git('rev-parse', '--show-prefix').trim() && git('rev-parse', 'HEAD').trim() === head);
-  const paths = ['index.html', 'sw.js', 'docs/werkstatt-ai-remote-lab.md', ...folders];
+  const paths = ['index.html', 'sw.js', 'supabase/config.toml', 'docs/werkstatt-ai-remote-lab.md', ...folders];
   const blobs = new Map();
   for (const entry of git('ls-tree', '-r', '-z', head, '--', ...paths).split('\0').filter(Boolean)) {
     const [meta, file] = entry.split('\t');
@@ -55,7 +55,7 @@ export function inspect([head, ...raw]) {
   }
   const sql = [...blobs.keys()].filter((p) => p.startsWith('supabase/migrations/') && p.endsWith('.sql')).sort();
   const manifest = sql.map((p) => blobs.get(p) + '  ' + p + '\n').join('');
-  requireCheck(sql.length === 26 && hash(manifest) === chain);
+  requireCheck(sql.length === 27 && hash(manifest) === chain);
   requireCheck(blobs.get('tests/wai/stage-b/images.json') === pins);
   requireCheck(blobs.has('tests/wai/stage-b/remote-lab.mjs') && git('rev-parse', 'HEAD').trim() === head);
   // Snapshot thresholds are necessary for the proposed fixed-size VM, never sufficient.

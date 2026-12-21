@@ -1,7 +1,7 @@
 // Synthetic, per-role inputs only. No fallback to process.env or a shared secret directory.
 const fields = {
   browser: ['anon', 'login', 'password'],
-  edge: ['edgepw', 'ca', 'anon'],
+  edge: ['rpcKey', 'fingerprint', 'anon'],
   setup: ['pg', 'signing', 'service'],
 };
 

@@ -124,8 +124,8 @@ test('six pins agree with docs, exact migration chain and tamper rejection', asy
   const { readFileSync } = await import('node:fs');
   const doc = readFileSync(new URL('../../../docs/werkstatt-ai-p1.md', import.meta.url), 'utf8');
   const chain = migrations();
-  assert.equal(chain.length, 26);
-  assert.deepEqual(chain.slice(-2).map((f) => f.name), ['0025_saved_logins.sql', '0026_werkstatt_ai_mock.sql']);
+  assert.equal(chain.length, 27);
+  assert.deepEqual(chain.slice(-3).map((f) => f.name), ['0025_saved_logins.sql', '0026_werkstatt_ai_mock.sql', '0027_werkstatt_ai_rpc.sql']);
   assert.equal(pins.reduce((n, p) => n + p.compressed, 0), 1459989551);
   for (const p of pins) assert.ok(doc.includes(p.repo + ':' + p.tag + ' | ' + p.index + ' | ' + p.amd64));
   await assert.rejects(verifyBundle(() => []), /digest/);
@@ -247,7 +247,8 @@ test('Storage must actually distinguish wrong CA, wrong host and plaintext from 
   const probe = (client, mode) => ({
     client,
     fresh: true,
-    dbLogin: mode === 'trusted',
+    dbLogin: !client.startsWith('edge-') && mode === 'trusted',
+    httpsRequest: mode === 'trusted', redirectDenied: true, fixedOrigin: true,
     outcome: ({
       trusted: 'verified',
       plaintext: 'tls-required',
@@ -256,6 +257,12 @@ test('Storage must actually distinguish wrong CA, wrong host and plaintext from 
     })[mode],
   });
   await tlsMatrix(probe);
+  for (const role of ['edge-auth','edge-rpc']) {
+    for (const failure of [{dbLogin:true},{fixedOrigin:false},{redirectDenied:false},{httpsRequest:true}]) {
+      await assert.rejects(tlsMatrix((client,mode)=>client===role
+        ? {...probe(client,mode),...failure} : probe(client,mode)), /TLS edge/);
+    }
+  }
   for (const variant of ['wrong-ca', 'wrong-host', 'plaintext', 'trusted']) {
     await assert.rejects(
       tlsMatrix((client, mode) =>

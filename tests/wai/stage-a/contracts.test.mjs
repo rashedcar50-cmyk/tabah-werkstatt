@@ -7,7 +7,7 @@ import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dbOptions } from '../../../supabase/functions/werkstatt-ai/connect.mjs';
+import { rpcConfig } from '../../../supabase/functions/werkstatt-ai/connect.mjs';
 import { roleToken } from './jwt.mjs';
 import { check } from './scan.mjs';
 import { dispatch, assertDenied } from './fixtures.mjs';
@@ -26,7 +26,7 @@ test('browser contract excludes setup and restricted database inputs', () => {
   const setup = { signing: random(), pg: random(), service: random() };
   const anon = dispatch('setup', setup, s => roleToken(s.signing, 'anon'));
   const browser = { anon, login: 'test@wai.invalid', password: random() };
-  for (const key of [...Object.keys(setup), 'edgepw', 'ca']) {
+  for (const key of [...Object.keys(setup), 'edgepw', 'ca', 'rpcKey', 'fingerprint']) {
     assert.throws(() => dispatch('browser', { ...browser, [key]: random() }, () => {}), /fixture/);
   }
   dispatch('browser', browser, b => assert.deepEqual(Object.keys(b), ['anon', 'login', 'password']));
@@ -42,20 +42,21 @@ test('unprivileged TLS modes and restricted Edge bootstrap before dispatch', asy
     assert.equal(info.uid, process.getuid());
     assert.equal(info.mode & 0o777, file.endsWith('.key') ? 0o600 : 0o644);
   }
-  const ca = await readFile(dir + '/ca.crt', 'utf8');
+  assert.match(await readFile(dir + '/ca.crt', 'utf8'), /CERTIFICATE/);
   const anon = roleToken(random(), 'anon');
   let started = 0;
   const start = f => {
-    const env = { WAI_MOCK_DB_CA: f.ca, WAI_MOCK_DB_URL: 'postgres://wai_edge:' + f.edgepw + '@localhost:5432/postgres' };
-    const opts = dbOptions(k => env[k]);
-    assert.ok(opts?.password === f.edgepw && opts.user === 'wai_edge' && opts.ssl.rejectUnauthorized && opts.ssl.servername === 'localhost');
+    const env = { WAI_PROJECT_REF:'a'.repeat(20), SUPABASE_URL:'https://'+'a'.repeat(20)+'.supabase.co',
+      SUPABASE_ANON_KEY:anon, WAI_RPC_KEY:f.rpcKey, WAI_FINGERPRINT_KEY:f.fingerprint };
+    assert.equal(rpcConfig(k => env[k]).key,f.rpcKey);
     started++;
   };
-  for (const bad of [{ anon, ca }, { anon, ca, edgepw: ' ' }, { anon, ca, pg: random() }]) {
+  const fingerprint=random();
+  for (const bad of [{ anon, fingerprint }, { anon, fingerprint, rpcKey:' ' }, { anon, fingerprint, pg: random() }]) {
     assert.throws(() => dispatch('edge', bad, start), /fixture/);
   }
   assert.equal(started, 0);
-  dispatch('edge', { anon, ca, edgepw: random() }, start);
+  dispatch('edge', { anon, fingerprint, rpcKey: random() }, start);
   assert.equal(started, 1);
 });
 

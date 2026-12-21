@@ -42,7 +42,7 @@ export async function isolation(probe) {
   }
 }
 export async function tlsMatrix(probe) {
-  for (const role of ['gotrue', 'postgrest', 'storage', 'edge', 'setup']) {
+  for (const role of ['gotrue', 'postgrest', 'storage', 'edge-auth', 'edge-rpc', 'setup']) {
     for (
       const [mode, expected] of [
         ['trusted', 'verified'],
@@ -55,7 +55,11 @@ export async function tlsMatrix(probe) {
       const result = await probe(role, mode);
       check(
         result.outcome === expected && result.fresh === true &&
-          result.dbLogin === (mode === 'trusted') && result.client === role,
+          result.client === role &&
+          (role.startsWith('edge-')
+            ? result.dbLogin === false && result.httpsRequest === (mode === 'trusted') &&
+              result.redirectDenied === true && result.fixedOrigin === true
+            : result.dbLogin === (mode === 'trusted')),
         'TLS ' + role,
       );
     }

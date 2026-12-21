@@ -1,81 +1,107 @@
-// P1-4-CONFIG-FIX: dbOptions never throws; malformed URL parts or CA leave the service DISABLED (null).
-// Synthetic public fixtures, private keys discarded at creation. No connection is made here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dbOptions } from '../../supabase/functions/werkstatt-ai/connect.mjs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { rpcConfig, transport } from '../../supabase/functions/werkstatt-ai/connect.mjs';
+import { handler } from '../../supabase/functions/werkstatt-ai/core.mjs';
+import { roleToken, sign } from './stage-a/jwt.mjs';
 
-const CA = `-----BEGIN CERTIFICATE-----
-MIIBsjCCAVmgAwIBAgIUJMMcRHCFlayXZrJeSx8hGAB8PyswCgYIKoZIzj0EAwIw
-LjEsMCoGA1UEAwwjV0FJIHVuaXQgZml4dHVyZSBDQSAoa2V5IGRpc2NhcmRlZCkw
-IBcNMjYxMjIwMjM0NzI0WhgPMjEyNjExMjYyMzQ3MjRaMC4xLDAqBgNVBAMMI1dB
-SSB1bml0IGZpeHR1cmUgQ0EgKGtleSBkaXNjYXJkZWQpMFkwEwYHKoZIzj0CAQYI
-KoZIzj0DAQcDQgAE+JW3h8NLTKBAZ7N9s849e+x6fTIatmRuqjIGo4g60f0gpNnA
-6w+VRclMSNY1XQF8iRnxmUxb3FgBKCkP/WbPn6NTMFEwHQYDVR0OBBYEFAijs6/D
-Uocw2H9EVccup+9rjnvCMB8GA1UdIwQYMBaAFAijs6/DUocw2H9EVccup+9rjnvC
-MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgGJ4Gvq2xdRpxBak6
-GmNlTujNoC2nkb/XMtRt6dIqKigCIHdcTT4pqsUVA4hbPiabXOeBkZHgLxMwuo7l
-tJNY9NYV
------END CERTIFICATE-----`;
-const LEAF = `-----BEGIN CERTIFICATE-----
-MIIBtDCCAVqgAwIBAgIUMKEbCPu+IxtvKGRFXnokcYjNL6AwCgYIKoZIzj0EAwIw
-MDEuMCwGA1UEAwwlV0FJIHVuaXQgZml4dHVyZSBsZWFmIChrZXkgZGlzY2FyZGVk
-KTAgFw0yNjEyMjAyMzQ3MjRaGA8yMTI2MTEyNjIzNDcyNFowMDEuMCwGA1UEAwwl
-V0FJIHVuaXQgZml4dHVyZSBsZWFmIChrZXkgZGlzY2FyZGVkKTBZMBMGByqGSM49
-AgEGCCqGSM49AwEHA0IABHCQHZyNbU4QSdmvUGl+1/YE7h0qRkQF8Mmd8LvZxKOx
-3sc20toonm1ES4MXW1ohppRjhWqp70K+6isIwjUNFZ6jUDBOMB0GA1UdDgQWBBQA
-AkjdRLFvxEFO1MK5ZLXu2VAeLDAfBgNVHSMEGDAWgBQAAkjdRLFvxEFO1MK5ZLXu
-2VAeLDAMBgNVHRMBAf8EAjAAMAoGCCqGSM49BAMCA0gAMEUCIFU1UQ5C+BHOAWhi
-iNxQ0PmcuIPcNUXpnYaVq+VX1ENjAiEA8wQi3PBjAfDDeZEMB7btnayuR3QUzD+D
-6mGeZi+8yJI=
------END CERTIFICATE-----`;
-const FAKE = '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----';
-const URL_OK = 'postgres://u:p@localhost:5432/db';
-const opts = (url, ca = CA, extra = {}) => dbOptions((k) => ({ WAI_MOCK_DB_URL: url, WAI_MOCK_DB_CA: ca, ...extra })[k]);
-
-test('malformed percent-encoding in database, password or user: null, no URIError', () => {
+const key = () => randomBytes(32).toString('hex');
+const actor = randomUUID(), ref = 'a'.repeat(20), origin = 'https://' + ref + '.supabase.co';
+const env = {
+  WAI_PROJECT_REF: ref,
+  SUPABASE_URL: origin,
+  SUPABASE_ANON_KEY: roleToken(key(), 'anon'),
+  WAI_RPC_KEY: key(),
+  WAI_FINGERPRINT_KEY: key(),
+};
+const config = (changes = {}) => rpcConfig((k) => ({ ...env, ...changes })[k]);
+const token = sign(key(), { role: 'authenticated', sub: actor });
+test('fixed HTTPS project and independent capability only, no direct DB driver or credentials', () => {
+  assert.equal(config().origin, origin);
+  for (const name of Object.keys(env).filter((k) => k !== 'WAI_FINGERPRINT_KEY')) {
+    assert.equal(config({ [name]: '' }), null);
+  }
   for (
     const url of [
-      'postgres://u:p@localhost/%zz',
-      'postgres://u:%zz@localhost/db',
-      'postgres://%zz:p@localhost/db',
-      'postgres://u:p@localhost/db%',
-      'postgres://u:p%E0%A4%A@localhost/db',
-      'postgres://u%C3:p@localhost/db',
+      origin + '/',
+      origin + '/path',
+      origin + '?x',
+      origin + '#y',
+      origin + ':443',
+      origin + '@example.invalid',
+      origin + '.invalid',
+      origin.replace('https', 'http'),
+      origin.replace(ref, 'b'.repeat(20)),
     ]
   ) {
-    assert.doesNotThrow(() => opts(url), url);
-    assert.equal(opts(url), null, url);
+    assert.equal(config({ SUPABASE_URL: url }), null);
+  }
+  for (const ref of ['localhost', 'A'.repeat(20), '@'.repeat(20)]) {
+    assert.equal(config({ WAI_PROJECT_REF: ref }), null);
+  }
+  for (const value of [key().slice(1), key().toUpperCase(), env.WAI_FINGERPRINT_KEY]) {
+    assert.equal(config({ WAI_RPC_KEY: value }), null);
+  }
+  assert.equal(config({ SUPABASE_ANON_KEY: roleToken(key(), 'service_role') }), null);
+  const dir = new URL('../../supabase/functions/werkstatt-ai/', import.meta.url);
+  for (const name of readdirSync(dir)) {
+    assert.doesNotMatch(
+      readFileSync(new URL(name, dir), 'utf8'),
+      /postgres(?:ql)?[:@'"]|DB_URL|DB_PASSWORD|MOCK_DB|service_role|Deno\.(?:connect|startTls)/i,
+    );
   }
 });
-
-test('valid percent-encoding still decodes', () => {
-  const o = opts('postgres://us%40er:p%2Fw%25@localhost/d%41b');
-  assert.deepEqual([o.user, o.password, o.database, o.host], ['us@er', 'p/w%', 'dAb', 'localhost']);
+test('verified subject, role and exact protected paths, no prompt or signing keys on wire', async () => {
+  const api = transport(config(), (url, o) => {
+    assert.equal(o.redirect, 'error');
+    assert.equal(o.cache, 'no-store');
+    assert.equal(o.credentials, 'omit');
+    assert.ok(o.signal instanceof AbortSignal);
+    if (o.method === 'GET') {
+      assert.equal(url, origin + '/auth/v1/user');
+      return Response.json({ id: actor });
+    }
+    assert.equal(url, origin + '/rest/v1/rpc/wai_mock_v1');
+    assert.equal(o.headers.Authorization, 'Bearer ' + token);
+    for (const value of [env.WAI_RPC_KEY, env.WAI_FINGERPRINT_KEY, 'PrivateMessage']) {
+      assert.ok(!o.body.includes(value));
+    }
+    return Response.json({ accepted: false });
+  });
+  assert.equal(await api.verify(token), actor);
+  assert.equal(await api.verify(sign(key(), { role: 'authenticated', sub: randomUUID() })), null);
+  assert.equal(await api.verify(sign(key(), { role: 'service_role', sub: actor })), null);
+  assert.equal(
+    await api.forUser(token, actor).admit(actor, { company: 'a', user: actor, message: 'PrivateMessage' }),
+    false,
+  );
 });
-
-test('CA must parse as X.509 with the CA flag, 1-4 blocks', () => {
-  assert.equal(opts(URL_OK).ssl.rejectUnauthorized, true);
-  assert.equal(opts(URL_OK, CA.replace(/\n/g, '\\n')).ssl.ca.length, 1);
-  assert.equal(opts(URL_OK, CA + '\n' + CA).ssl.ca.length, 2);
-  for (
-    const [name, ca] of [
-      ['PEM-shaped garbage', FAKE],
-      ['leaf certificate', LEAF],
-      ['good plus garbage', CA + '\n' + FAKE],
-      ['good plus leaf', CA + '\n' + LEAF],
-      ['five blocks', Array(5).fill(CA).join('\n')],
-      ['truncated', CA.slice(0, -40)],
-      ['empty', ''],
-      ['whitespace', '  \n '],
-    ]
-  ) {
-    assert.equal(opts(URL_OK, ca), null, name);
-  }
-});
-
-test('environment reader failure: null', () => {
-  assert.equal(dbOptions(() => {
-    throw Error('synthetic');
-  }), null);
-  assert.equal(opts(URL_OK, CA, { NODE_TLS_REJECT_UNAUTHORIZED: '0' }), null);
+test('bounded worker overload, RPC outage and recovery, no hidden retries', async () => {
+  let calls = 0, outage = true;
+  const api = transport(config(), (_url, o) => {
+    if (o.method === 'GET') return Response.json({ id: actor });
+    calls++;
+    return outage ? new Response(null, { status: 503 }) : Response.json({ accepted: false });
+  });
+  const app = handler({ ...api, enabled: true, key: key(), model: 'gpt-6-luna' });
+  const run = () =>
+    app(
+      new Request('https://localhost', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        body: JSON.stringify({ company_id: 'a', action: 'usage' }),
+      }),
+    );
+  const held = Array.from({ length: 16 }, () => api.enter());
+  const busy = await run();
+  assert.equal(busy.status, 503);
+  assert.equal(busy.headers.get('Retry-After'), '2');
+  assert.equal(calls, 0);
+  held.forEach((leave) => leave());
+  assert.equal((await run()).status, 503);
+  assert.equal(calls, 1);
+  outage = false;
+  assert.equal((await run()).status, 429);
+  assert.equal(calls, 2);
 });

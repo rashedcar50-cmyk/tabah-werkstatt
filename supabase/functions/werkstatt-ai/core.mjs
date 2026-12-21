@@ -83,13 +83,25 @@ function parse(b) {
 async function chat(deps, b, token, signal) {
   signal.throwIfAborted();
   parse(b);
-  const { db, model, key, respond = mock } = deps;
+
   const user = await deps.verify(token, signal);
   if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
   signal.throwIfAborted();
-  if (await db.admit(user) !== true) fail('LIMIT');
-  signal.throwIfAborted();
+  const leave = deps.enter?.();
+  if (leave === null) fail('BUSY');
+  try {
+    const db = deps.forUser ? deps.forUser(token, user) : deps.db;
+    return await admitted({ ...deps, db }, b, user, signal);
+  } finally {
+    leave?.();
+  }
+}
+
+async function admitted(deps, b, user, signal) {
+  const { db, model, key, respond = mock } = deps;
   const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
+  if (await db.admit(user, ctx) !== true) fail('LIMIT');
+  signal.throwIfAborted();
   async function access(lease) {
     signal.throwIfAborted();
     const result = await db.access(ctx, lease, signal);
@@ -232,6 +244,7 @@ const statuses = new Map(
     DUPLICATE: 409,
     LIMIT: 429,
     DISABLED: 503,
+    BUSY: 503,
     UNAVAILABLE: 503,
   }),
 );
@@ -268,6 +281,7 @@ export function handler(deps) {
       return Response.json(result, { headers });
     } catch (e) {
       const code = e instanceof Failure && statuses.has(e.message) ? e.message : 'UNAVAILABLE';
+      if (code === 'BUSY') headers['Retry-After'] = '2';
       return reply(code, statuses.get(code));
     } finally {
       clearTimeout(timer);
