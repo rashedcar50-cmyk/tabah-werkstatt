@@ -34,6 +34,7 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0025_saved_logins.sql | The owner's copy of each workshop's access (owner 21.12.2026): `workshop_saved_logins` (user name, password encrypted by `workshop-admin` with AES-GCM, e-mail it was sent to). Only `workshop-admin` reads it (action `saved`); «Senden» puts exactly this access back and mails it again. |
 | 0026_werkstatt_ai_mock.sql | Werkstatt AI mock ledger and quota functions. Disabled by default. No provider calls. |
 | 0027_werkstatt_ai_rpc.sql | Mock-only signed RPC. Requires pgcrypto in extensions and a new constrained role. Empty signer fails closed. See [contract](../../docs/werkstatt-ai-rpc.md). |
+| 0028_werkstatt_ai_identity.sql | PostgREST identity binding and effective ACL checks. PostgreSQL 16+, same migration administrator, WAI off. |
 
 ## Upgrading an existing workshop
 

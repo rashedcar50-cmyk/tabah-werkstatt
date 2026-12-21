@@ -18,6 +18,8 @@ export async function testEntry({ invoke, secret }, actor, rows) {
     );
   const anon = await new SignJWT({ role: 'anon' }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer('fixture').setExpirationTime('1m').sign(key);
+  const publicKey = 'sb_publishable_' + crypto.randomUUID().replaceAll('-', '').slice(0, 22) + '_' +
+    crypto.randomUUID().slice(0, 8);
   const validate = (token, user) =>
     jwtVerify(token, (header) => header.alg === 'ES256' ? pair.publicKey : key, {
       algorithms: ['HS256', 'ES256'],
@@ -30,7 +32,7 @@ export async function testEntry({ invoke, secret }, actor, rows) {
   const auth = Deno.serve(local, async (req) => {
     if (
       new URL(req.url).pathname !== '/auth/v1/user' || req.method !== 'GET' ||
-      req.headers.get('apikey') !== anon
+      req.headers.get('apikey') !== publicKey
     ) return new Response(null, { status: 400 });
     checks++;
     try {
@@ -48,12 +50,13 @@ export async function testEntry({ invoke, secret }, actor, rows) {
     WAI_PROJECT_REF: 'a'.repeat(20),
     WAI_RPC_KEY: secret,
     SUPABASE_URL: 'https://' + 'a'.repeat(20) + '.supabase.co',
-    SUPABASE_ANON_KEY: anon,
+    SUPABASE_ANON_KEY: publicKey,
   };
   const handlers = Array.from({ length: 4 }, () =>
     edge((k) => config[k], async (url, init) => {
       if (url === config.SUPABASE_URL + '/auth/v1/user') return fetch(base(auth) + '/auth/v1/user', init);
       assert.equal(url, config.SUPABASE_URL + '/rest/v1/rpc/wai_mock_v1');
+      assert.equal(init.headers.apikey, publicKey);
       const { payload } = await validate(init.headers.Authorization.slice(7), true);
       return Response.json(await invoke(payload.sub, JSON.parse(init.body)));
     }));
@@ -94,6 +97,7 @@ export async function testEntry({ invoke, secret }, actor, rows) {
       assert.deepEqual(await post(token, body), { status: 401, data: { code: 'AUTH' } });
     }
     assert.deepEqual(await post(anon, body, gateway), { status: 401, data: { code: 'AUTH' } });
+    assert.equal((await post(publicKey, body)).status, 401);
     assert.equal((await post('sb_publishable_fixture', body)).status, 401);
     assert.equal(checks, 3);
     assert.equal((await post(await issue(crypto.randomUUID()), body)).status, 403);

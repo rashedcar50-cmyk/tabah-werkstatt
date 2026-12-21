@@ -11,12 +11,28 @@ function claims(token) {
   }
 }
 
+// This is an application key only. Supabase validates it on both HTTPS routes.
+// Do not guess a key from a map or fall back to privileged environment variables.
+function publicKey(value) {
+  if (typeof value !== 'string') return false;
+  if (/^sb_publishable_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{8}$/.test(value)) return true;
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  const payload = claims(value);
+  if (payload?.role !== 'anon' || 'sub' in payload) return false;
+  try {
+    const header = value.split('.')[0].replaceAll('-', '+').replaceAll('_', '/');
+    return JSON.parse(atob(header)).alg === 'HS256';
+  } catch {
+    return false;
+  }
+}
+
 export function rpcConfig(env) {
   const ref = env('WAI_PROJECT_REF');
   const anon = env('SUPABASE_ANON_KEY');
   const key = env('WAI_RPC_KEY');
   if (
-    !ref || !/^[a-z]{20}$/.test(ref) || !anon || claims(anon)?.role !== 'anon' ||
+    !ref || !/^[a-z]{20}$/.test(ref) || !publicKey(anon) ||
     !key || !/^[a-f0-9]{64}$/.test(key) || key === env('WAI_FINGERPRINT_KEY') || key === anon
   ) return null;
   const origin = 'https://' + ref + '.supabase.co';
@@ -54,8 +70,9 @@ export function transport({ origin, anon, key }, send = fetch) {
     },
     async verify(token, signal) {
       if (token === anon || token.startsWith('sb_')) return null;
-      const user = await request(token, undefined, signal);
       const jwt = claims(token);
+      if (jwt?.role && jwt.role !== 'authenticated') return null;
+      const user = await request(token, undefined, signal);
       return jwt?.role === 'authenticated' && jwt.sub === user?.id ? user?.id : null;
     },
     forUser(token, actor) {

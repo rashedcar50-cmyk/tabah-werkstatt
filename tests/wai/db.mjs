@@ -8,7 +8,7 @@ const host = Deno.args[0];
 assert.match(host, /^\/tmp\/wai-pg\.\w{8}$/);
 const sql = postgres({
   host,
-  user: 'postgres',
+  user: 'supabase_admin',
   database: 'postgres',
   port: 5432,
   max: 105,
@@ -16,7 +16,7 @@ const sql = postgres({
 });
 const setup = postgres({
   host,
-  user: 'postgres',
+  user: 'supabase_admin',
   database: 'postgres',
   port: 5432,
   max: 1,
@@ -24,7 +24,7 @@ const setup = postgres({
 });
 const restricted = postgres({
   host,
-  user: 'wai_runner',
+  user: 'supabase_admin',
   database: 'postgres',
   port: 5432,
   prepare: false,
@@ -36,7 +36,9 @@ const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toSt
 const invoke = (user, payload) =>
   sql.begin(async (tx) => {
     await tx`set local role authenticated`;
-    await tx`select set_config('request.jwt.claim.sub',${user},true)`;
+    await tx`select set_config('request.jwt.claims',${
+      JSON.stringify({ role: 'authenticated', sub: user })
+    },true)`;
     const [r] = await tx`select public.wai_mock_v1(${payload.p_body},${payload.p_mac}) as result`;
     return r.result;
   });
@@ -66,6 +68,9 @@ async function reset(global = 100000, tenant = 100000) {
 try {
   // Synthetic Supabase Auth boundary. Reuse actual membership RLS, role and lock helpers.
   await setup.unsafe(`
+    create role postgres login createrole nosuperuser nobypassrls;
+    grant create on database postgres to postgres;
+    alter schema public owner to postgres;
     create role anon; create role authenticated; create role service_role;
     create schema extensions; create extension pgcrypto with schema extensions;
     create schema storage; create table storage.buckets(id text primary key,name text, public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -73,34 +78,92 @@ try {
     create function storage.foldername(text) returns text[] language sql as $$select string_to_array($1,'/')$$;
     create schema auth; create table auth.users(id uuid primary key,email text);
     create function auth.uid() returns uuid language sql stable as $$
-      select current_setting('request.jwt.claim.sub',true)::uuid $$;
-    grant usage on schema auth to authenticated;`);
+      select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),
+        nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid $$;
+    grant usage on schema auth to authenticated,postgres;
+    grant select,references on auth.users to postgres;
+    grant usage on schema storage to postgres;
+    alter table storage.objects owner to postgres;
+    alter table storage.buckets owner to postgres;
+    alter schema extensions owner to postgres;
+    grant execute on function extensions.hmac(bytea,bytea,text) to postgres with grant option;
+    set session authorization postgres;`);
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 27);
+  assert.equal(files.length, 28);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
+  const forward = Deno.args[1] === 'forward';
+  if (forward) await setup`insert into werkstatt_ai_private.throttle(actor,hits) values(${actor},7)`;
+  await setup.unsafe(await migration('0027_werkstatt_ai_rpc'));
+  const [rights] = await setup`select current_user as migrator,
+    has_schema_privilege(current_user,'auth','usage with grant option') as can_grant,
+    has_schema_privilege('wai_rpc_owner','auth','usage') as can_read`;
+  assert.deepEqual({ ...rights }, { migrator: 'postgres', can_grant: false, can_read: false });
+  if (forward) {
+    await assert.rejects(db.admit(actor), (e) => e.code === '42501' && e.message.includes('schema auth'));
+    console.log('0027 reproduced auth schema 42501 on managed-style PG roles');
+  }
+  const upgrade = await migration('0028_werkstatt_ai_identity');
+  const body = (source) => source.split('set lock_timeout=')[1].split('end $$;')[0];
+  assert.equal(
+    body(upgrade),
+    body(await migration('0027_werkstatt_ai_rpc')).replace(
+      'u uuid := auth.uid()',
+      'u uuid := werkstatt_ai_private.request_actor()',
+    ),
+  );
+  if (forward) {
+    // A missing grant must abort the complete upgrade, not merely warn.
+    await setup`revoke update(actual) on werkstatt_ai_private.request from wai_rpc_owner`;
+    await assert.rejects(setup.unsafe(upgrade), /Unexpected WAI column privileges/);
+    await setup`rollback`;
+    assert.equal(
+      (await setup`select to_regprocedure('werkstatt_ai_private.request_actor()') as f`)[0].f,
+      null,
+    );
+    await setup`grant update(actual) on werkstatt_ai_private.request to wai_rpc_owner`;
+  }
+  await setup.unsafe(upgrade);
+  const links = await sql`select member::regrole::text as member,roleid::regrole::text as target,
+    admin_option,inherit_option,set_option from pg_auth_members
+    where member='wai_rpc_owner'::regrole or roleid='wai_rpc_owner'::regrole`;
+  assert.deepEqual(links.map((row) => ({ ...row })), [{
+    member: 'postgres',
+    target: 'wai_rpc_owner',
+    admin_option: true,
+    inherit_option: false,
+    set_option: false,
+  }]);
+  const [effective] = await sql`select has_schema_privilege('wai_rpc_owner','auth','usage') as can_auth,
+    has_table_privilege('wai_rpc_owner','public.company_memberships','select') as can_members,
+    has_function_privilege('wai_rpc_owner','werkstatt_ai_private.request_actor()','execute') as can_claims,
+    has_function_privilege('authenticated','public.wai_mock_v1(text,text)','execute') as can_rpc`;
+  assert.deepEqual({ ...effective }, {
+    can_auth: false,
+    can_members: false,
+    can_claims: true,
+    can_rpc: true,
+  });
+  console.log('0028 effective ACLs, RLS, no Auth usage, sole creator ADMIN without SET/INHERIT OK');
   if (Deno.args[1] === 'clean') {
-    await setup.unsafe(await migration('0027_werkstatt_ai_rpc'));
     for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer']) {
       const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0027 with platform stubs, no default entitlement, signer or budget OK');
+    console.log('empty 0001–0028 with platform stubs, no default entitlement, signer or budget OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
-  await setup`insert into werkstatt_ai_private.throttle(actor,hits) values(${actor},7)`;
-  await setup.unsafe(await migration('0027_werkstatt_ai_rpc'));
   assert.equal((await sql`select hits from werkstatt_ai_private.throttle`)[0].hits, 7);
   await sql`truncate werkstatt_ai_private.throttle`;
   await assert.rejects(db.admit(actor), /UNAVAILABLE/);
   await sql`insert into werkstatt_ai_private.signer(material) values(decode(${secret},'hex'))`;
   console.log(
-    'clean migration replay 0001–0026 with platform stubs, 0027 forward preserved state, missing key closed OK',
+    'clean migration replay 0001–0026 with platform stubs, 0027→0028 forward preserved state, missing key closed OK',
   );
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(
@@ -111,8 +174,8 @@ try {
       (e) => e.code === '42501',
     );
   }
-  // Local audit login receives only the same constrained privileges as the definer.
-  await setup.unsafe('create role wai_runner login inherit; grant wai_rpc_owner to wai_runner');
+  // Inspect the exact NOLOGIN definer without granting it to another role.
+  await restricted`set session authorization wai_rpc_owner`;
   for (
     const statement of [
       'select * from auth.users',
@@ -124,8 +187,9 @@ try {
   ) {
     await assert.rejects(restricted.unsafe(statement), (e) => e.code === '42501');
   }
-  await restricted`set role wai_rpc_owner`;
-  await restricted`select set_config('request.jwt.claim.sub',${actor},false)`;
+  await restricted`select set_config('request.jwt.claims',${
+    JSON.stringify({ role: 'authenticated', sub: actor })
+  },false)`;
   const people = Array.from({ length: 100 }, () => uuid());
   await sql`insert into auth.users select unnest(${[actor, ...people]}::uuid[])`;
   await sql`insert into public.company_memberships(company_id,user_id,role)
@@ -203,7 +267,7 @@ try {
     await tx`select * from werkstatt_ai_private.budget where scope='' for update`;
     waiting = reserve(ctx('a', people[1]));
     for (let i = 0;; i++) {
-      const [row] = await sql`select exists(select 1 from pg_stat_activity where usename='postgres'
+      const [row] = await sql`select exists(select 1 from pg_stat_activity where usename='supabase_admin'
         and wait_event_type='Lock' and query like '%wai_mock_v1%') as waiting`;
       if (row.waiting) break;
       assert.ok(i < 100, 'reservation did not reach global lock');
@@ -323,7 +387,7 @@ try {
   for (const ref of [null, '', 'short', 'Kunde Max Mustermann', 'x'.repeat(81)]) {
     await assert.rejects(quarantine(orphanA, ref), (e) => e.code === '22023');
   }
-  for (const role of ['wai_runner', 'authenticated', 'service_role', 'anon']) {
+  for (const role of ['wai_rpc_owner', 'authenticated', 'service_role', 'anon']) {
     await assert.rejects(
       sql.begin(async (tx) => {
         await tx.unsafe('set local role ' + role);
@@ -387,7 +451,7 @@ try {
   // Deterministic both orders: hold the row lock, queue one side first (seen waiting), then the other.
   const holder = postgres({
     host,
-    user: 'postgres',
+    user: 'supabase_admin',
     database: 'postgres',
     port: 5432,
     max: 1,

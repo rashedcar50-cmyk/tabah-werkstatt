@@ -236,3 +236,45 @@ test('Auth rejection, network failure, cancellation and stalled deadline restore
   assert.equal(rpc, 1);
   checkCapacity(api);
 });
+
+test('publishable or legacy anon only as apikey, verified user JWT required on both routes', async () => {
+  const part = (n) => randomBytes(n).toString('base64url');
+  const publishable = 'sb_publishable_' + part(16) + '_' + part(6);
+  const privileged = roleToken(key(), 'service_role');
+  const secret = 'sb_secret_' + part(16) + '_' + part(6);
+  for (
+    const bad of [
+      undefined,
+      '',
+      secret,
+      privileged,
+      token,
+      'sb_publishable_',
+      publishable.slice(0, -1),
+      publishable + ' ',
+      publishable + '\n',
+      publishable.replace('_', '/'),
+      'Bearer ' + publishable,
+      env.SUPABASE_ANON_KEY.split('.').slice(0, 2).join('.') + '.x',
+      sign(key(), { role: 'anon', sub: actor }),
+    ]
+  ) {
+    assert.equal(config({ SUPABASE_ANON_KEY: bad }), null);
+  }
+  for (const apikey of [publishable, env.SUPABASE_ANON_KEY]) {
+    const paths = [];
+    const api = transport(config({ SUPABASE_ANON_KEY: apikey }), (url, init) => {
+      paths.push(url);
+      assert.equal(init.headers.apikey, apikey);
+      assert.equal(init.headers.Authorization, 'Bearer ' + token);
+      return Response.json(init.method === 'GET' ? { id: actor } : { accepted: true });
+    });
+    for (const wrong of [publishable, secret, privileged, env.SUPABASE_ANON_KEY]) {
+      assert.equal(await api.verify(wrong), null);
+    }
+    assert.equal(paths.length, 0);
+    assert.equal(await api.verify(token), actor);
+    assert.equal(await api.forUser(token, actor).admit(actor, { company: 'a', user: actor }), true);
+    assert.deepEqual(paths, [origin + '/auth/v1/user', origin + '/rest/v1/rpc/wai_mock_v1']);
+  }
+});

@@ -16,9 +16,9 @@ driver experiment cannot answer that question for the managed worker.
   still need inventory before a trial. The application never reads a service key.
 * Keep [gateway verification](https://supabase.com/docs/guides/functions/auth-headers)
   enabled for this function. Do not rely on gateway rejection alone. The handler
-  uses the project anon JWT as apikey, requires a verified GoTrue user, an authenticated
+  uses the injected public application key as apikey, requires a verified GoTrue user, an authenticated
   role and matching subject. Public API keys are never user identity. PostgREST must
-  independently authenticate the same bearer and supply auth.uid(). Local JWT tests
+  independently authenticate the same bearer and supply request.jwt.claims. Local JWT tests
   simulate the gateway and GoTrue. Check deployed key types and rotation separately.
 * Treat authenticated REST callers as hostile even with no Origin header. A public
   reserve/settle API would allow free settlement. One atomic SQL mock would either
@@ -49,6 +49,42 @@ driver experiment cannot answer that question for the managed worker.
   cross-tenant ledger reads for global totals and cannot change budget configuration.
   Only authenticated receives RPC execution. No quarantine endpoint. Never give the
   definer role to an application login. Local test roles exist only in disposable clusters.
+
+## Managed platform compatibility · review before TEST
+
+* Only SUPABASE_ANON_KEY is read for the apikey header. Accept the documented
+  [publishable format](https://supabase.com/docs/guides/self-hosting/self-hosted-auth-keys)
+  (22 URL-safe characters, separator, 8 checksum characters) or the legacy
+  HS256 anon JWT without a subject. Local parsing filters shape and role only.
+  The gateway must verify the actual key. No checksum or signature trust is
+  inferred locally. Do not select a key from a map or use a secret key.
+  See [key migration](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys).
+  Verify the actual injected format on the exact bootstrap without logging values.
+* Keep 0026 and 0027 intact. Apply 0028 after 0027 with WAI disabled and the
+  same migration administrator on PostgreSQL 16+. The private invoker helper
+  and all eight policies use the [PostgREST claims setting](https://supabase.com/docs/guides/api/securing-your-api).
+  Require authenticated role and a top-level UUID subject consistent with any
+  legacy subject. Reject missing, malformed or conflicting identity. Never trust
+  user metadata, request headers or client identity fields. SQL settings alone
+  cannot authenticate a direct database session. Restrict logins and exposed
+  RPCs that can set claims. The HMAC must still bind the same actor and operation.
+  Existing workshop definer functions continue to use auth.uid() with their own
+  privileges. The ledger owner needs neither Auth access nor membership in
+  authenticated. No change to business roles or private table rights.
+* 0028 replaces the existing RPC as its NOLOGIN owner. SET-only DDL authorization
+  for the migration administrator and schema CREATE for the owner are revoked
+  inside the transaction. No application role gets membership. Verify the PG16
+  creator entry is ADMIN only, without SET or INHERIT. ADMIN allows future grants,
+  so restrict and audit the migration administrator. Reject unexpected memberships,
+  ineffective grants and broader column access. A failure rolls back 0028. Keep
+  admission off, preserve charges and inspect the ACLs. Never grant authenticated
+  to the definer to repair a failed upgrade.
+* Local fixtures use a separate Auth owner and a non-superuser migration role
+  without Auth grant option. They reproduce SQLSTATE 42501 at 0027, test rollback
+  on a missing column privilege, and check effective ACLs and memberships after
+  0028. They do not prove managed default grants, schema cache refresh, JWT
+  injection or runtime compatibility. Independently verify all of those on the
+  reviewed SHA before a separate trial. No temporary bootstrap or extra grants.
 
 ## Capacity and failure
 
@@ -111,7 +147,7 @@ own reserved row once. Revocation prevents new work while accounting remains pos
 | --- | --- | --- |
 | Identity | entry.mjs checks gateway vs handler, HS256 and ES256 fixtures, four handlers | Actual JWT gateway, GoTrue, PostgREST claims, bootstrap without source substitution |
 | HTTPS | tls.sh exercises Auth and RPC with fresh loopback certificates, stalled bodies and redirect trap | Both fixed-origin paths on Edge Runtime. Offline lab needs isolated name resolution and verified TLS for a synthetic project hostname. Never route a real project or add a bypass |
-| SQL | db.sh replays empty 0001–0027 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
+| SQL | db.sh replays empty 0001–0028 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
 | Other TLS | exercise.mjs keeps independent positive and negative DB checks for GoTrue, PostgREST, Storage and setup | Actual clients must reject plaintext, wrong host and wrong CA before login. Edge must make no DB login under any mode |
 | Lifecycle | Synthetic DE/AR, SW, CORS, lost response and quarantine races | Full PWA, worker kill, settlement recovery, six pinned services, egress denial, quotas, watchdog and cleanup |
 

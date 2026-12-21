@@ -40,6 +40,31 @@ export async function testProof({ sql, invoke, secret, actor, ctx, lease, rows, 
   }
   const other = crypto.randomUUID();
   const bad = { error: 'invalid' };
+  async function invalidClaims(packet) {
+    // The same valid proof must not work with absent or inconsistent claims.
+    for (
+      const [claims, legacy] of [
+        ['', actor],
+        ['{', actor],
+        ['null', ''],
+        ['{}', ''],
+        [JSON.stringify({ role: 'anon', sub: actor }), actor],
+        [JSON.stringify({ role: 'authenticated', sub: 'bad' }), ''],
+        [JSON.stringify({ role: 'authenticated', user_metadata: { sub: actor } }), ''],
+        [JSON.stringify({ role: 'authenticated', sub: actor }), other],
+      ]
+    ) {
+      const result = await sql.begin(async (tx) => {
+        await tx`set local role authenticated`;
+        await tx`select set_config('request.jwt.claims',${claims},true),
+        set_config('request.jwt.claim.sub',${legacy},true)`;
+        const [row] = await tx`select public.wai_mock_v1(${packet.p_body},${packet.p_mac}) as result`;
+        return row.result;
+      });
+      assert.deepEqual(result, bad);
+    }
+  }
+  await invalidClaims(packet);
   assert.deepEqual(await invoke(other, packet), bad);
   for (
     const p of [
@@ -72,6 +97,7 @@ export async function testProof({ sql, invoke, secret, actor, ctx, lease, rows, 
   await capture.settle(c, 7);
   const altered = { ...packet, p_body: JSON.stringify({ ...JSON.parse(packet.p_body), actual: 0 }) };
   assert.deepEqual(await invoke(actor, altered), bad);
+  await invalidClaims(packet);
   assert.deepEqual(await invoke(other, packet), bad);
   assert.equal((await rows())[0].state, 'reserved');
   assert.deepEqual(await invoke(actor, packet), { state: 'settled' });
