@@ -1227,18 +1227,42 @@ function syncAllCloud(manual){
 // connectivity returns": `online`, the tab becoming visible again, and a
 // light periodic refresh while the tab stays open and visible. All three
 // share the same in-flight guard above, so they can never pile up.
+// Owner 21.12.2026: the refresh redrew the settings page and emptied a new password typed there, so «Speichern»
+// saved without it. A redraw now waits while a dialog is open, a field has focus or a field was changed.
+function formBusy(){
+  if(typeof document==='undefined' || typeof document.querySelector!=='function') return false;
+  try{ return formBusyNow(); }catch(e){ return false; }
+}
+function formBusyNow(){
+  if(document.querySelector('.modal-back,.ask-overlay')) return true;
+  const a=document.activeElement;
+  if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  const root=(typeof document.getElementById==='function' && document.getElementById('content'))||document;
+  return Array.from(root.querySelectorAll('input,textarea,select')).some(el=>{
+    if(el.type==='checkbox'||el.type==='radio') return el.checked!==el.defaultChecked;
+    if(el.tagName==='SELECT') return Array.from(el.options).some(o=>o.selected!==o.defaultSelected);
+    if(el.type==='file'||el.type==='button'||el.type==='submit') return false;
+    return el.value!==el.defaultValue;
+  });
+}
+function renderIfIdle(){
+  if(typeof render!=='function') return;
+  if(formBusy()){ window.__wpRenderLater=true; return; }
+  window.__wpRenderLater=false; render();
+}
+if(typeof window!=='undefined' && window.WP){ window.WP.formBusy=formBusy; window.WP.renderIfIdle=renderIfIdle; }
 if(typeof window!=='undefined' && typeof window.addEventListener==='function'){
-  window.addEventListener('online', ()=>{ if(typeof session!=='undefined' && session) syncAllCloud().then(()=>{ if(typeof render==='function') render(); }); });
+  window.addEventListener('online', ()=>{ if(typeof session!=='undefined' && session) syncAllCloud().then(renderIfIdle); });
   if(typeof document!=='undefined' && typeof document.addEventListener==='function'){
     document.addEventListener('visibilitychange', ()=>{
       if(document.visibilityState==='visible' && typeof session!=='undefined' && session){
-        syncAllCloud().then(()=>{ if(typeof render==='function') render(); });
+        syncAllCloud().then(renderIfIdle);
       }
     });
   }
   setInterval(()=>{
     if(typeof session!=='undefined' && session && typeof document!=='undefined' && document.visibilityState==='visible'){
-      syncAllCloud().then(()=>{ if(typeof render==='function') render(); });
+      syncAllCloud().then(renderIfIdle);
     }
   }, 5*60*1000);
 }

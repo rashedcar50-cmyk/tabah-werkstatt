@@ -208,12 +208,12 @@ function settings(){
  <div class="field"><label>${t('invEmail')}</label><input id="wmail" value="${esc(w.workshopEmail||'')}"></div>
  <div class="field"><label>Amtsgericht</label><input id="wcourt" value="${esc(w.workshopCourt||'')}"></div>
  <div class="field"><label>${t('ownerGf')}</label><input id="wowner" value="${esc(w.workshopOwner||'')}"></div>
- <div class="field"><label>${t('newPass')}</label><input id="newpass" type="password" autocomplete="new-password" placeholder="${t('passUnchanged')}"></div>
+ <div class="field"><label>${t('newPass')}</label><input id="newpass" type="password" autocomplete="new-password" placeholder="${t('passUnchanged')}"><div class="login-fail" id="newpassMsg" role="alert"></div></div>
  </div>
  <p class="okbox">${t('invoiceNote')}</p>
  <div class="toolbar" style="margin-top:12px">
   <button class="btn primary" id="saveset">${t('save')}</button>
-  <button class="btn" id="addWsSet">＋ ${t('newWorkshop')}</button>
+  ${isDev()?`<button class="btn" id="addWsSet">＋ ${t('newWorkshop')}</button>`:''}
   <button class="btn" id="exportData">${t('backup')}</button>
   <button class="btn" id="exportCo">${t('exportWs')||t('backup')}</button>
   ${window.WP?.Diagnostics?.allowed()?'<button class="btn" id="diagnosticsBtn" onclick="WP.Diagnostics.open()">Diagnostics</button>':''}
@@ -268,12 +268,24 @@ function settings(){
      // Login-unification (2026-11-13): there is no local password left
      // to hash -- the account IS the cloud account, so "change password"
      // changes it there directly, the one real place it's checked.
-     if(np.length<4){ toast(t('setPasswordTooShort')); return render(); }
+     // Owner 21.12.2026: the field stays filled until the answer is there, and the result is shown clearly.
+     const ar=((db.settings||{}).uiLang==='ar'), T=(de,a)=>ar?a:de;
+     const msg=(s)=>{ const m=$('#newpassMsg'); if(m){ m.textContent=s; if(m.scrollIntoView) m.scrollIntoView({block:'center'}); } toast(s); };
+     if(np.length<4) return msg(T('Das neue Passwort braucht mindestens 4 Zeichen. Es wurde nicht geändert.','كلمة السر الجديدة لازم تكون 4 أحرف أو أرقام على الأقل. ما تغيّرت.'));
+     save(true);
+     const btn=$('#saveset'); if(btn) btn.disabled=true;
+     msg(T('Passwort wird geändert …','عم تتغيّر كلمة السر …'));
      (async()=>{
-       const r=await WP.CloudAuth.changeCloudPassword(np);
-       if(r.ok) toast(t('saved')); else toast(t('linkCloudFailed'));
+       let r={ok:false};
+       try{ r=await WP.CloudAuth.changeCloudPassword(np); }catch(e){}
+       if(btn) btn.disabled=false;
+       if(!r.ok){ return msg(T('Das Passwort wurde NICHT geändert (keine Verbindung oder abgelehnt). Bitte erneut auf «Speichern» drücken.','كلمة السر ما تغيّرت (ما في اتصال أو انرفضت). اكبس «حفظ» مرة تانية.')); }
+       try{ audit('settings.password','changed'); }catch(e){}
+       render();
+       modal(T('Passwort geändert','تغيّرت كلمة السر'),`<div class="alert ok" style="margin:8px 0"><b>✓ </b>${T('Das neue Passwort gilt ab sofort. Melden Sie sich ab jetzt damit an.','كلمة السر الجديدة شغّالة من هلق. من هلق بتدخل فيها.')}</div>`,()=>closeModal(),'OK');
+       const mc=$('#mcancel'); if(mc) mc.style.display='none';
      })();
-     return render();
+     return;
    }
    save(true);
    if(typeof restoreOpenAI==='function') restoreOpenAI(db);
