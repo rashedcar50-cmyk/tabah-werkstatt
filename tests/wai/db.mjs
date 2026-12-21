@@ -1,5 +1,6 @@
 import { testProof } from './proof.mjs';
 import { testEntry } from './entry.mjs';
+import { testLimits } from './limits.mjs';
 import postgres from 'postgres';
 import assert from 'node:assert/strict';
 import { ledger } from '../../supabase/functions/werkstatt-ai/ledger.mjs';
@@ -91,7 +92,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 28);
+  assert.equal(files.length, 29);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -148,13 +149,35 @@ try {
     can_rpc: true,
   });
   console.log('0028 effective ACLs, RLS, no Auth usage, sole creator ADMIN without SET/INHERIT OK');
+  const limits = await migration('0029_werkstatt_ai_limits');
+  if (forward) {
+    // 0029 must also abort completely when an expected grant is missing.
+    await setup`revoke delete on werkstatt_ai_private.proof from wai_rpc_owner`;
+    await assert.rejects(setup.unsafe(limits), /Unexpected WAI table privileges/);
+    await setup`rollback`;
+    assert.equal((await setup`select to_regclass('werkstatt_ai_private.capacity') as t`)[0].t, null);
+    await setup`grant delete on werkstatt_ai_private.proof to wai_rpc_owner`;
+  }
+  await setup.unsafe(limits);
+  assert.deepEqual(
+    (await sql`select member::regrole::text as member,admin_option,inherit_option,set_option from pg_auth_members
+      where member='wai_rpc_owner'::regrole or roleid='wai_rpc_owner'::regrole`).map((row) => ({ ...row })),
+    [{ member: 'postgres', admin_option: true, inherit_option: false, set_option: false }],
+  );
+  const [shared] = await sql`select has_table_privilege('wai_rpc_owner','werkstatt_ai_private.capacity','insert,delete,truncate') as write,
+    has_column_privilege('wai_rpc_owner','werkstatt_ai_private.capacity','admit_cap','update') as tune,
+    has_column_privilege('wai_rpc_owner','werkstatt_ai_private.capacity','hits','update') as count,
+    has_schema_privilege('wai_rpc_owner','public','create') as ddl,
+    has_any_column_privilege('authenticated','werkstatt_ai_private.capacity','select,insert,update') as app`;
+  assert.deepEqual({ ...shared }, { write: false, tune: false, count: true, ddl: false, app: false });
+  console.log('0029 capacity table, sweep policies, unchanged role links and effective ACLs OK');
   if (Deno.args[1] === 'clean') {
-    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer']) {
+    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity']) {
       const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0028 with platform stubs, no default entitlement, signer or budget OK');
+    console.log('empty 0001–0029 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -162,8 +185,14 @@ try {
   await sql`truncate werkstatt_ai_private.throttle`;
   await assert.rejects(db.admit(actor), /UNAVAILABLE/);
   await sql`insert into werkstatt_ai_private.signer(material) values(decode(${secret},'hex'))`;
+  // Valid proof, but no capacity row: closed, and distinguishable from a rate limit.
+  assert.equal(await db.admit(actor), 'DISABLED');
+  assert.deepEqual(await db.access({ company: 'a', user: actor }), { code: 'DISABLED' });
+  assert.equal((await sql`select count(*)::int as n from werkstatt_ai_private.throttle`)[0].n, 0);
+  await sql`insert into werkstatt_ai_private.capacity(admit_cap,reserved_cap,proof_cap) values(100000,10000,10000)`;
+  await sql`truncate werkstatt_ai_private.proof`;
   console.log(
-    'clean migration replay 0001–0026 with platform stubs, 0027→0028 forward preserved state, missing key closed OK',
+    'clean migration replay 0001–0026 with platform stubs, 0027→0028→0029 forward preserved state, missing key and missing capacity closed OK',
   );
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(
@@ -545,6 +574,8 @@ try {
   await reset();
   await sql`truncate werkstatt_ai_private.throttle`;
   await testProof({ sql, invoke, secret, actor, ctx, lease, rows, db });
+  await reset();
+  await testLimits({ sql, restricted, db, reserve, ctx, actor, people, rows, uuid });
   await reset();
   await testEntry({ invoke, secret }, actor, rows);
 } finally {

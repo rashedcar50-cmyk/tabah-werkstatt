@@ -128,14 +128,26 @@ own reserved row once. Revocation prevents new work while accounting remains pos
   independent limits before JWT verification and per verified actor before RPC,
   including direct REST and batch requests. Verify bounded rejection, recovery
   and no ledger changes at both paths. If enforcement is unavailable, keep HOLD.
+* 0029 adds one private row `werkstatt_ai_private.capacity`, written by the
+  migration administrator only. `admit_cap` bounds signed admissions per 60
+  seconds over all actors and workers, `reserved_cap` bounds open reservations
+  over all workshops, `proof_cap` bounds live nonces per actor. The RPC enforces
+  them in the transaction. The platform budget row lock orders reservations, the
+  capacity row lock orders admissions. No row: admission, status and reservation
+  return DISABLED, settlement of dispatched work stays possible. A full shared
+  window or ceiling returns LIMIT. There is no default row and no automatic
+  tuning. Choose the three numbers from measured Auth, REST pool and SQL headroom.
+  These limits act after the gateway, the JWT check and the MAC. They do not
+  replace ingress limits, and one hot row serializes admissions by design.
+  Any verified actor consumes the shared window, up to 40 per minute each.
 * The proof table retains actor UUID, nonce and expiry. Expiry ends validity,
-  not storage. Only a subsequent eligible operation by that actor purges expired
-  rows. Inactive principals can leave rows indefinitely, and the throttle table
-  retains its own actor row. There is no global retention bound. Before TEST,
-  approve a retention period and capacity alarm. Verify a separate operator
-  process can prune expired proofs in bounded indexed batches after a safe clock
-  margin, including inactive users, without touching live nonces, active throttle
-  windows, ledger rows or quarantined charges. No cleanup grant or job is added.
+  not storage. Since 0029 every verified call may sweep, for all actors, at most
+  200 nonces expired for more than one minute and 200 throttle rows whose window
+  started more than a day ago. One sweeper at a time (transaction advisory lock),
+  other callers do not wait. Live nonces, the one-minute margin, active throttle
+  windows, ledger rows and quarantined charges are out of reach of the policies.
+  Rows remain while nobody calls at all. Approve a capacity alarm on both tables
+  before TEST. No scheduled job is added.
 * Require independent review of the exact deployed SHA and unchanged bootstrap,
   signing-key custody, effective role memberships and ACLs, and trace, error and
   backup redaction. Verify no JWT, capability, key or message reaches logs.
@@ -147,7 +159,7 @@ own reserved row once. Revocation prevents new work while accounting remains pos
 | --- | --- | --- |
 | Identity | entry.mjs checks gateway vs handler, HS256 and ES256 fixtures, four handlers | Actual JWT gateway, GoTrue, PostgREST claims, bootstrap without source substitution |
 | HTTPS | tls.sh exercises Auth and RPC with fresh loopback certificates, stalled bodies and redirect trap | Both fixed-origin paths on Edge Runtime. Offline lab needs isolated name resolution and verified TLS for a synthetic project hostname. Never route a real project or add a bypass |
-| SQL | db.sh replays empty 0001–0028 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
+| SQL | db.sh replays empty 0001–0029 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
 | Other TLS | exercise.mjs keeps independent positive and negative DB checks for GoTrue, PostgREST, Storage and setup | Actual clients must reject plaintext, wrong host and wrong CA before login. Edge must make no DB login under any mode |
 | Lifecycle | Synthetic DE/AR, SW, CORS, lost response and quarantine races | Full PWA, worker kill, settlement recovery, six pinned services, egress denial, quotas, watchdog and cleanup |
 

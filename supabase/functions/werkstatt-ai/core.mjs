@@ -101,7 +101,9 @@ async function chat(deps, b, token, signal) {
 async function admitted(deps, b, user, signal) {
   const { db, model, key, respond = mock } = deps;
   const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
-  if (await db.admit(user, ctx) !== true) fail('LIMIT');
+  const admission = await db.admit(user, ctx);
+  if (admission === 'DISABLED') fail('DISABLED');
+  if (admission !== true) fail('LIMIT');
   signal.throwIfAborted();
   async function access(lease) {
     signal.throwIfAborted();

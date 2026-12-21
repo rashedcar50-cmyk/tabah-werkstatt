@@ -146,6 +146,16 @@ test('usage and request status never call provider or reserve', async () => {
   }
   assert.deepEqual(f.events, [['access'], ['access']]);
 });
+test('admission: shared limit is 429, missing capacity is 503, nothing reserved', async () => {
+  for (const [answer, status, code] of [[false, 429, 'LIMIT'], [undefined, 429, 'LIMIT'], ['DISABLED', 503, 'DISABLED']]) {
+    const f = fixture();
+    f.db.admit = () => answer;
+    const r = await f.send();
+    assert.equal(r.status, status);
+    assert.deepEqual(await r.json(), { code });
+    assert.deepEqual(f.events, []);
+  }
+});
 test('denial, quota, replay, DB outage fail closed', async () => {
   for (const [code, status] of [['DENIED', 403], ['LIMIT', 429], ['DUPLICATE', 409], ['DISABLED', 503]]) {
     let n = 0;

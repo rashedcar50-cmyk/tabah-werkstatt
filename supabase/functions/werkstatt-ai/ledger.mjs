@@ -30,7 +30,8 @@ export function ledger(actor, hex, invoke) {
   return {
     async admit(user, ctx) {
       if (user !== actor) throw Error('AUTH');
-      return (await call('admit', ctx)).accepted;
+      const result = await call('admit', ctx);
+      return result.code === 'DISABLED' ? 'DISABLED' : result.accepted;
     },
     access(ctx, lease, signal) {
       signal?.throwIfAborted();

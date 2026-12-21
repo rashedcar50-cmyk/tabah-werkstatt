@@ -12,9 +12,9 @@ export function migrations() {
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const files = readdirSync(dir).filter((x) => x.endsWith('.sql')).sort();
   check(
-    files.length === 28 && files[24] === '0025_saved_logins.sql' &&
+    files.length === 29 && files[24] === '0025_saved_logins.sql' &&
       files[25] === '0026_werkstatt_ai_mock.sql' && files[26] === '0027_werkstatt_ai_rpc.sql' &&
-      files[27] === '0028_werkstatt_ai_identity.sql' &&
+      files[27] === '0028_werkstatt_ai_identity.sql' && files[28] === '0029_werkstatt_ai_limits.sql' &&
       files.every((f, i) => f.startsWith(String(i + 1).padStart(4, '0') + '_')),
     'migration sequence',
   );
