@@ -3035,7 +3035,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
     sql.every((f,i)=>f.startsWith(String(i+1).padStart(4,'0')+'_')), 'WAI follows saved logins without migration gaps or duplicate numbers');
   for(const file of ['index.html','sw.js']){
     const source=fs.readFileSync(path.join(root,file),'utf8');
-    assert(['js/werkstatt-ai.js','css/werkstatt-ai.css'].every(asset=>source.includes(asset+'?v=1.78.20')), 'WAI assets versioned in '+file);
+    assert(['js/werkstatt-ai.js','css/werkstatt-ai.css'].every(asset=>source.includes(asset+'?v=1.78.24')), 'WAI assets versioned in '+file);
   }
 }
 // ---- Saved access of a workshop (owner 21.12.2026) ----
