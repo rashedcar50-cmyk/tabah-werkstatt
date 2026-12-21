@@ -6,11 +6,14 @@
 //        old way with what was typed; afterwards it stores the short password (action "set")
 //     -> 401 {error: "invalid"} / 429 {error: "locked", minutes}  after 5 wrong tries a name is locked 15 minutes
 //   POST {action: "set", pin}  with the user's session: stores the short password of this login
+//   POST {action: "set", current, pin?, username?}  (owner 21.12.2026, settings «Anmeldung»): checks the current
+//        password first (5 wrong tries = 15 minutes locked), then changes the user name and/or the password
+//   POST {action: "me"}  with the user's session -> {username}  the user name of this login
 //
 // The short password is never sent to the auth server; see supabase/migrations/0024_pin_login.sql.
 // Nothing personal is logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { authPassword, checkHash, LOCK_MINUTES, MAX_FAILS, MAX_NAME, normName, pepperOf, pinOk, same, setPin, sha } from '../_shared/pin.ts';
+import { authPassword, checkHash, cleanName, LOCK_MINUTES, MAX_FAILS, MAX_NAME, normName, pepperOf, pinOk, same, setName, setPin, sha } from '../_shared/pin.ts';
 
 const ORIGINS = ['https://werkstatt.teiltool24.de', 'https://rashedcar50-cmyk.github.io', 'https://werkpilot.teiltool24.de'];
 const EMAIL = /^[^@\s<>"',;]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\.[A-Za-z]{2,24}$/;
@@ -42,15 +45,57 @@ Deno.serve(async (req) => {
   let pepper = '';
   try { pepper = await pepperOf(admin); } catch { return reply(503, { error: 'not_configured' }); }
 
-  // ---- store the short password of the signed-in login ----
-  if (action === 'set') {
+  // ---- the signed-in login: its user name, and changing user name / password ----
+  if (action === 'set' || action === 'me') {
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: who, error: whoErr } = await admin.auth.getUser(token);
     if (!token || whoErr || !who?.user) return reply(401, { error: 'auth' });
-    if (!pinOk(pin)) return reply(400, { error: 'pin' });
-    try { await setPin(admin, pepper, who.user.id, pin); } catch { return reply(500, { error: 'save' }); }
-    console.log('pin_set');
-    return reply(200, { ok: true });
+    const uid = who.user.id;
+    if (action === 'me') {
+      const { data: n } = await admin.from('login_names').select('name').eq('user_id', uid).limit(1);
+      return reply(200, { username: (n && n[0] && String(n[0].name)) || '' });
+    }
+    const uname = cleanName(body.username);
+    const current = body.current === undefined || body.current === null ? null : String(body.current);
+    if (!pin && !uname) return reply(400, { error: 'input' });
+    if (pin && !pinOk(pin)) return reply(400, { error: 'pin' });
+    if (uname && (!normName(uname) || normName(uname).length > MAX_NAME)) return reply(400, { error: 'username' });
+    // Owner 21.12.2026: the settings ask for the current password before anything changes.
+    if (current !== null) {
+      const key = await sha('s|' + uid);
+      const now = Date.now();
+      const { data: att } = await admin.from('login_attempts').select('fails,first_at,locked_until').eq('key', key).limit(1);
+      const a = att && att[0];
+      if (a?.locked_until && new Date(a.locked_until).getTime() > now) {
+        return reply(429, { error: 'locked', minutes: Math.ceil((new Date(a.locked_until).getTime() - now) / 60000) });
+      }
+      let good = false;
+      if (current) {
+        const { data: h } = await admin.from('pin_hashes').select('hash').eq('user_id', uid).limit(1);
+        if (h && h.length) good = same(String(h[0].hash), await checkHash(pepper, uid, current));
+        else if (who.user.email) {      // a login without a short password yet: the auth server checks it
+          const anon = Deno.env.get('SUPABASE_ANON_KEY') || '';
+          const pub = createClient(url, anon || service, { auth: { persistSession: false, autoRefreshToken: false } });
+          const { error } = await pub.auth.signInWithPassword({ email: who.user.email, password: current });
+          good = !error;
+        }
+      }
+      if (!good) {
+        const fresh = !a || now - new Date(a.first_at).getTime() > WINDOW_MS;
+        const fails = fresh ? 1 : Number(a.fails || 0) + 1;
+        await admin.from('login_attempts').upsert({ key, fails, first_at: fresh ? new Date(now).toISOString() : a.first_at,
+          locked_until: fails >= MAX_FAILS ? new Date(now + WINDOW_MS).toISOString() : null }, { onConflict: 'key' });
+        console.log('pin_set_current_wrong', fails >= MAX_FAILS ? 'locked' : 'counted');
+        return fails >= MAX_FAILS ? reply(429, { error: 'locked', minutes: LOCK_MINUTES }) : reply(403, { error: 'current' });
+      }
+      if (a) await admin.from('login_attempts').delete().eq('key', key);
+    }
+    try {
+      if (uname && !(await setName(admin, uid, uname))) return reply(409, { error: 'username_taken' });
+      if (pin) await setPin(admin, pepper, uid, pin);
+    } catch { return reply(500, { error: 'save' }); }
+    console.log('pin_set', uname ? 'name' : '-', pin ? 'pin' : '-');
+    return reply(200, { ok: true, username: uname || undefined });
   }
   if (action !== 'login') return reply(400, { error: 'input' });
 

@@ -382,7 +382,8 @@ function closeMobileMenus(){
 }
 function shopUrl(){
   const w=typeof workshop==='function'?workshop():{};
-  return String(w.shopUrl||db.settings.shopUrl||'').trim();
+  // Owner 21.12.2026: without an own link the button opens the tools at Teiltool24.
+  return String(w.shopUrl||db.settings.shopUrl||'').trim() || 'https://teiltool24.de/collections/werkzeuge-und-werkstattausruestung';
 }
 // Opens the Teiltool parts shop. With a vehicle that has its KBA numbers
 // (HSN/TSN) the shop opens directly on the parts for that vehicle.

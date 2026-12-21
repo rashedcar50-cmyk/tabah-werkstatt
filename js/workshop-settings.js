@@ -159,14 +159,12 @@ function settings(){
  <div class="field"><label>${t('hourly')}</label><input id="hrate" class="latnum" inputmode="decimal" lang="de" step="0.01" value="${w.hourlyRate||85}"></div>
  <div class="field span2"><label>${t('laborTextLbl')}</label><input id="wlabortext" maxlength="200" placeholder="Arbeitswert: Aus- und Einbau, Funktionsprüfung" value="${esc(w.laborText||'')}"><div class="hint">${t('laborTextHint')}</div></div>
  <div class="field"><label>${t('phone')}</label><input id="wphone" value="${esc(w.workshopPhone||'')}"></div>
- <div class="field"><label>Rechnungsland (ISO 2)</label><input id="wcountry" maxlength="2" value="${esc(w.workshopCountry||'')}"></div>
+ <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'بلد الفاتورة (DE = ألمانيا)':'Rechnungsland (DE = Deutschland)'}</label><input id="wcountry" maxlength="2" value="${esc(w.workshopCountry||'DE')}"></div>
  <div class="field span2"><label>${t('invAddr')}</label><input id="waddr" value="${esc(w.workshopAddress||'')}"></div>
- <div class="field span2"><label>${t('invTpl')}</label><select id="itpl">
-  <option value="werkstatt" ${(w.invoiceTpl||'modern')==='werkstatt'?'selected':''}>${t('tplShop')}</option>
-  <option value="modern" ${w.invoiceTpl==='modern'?'selected':''}>${t('tplModern')}</option>
-  <option value="classic" ${w.invoiceTpl==='classic'?'selected':''}>${t('tplClassic')}</option>
-  <option value="atelier" ${w.invoiceTpl==='atelier'?'selected':''}>${t('tplAtelier')}</option>
- </select></div>
+ <div class="field span2"><label>${t('invTpl')}</label><div class="tpl-row" style="display:flex;gap:8px;align-items:center"><select id="itpl" style="flex:1">
+  ${(window.WP&&WP.InvoiceLayouts?WP.InvoiceLayouts.list:[]).map(l=>`<option value="${l.id}" ${(w.invoiceLayout||'werkstatt')===l.id?'selected':''}>${esc(((db.settings||{}).uiLang==='ar')?l.ar:l.de)}</option>`).join('')}
+ </select><button type="button" class="btn small" id="itplPrev">${((db.settings||{}).uiLang==='ar')?'معاينة':'Vorschau'}</button></div>
+ <div class="hint">${((db.settings||{}).uiLang==='ar')?'«معاينة» بتفرجيك فاتورة تجريبية بالقالب المختار قبل الحفظ.':'«Vorschau» zeigt eine Musterrechnung im gewählten Design, bevor Sie speichern.'}</div></div>
  <div class="field span2"><label>${t('wsLogo')}</label>
   <div class="ws-logo-row">
    <div class="ws-logo-prev" id="wlogoPrev">${w.workshopLogo?`<img src="${w.workshopLogo}" alt="Logo">`:`<span class="muted">${t('wsLogoNone')}</span>`}</div>
@@ -178,10 +176,11 @@ function settings(){
   </div>
   <div class="hint">${t('wsLogoHint')}</div></div>
  <div class="field span2"><label>${t('brandName')}</label><input id="wbrand" value="${esc(w.workshopBrand||'TABAH AUTO')}"></div>
- <div class="field span2"><label>Shop-URL (Handwerkzeuge)</label><input id="wshop" placeholder="https://…" value="${esc(w.shopUrl||'')}"></div>
+ ${isDev()?`<div class="field span2"><label>${((db.settings||{}).uiLang==='ar')?'رابط زر «Handwerkzeuge» (متجر العدّة)':'Link für den Button «Handwerkzeuge» (Werkzeug-Shop)'}</label><input id="wshop" placeholder="https://teiltool24.de/collections/werkzeuge-und-werkstattausruestung" value="${esc(w.shopUrl||'')}"><div class="hint">${((db.settings||{}).uiLang==='ar')?'مش موقع الشركة. فاضي = قسم العدّة بـ Teiltool24.':'Nicht die eigene Webseite. Leer = Werkzeuge bei Teiltool24.'}</div></div>`:''}
  <div class="field span2"><label>${t('legalName')}</label><input id="wname" value="${esc(w.workshopName||'')}"></div>
  <div class="field"><label>USt-IdNr.</label><input id="wtax" value="${esc(w.workshopTaxId||'')}"></div>
  <div class="field"><label>Steuernummer</label><input id="wstnr" value="${esc(w.workshopSteuerNr||'')}"></div>
+ <div class="field span2"><label>${t('bank')}</label><input id="wbank" value="${esc(w.workshopBank||'')}"></div>
  <div class="field"><label>IBAN</label><input id="wiban" value="${esc(w.workshopIban||'')}"></div>
  <div class="field"><label>BIC</label><input id="wbic" value="${esc(w.workshopBic||'')}" placeholder="GENODEF1RLB"></div>
  <div class="field"><label>HRB</label><input id="whrb" value="${esc(w.workshopHrb||'')}" placeholder="25248 HL"></div>
@@ -204,11 +203,15 @@ function settings(){
   <option value="1" ${w.printColor!==false?'selected':''}>${t('colorYes')}</option>
   <option value="0" ${w.printColor===false?'selected':''}>${t('colorNo')}</option>
  </select></div>
- <div class="field"><label>${t('bank')}</label><input id="wbank" value="${esc(w.workshopBank||'')}"></div>
  <div class="field"><label>${t('invEmail')}</label><input id="wmail" value="${esc(w.workshopEmail||'')}"></div>
  <div class="field"><label>Amtsgericht</label><input id="wcourt" value="${esc(w.workshopCourt||'')}"></div>
  <div class="field"><label>${t('ownerGf')}</label><input id="wowner" value="${esc(w.workshopOwner||'')}"></div>
- <div class="field"><label>${t('newPass')}</label><input id="newpass" type="password" autocomplete="new-password" placeholder="${t('passUnchanged')}"><div class="login-fail" id="newpassMsg" role="alert"></div></div>
+ <div class="field span2" style="margin-top:8px"><b>${((db.settings||{}).uiLang==='ar')?'بيانات الدخول لحسابك':'Anmeldedaten Ihres Kontos'}</b><div class="hint">${((db.settings||{}).uiLang==='ar')?'لتغيير اسم المستخدم أو كلمة السر اكتب كلمة السر الحالية أول.':'Zum Ändern von Benutzername oder Passwort zuerst das aktuelle Passwort eingeben.'}</div></div>
+ <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'اسم المستخدم':'Benutzername'}</label><input id="loginUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="${((db.settings||{}).uiLang==='ar')?'عم يتحمّل …':'wird geladen …'}"></div>
+ <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'كلمة السر الحالية':'Aktuelles Passwort'}</label><input id="curpass" type="password" autocomplete="current-password" placeholder="${((db.settings||{}).uiLang==='ar')?'لازمة لأي تغيير':'nötig für jede Änderung'}"></div>
+ <div class="field"><label>${t('newPass')}</label><input id="newpass" type="password" autocomplete="new-password" placeholder="${t('passUnchanged')}"></div>
+ <div class="field"><label>&nbsp;</label><button type="button" class="btn" id="loginSave">${((db.settings||{}).uiLang==='ar')?'تغيير بيانات الدخول':'Anmeldedaten ändern'}</button></div>
+ <div class="field span2"><div class="login-fail" id="newpassMsg" role="alert"></div></div>
  </div>
  <p class="okbox">${t('invoiceNote')}</p>
  <div class="toolbar" style="margin-top:12px">
@@ -231,6 +234,51 @@ function settings(){
    catch(x){ toast(t('wsLogoBad')); }
  };
  if($('#wlogoDel')) $('#wlogoDel').onclick=()=>{ patchWorkshop({workshopLogo:''}); audit('workshop.logo','removed'); toast(t('saved')); render(); };
+ // ---- «Anmeldedaten»: user name, current password, new password (owner 21.12.2026) ----
+ const LT=(de,ar)=>(((db.settings||{}).uiLang==='ar')?ar:de);
+ const lmsg=(m)=>{ const x=$('#newpassMsg'); if(x){ x.textContent=m; if(x.scrollIntoView) x.scrollIntoView({block:'center'}); } toast(m); };
+ if($('#loginUser') && window.WP && WP.CloudAuth && WP.CloudAuth.myLogin){
+   WP.CloudAuth.myLogin().then(r=>{
+     const x=$('#loginUser'); if(!x) return;
+     const v=(r&&r.ok)?String(r.username||''):'';
+     x.placeholder=v?'':LT('noch keiner – hier festlegen','ما في لسا – اكتبه هون');
+     if(document.activeElement!==x && x.value===x.defaultValue){ x.value=v; x.defaultValue=v; }
+   });
+ }
+ function loginChanged(){
+   const u=$('#loginUser'), n=$('#newpass');
+   return !!((n&&n.value) || (u && u.value.trim() && u.value.trim()!==u.defaultValue.trim()));
+ }
+ async function changeLoginNow(){
+   const u=$('#loginUser'), c=$('#curpass'), n=$('#newpass');
+   const user=u?u.value.trim():'', uChanged=!!(u && user && user!==u.defaultValue.trim()), np=n?n.value:'', cur=c?c.value:'';
+   if(!uChanged && !np) return lmsg(LT('Es wurde nichts geändert: neuen Benutzernamen oder neues Passwort eintragen.','ما تغيّر شي: اكتب اسم مستخدم جديد أو كلمة سر جديدة.'));
+   if(np && np.length<4) return lmsg(LT('Das neue Passwort braucht mindestens 4 Zeichen. Nichts wurde geändert.','كلمة السر الجديدة لازم تكون 4 أحرف أو أرقام على الأقل. ما تغيّر شي.'));
+   if(!cur){ if(c) c.focus(); return lmsg(LT('Bitte zuerst das aktuelle Passwort eingeben. Nichts wurde geändert.','اكتب كلمة السر الحالية أول. ما تغيّر شي.')); }
+   if(!(window.WP && WP.CloudAuth && WP.CloudAuth.changeLogin)) return lmsg(LT('Nur mit Anmeldung in der Cloud möglich.','بيمشي بس مع الدخول على السحابة.'));
+   const btns=[$('#loginSave'),$('#saveset')]; btns.forEach(b=>{ if(b) b.disabled=true; });
+   lmsg(LT('Wird geändert …','عم يتغيّر …'));
+   let r={ok:false,error:'offline'};
+   try{ r=await WP.CloudAuth.changeLogin({username:uChanged?user:'', current:cur, pin:np}); }catch(e){}
+   btns.forEach(b=>{ if(b) b.disabled=false; });
+   if(!r.ok){
+     const m={current:LT('Das aktuelle Passwort stimmt nicht. Nichts wurde geändert.','كلمة السر الحالية غلط. ما تغيّر شي.'),
+       locked:LT('Zu viele falsche Versuche. Bitte in '+(r.minutes||15)+' Minuten erneut.','محاولات غلط كتير. جرّب بعد '+(r.minutes||15)+' دقيقة.'),
+       username_taken:LT('Dieser Benutzername gehört schon einem anderen Konto. Nichts wurde geändert.','اسم المستخدم هاد لحساب تاني. ما تغيّر شي.'),
+       username:LT('Der Benutzername ist nicht gültig.','اسم المستخدم غير صالح.'), pin:LT('Das neue Passwort ist nicht gültig.','كلمة السر الجديدة غير صالحة.')};
+     return lmsg(m[r.error]||LT('Nicht geändert (keine Verbindung oder abgelehnt). Bitte erneut versuchen.','ما تغيّر شي (ما في اتصال أو انرفض). جرّب مرة تانية.'));
+   }
+   try{ audit('settings.login',(uChanged?'name ':'')+(np?'password':'')); }catch(e){}
+   render();
+   const lines=[];
+   if(uChanged) lines.push(LT('Neuer Benutzername: ','اسم المستخدم الجديد: ')+'<b>'+esc(user)+'</b>');
+   if(np) lines.push(LT('Das neue Passwort gilt ab sofort.','كلمة السر الجديدة شغّالة من هلق.'));
+   if(r.relogin) lines.push(LT('Bitte melden Sie sich neu an.','لازم تدخل من جديد.'));
+   modal(LT('Anmeldedaten geändert','تغيّرت بيانات الدخول'),`<div class="alert ok" style="margin:8px 0"><b>✓ </b>${lines.join('<br>')}</div>`,()=>closeModal(),'OK');
+   const mc=$('#mcancel'); if(mc) mc.style.display='none';
+ }
+ if($('#loginSave')) $('#loginSave').onclick=()=>changeLoginNow();
+ if($('#itplPrev')) $('#itplPrev').onclick=()=>{ if(window.WP && WP.InvoiceLayouts) WP.InvoiceLayouts.preview($('#itpl').value); };
  $('#saveset').onclick=()=>{
   try{
    db.settings.font=+$('#font').value||16;
@@ -241,12 +289,12 @@ function settings(){
      laborText:$('#wlabortext')?$('#wlabortext').value.trim().slice(0,200):'',
      workshopPhone:$('#wphone').value,
      workshopAddress:$('#waddr').value,
-     workshopCountry:$('#wcountry').value.trim().toUpperCase(),
+     workshopCountry:($('#wcountry').value.trim().toUpperCase()||'DE'),
      workshopTaxId:$('#wtax').value,
      workshopIban:$('#wiban').value,
-     invoiceTpl:$('#itpl')?$('#itpl').value:'modern',
+     invoiceLayout:$('#itpl')?$('#itpl').value:'werkstatt',
      workshopBrand:$('#wbrand')?$('#wbrand').value:'',
-     shopUrl:$('#wshop')?$('#wshop').value.trim():'',
+     shopUrl:$('#wshop')?$('#wshop').value.trim():(w.shopUrl||''),
      workshopName:$('#wname')?$('#wname').value:'',
      workshopSteuerNr:$('#wstnr')?$('#wstnr').value:'',
      workshopBank:$('#wbank')?$('#wbank').value:'',
@@ -263,30 +311,8 @@ function settings(){
      printMargin:$('#pmargin')?$('#pmargin').value:'8mm',
      printColor:$('#pcolor')?$('#pcolor').value!=='0':true
    });
-   const np=$('#newpass')&&$('#newpass').value;
-   if(np){
-     // Login-unification (2026-11-13): there is no local password left
-     // to hash -- the account IS the cloud account, so "change password"
-     // changes it there directly, the one real place it's checked.
-     // Owner 21.12.2026: the field stays filled until the answer is there, and the result is shown clearly.
-     const ar=((db.settings||{}).uiLang==='ar'), T=(de,a)=>ar?a:de;
-     const msg=(s)=>{ const m=$('#newpassMsg'); if(m){ m.textContent=s; if(m.scrollIntoView) m.scrollIntoView({block:'center'}); } toast(s); };
-     if(np.length<4) return msg(T('Das neue Passwort braucht mindestens 4 Zeichen. Es wurde nicht geändert.','كلمة السر الجديدة لازم تكون 4 أحرف أو أرقام على الأقل. ما تغيّرت.'));
-     save(true);
-     const btn=$('#saveset'); if(btn) btn.disabled=true;
-     msg(T('Passwort wird geändert …','عم تتغيّر كلمة السر …'));
-     (async()=>{
-       let r={ok:false};
-       try{ r=await WP.CloudAuth.changeCloudPassword(np); }catch(e){}
-       if(btn) btn.disabled=false;
-       if(!r.ok){ return msg(T('Das Passwort wurde NICHT geändert (keine Verbindung oder abgelehnt). Bitte erneut auf «Speichern» drücken.','كلمة السر ما تغيّرت (ما في اتصال أو انرفضت). اكبس «حفظ» مرة تانية.')); }
-       try{ audit('settings.password','changed'); }catch(e){}
-       render();
-       modal(T('Passwort geändert','تغيّرت كلمة السر'),`<div class="alert ok" style="margin:8px 0"><b>✓ </b>${T('Das neue Passwort gilt ab sofort. Melden Sie sich ab jetzt damit an.','كلمة السر الجديدة شغّالة من هلق. من هلق بتدخل فيها.')}</div>`,()=>closeModal(),'OK');
-       const mc=$('#mcancel'); if(mc) mc.style.display='none';
-     })();
-     return;
-   }
+   // Owner 21.12.2026: user name and password change together, only after the current password was checked.
+   if(loginChanged()){ save(true); return changeLoginNow(); }
    save(true);
    if(typeof restoreOpenAI==='function') restoreOpenAI(db);
    applyUiLang();toast(t('saved'));render();
