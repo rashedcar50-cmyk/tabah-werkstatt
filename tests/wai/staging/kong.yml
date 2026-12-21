@@ -1,4 +1,5 @@
-# Local gateway for the P1-8 harness. Everything listens on 127.0.0.1 inside one network-none namespace.
+# Local API gateway (origin http://localhost:54321) for the P1-8 harness; the PWA has its own origin
+# (http://localhost:8080, static.mjs), as in production. Everything listens on 127.0.0.1 inside one network-none namespace.
 _format_version: "2.1"
 services:
   - name: auth
@@ -13,6 +14,3 @@ services:
   - name: werkstatt-ai
     url: http://127.0.0.1:8000/
     routes: [{ name: werkstatt-ai, paths: ["/functions/v1/werkstatt-ai"], strip_path: true }]
-  - name: app
-    url: http://127.0.0.1:8080/
-    routes: [{ name: app, paths: ["/"], strip_path: false }]

@@ -23,8 +23,9 @@ die() { echo "RUN FAILED: $*" >&2; exit 1; }
 
 case ${1:-} in
   static)
-    # Harness unit tests, unchanged baseline (incl. invoice/e-invoice/cash regressions), secret scan of the PR diff.
+    # Harness unit/behavioral tests, unchanged baseline (incl. invoice/e-invoice/cash regressions), secret scan.
     node --test "$H/manifests.test.mjs" "$H/guard.test.mjs" "$H/scripts.test.mjs"
+    sudo bash "$H/limits.behavior.sh"
     node "$CHECKOUT/tests/run.js" >"$RUNNER_TEMP/baseline.log" 2>&1 || { tail -20 "$RUNNER_TEMP/baseline.log"; die "baseline"; }
     echo "baseline: $(grep -c '^OK' "$RUNNER_TEMP/baseline.log") OK lines, $(tail -1 "$RUNNER_TEMP/baseline.log")"
     base=${WAI_BASE:?}
@@ -47,16 +48,16 @@ case ${1:-} in
     sudo install -d -m 0755 "$COPY"
     git -C "$CHECKOUT" archive "$WAI_HEAD" | sudo tar -x --no-same-owner -C "$COPY"
     sudo chmod -R u=rwX,go=rX "$COPY"
-    echo "exact commit $WAI_HEAD copied read-only to $COPY"
+    echo "exact commit $WAI_HEAD copied read-only (root-owned) to $COPY"
     ;;
   tools)
-    # Integrity-locked tools, lifecycle scripts disabled, as the test user inside the slice; caches and temp on the
-    # capped scratch filesystem. Network is still the host network (acquisition only).
-    sudo install -m 0644 -o "wai$ID" "$SH/tools/package.json" "$SH/tools/package-lock.json" "$DATA/tools/"
-    sudo install -m 0644 -o "wai$ID" "$SH/tools/edge.lock" "$SCR/edge.lock"
-    root bash "$SH/stack.sh" as-user npm ci --prefix "$DATA/tools" --ignore-scripts --no-audit --no-fund
-    root bash "$SH/stack.sh" as-user "$DATA/tools/node_modules/@deno/linux-x64-glibc/deno" cache --node-modules-dir=none \
-      --lock="$SCR/edge.lock" --frozen "$COPY/supabase/functions/werkstatt-ai/index.ts"
+    # Integrity-locked tools, lifecycle scripts disabled, acquired by the sandboxed test (npm) and Edge (Deno cache)
+    # identities inside the slice; caches and temp on the capped scratch filesystem. Host network (acquisition only).
+    sudo install -m 0644 -o "wai${ID}t" "$SH/tools/package.json" "$SH/tools/package-lock.json" "$DATA/tools/"
+    sudo install -m 0644 -o "wai${ID}e" "$SH/tools/edge.lock" "$SCR/e/edge.lock"
+    root bash "$SH/stack.sh" acquire-t npm ci --prefix "$DATA/tools" --ignore-scripts --no-audit --no-fund
+    root bash "$SH/stack.sh" acquire-e "$DATA/tools/node_modules/@deno/linux-x64-glibc/deno" cache --node-modules-dir=none \
+      --lock="$SCR/e/edge.lock" --frozen "$COPY/supabase/functions/werkstatt-ai/index.ts"
     echo "tools: $("$DATA/tools/node_modules/@deno/linux-x64-glibc/deno" --version | head -1), playwright-core 1.66.1, postgres 3.4.7 (npm ci, integrity-locked, no lifecycle scripts); Deno cache frozen to edge.lock"
     ;;
   acquire)
@@ -69,36 +70,39 @@ case ${1:-} in
     root bash "$SH/limits.sh" cgroups
     ;;
   suite)
-    root bash "$SH/stack.sh" in-ns node "$SH/suite.mjs" main
+    root bash "$SH/stack.sh" run-t "$NODE_BIN/node" "$SH/suite.mjs" main
     ;;
   pwa)
     chrome=$(command -v google-chrome || true)
     [[ -x $chrome ]] || die "google-chrome not found"
-    root bash "$SH/stack.sh" in-ns env WAI_CHROME="$chrome" node "$SH/pwa.cjs"
+    root bash "$SH/stack.sh" run-t env WAI_CHROME="$chrome" "$NODE_BIN/node" "$SH/pwa.behavior.cjs"
+    root bash "$SH/stack.sh" run-t env WAI_CHROME="$chrome" "$NODE_BIN/node" "$SH/pwa.cjs"
     ;;
   lifecycle)
-    # Deterministic worker kill, coordinated with suite.mjs through markers in the test user's scratch directory.
-    L=$SCR/lifecycle
-    log=$RUNNER_TEMP/lifecycle.log
-    root bash "$SH/stack.sh" in-ns node "$SH/suite.mjs" lifecycle >"$log" 2>&1 &
+    # Deterministic worker kill. The suite writes ready/recovered in its own tree; root only READS those (no symlink
+    # following) and writes killed/restarted into the root-owned signal directory. Log on the capped filesystem.
+    U=$SCR/t/out/lifecycle S=$RUN/signals log=$DATA/logs/lifecycle.log
+    root bash "$SH/stack.sh" run-t "$NODE_BIN/node" "$SH/suite.mjs" lifecycle 2>&1 | sudo tee "$log" >/dev/null &
     sp=$!
-    marker() { sudo test -f "$L/$1"; }
+    marker() { [[ -n $(sudo find -P "$U" -maxdepth 1 -name "$1" -type f -print -quit) ]]; }
     for _ in $(seq 1 600); do marker ready && break; sleep 0.02; done
-    if ! marker ready; then wait "$sp" || true; cat "$log"; die "suite never reported a blocked worker"; fi
+    if ! marker ready; then wait "$sp" || true; sudo cat "$log"; die "suite never reported a blocked worker"; fi
     mp=$(systemctl show -p MainPID --value "wai$ID-edge")
     [[ $mp =~ ^[1-9][0-9]*$ ]] || die "edge main pid unknown"
     sudo systemctl kill -s KILL "wai$ID-edge"
     for _ in $(seq 1 100); do [[ -e /proc/$mp ]] || break; sleep 0.02; done
     [[ ! -e /proc/$mp ]] || die "edge worker $mp still alive after SIGKILL"
-    sudo touch "$L/killed"
+    sudo install -m 0644 /dev/null "$S/killed"
     echo "edge worker $mp killed with SIGKILL while blocked in settle()"
     for _ in $(seq 1 1000); do marker recovered && break; sleep 0.02; done
     if marker recovered; then
       root bash "$SH/stack.sh" restart-edge
-      sudo touch "$L/restarted"
+      root bash "$SH/limits.sh" cgroups
+      sudo install -m 0644 /dev/null "$S/restarted"
     fi
     rc=0; wait "$sp" || rc=$?
-    cat "$log"
+    sudo cat "$log"
+    sudo grep -q 'suite lifecycle: 2 passed, 0 failed' "$log" || die "lifecycle suite failed"
     ((rc == 0)) || die "lifecycle suite failed"
     ;;
   down)

@@ -2,14 +2,16 @@
 # P1-8 staging harness: hard, job-owned resource limits. Runs as root (sudo) on the GitHub-hosted runner.
 #   names        print the run's resource names (no root needed; used by the regression test)
 #   storage-up   preallocated ext4 loop filesystems: data 20 GiB (daemon roots, state, exec, temp, logs, tools),
-#                db 4 GiB, scratch 2 GiB (noexec); host keeps >= 8 GiB free; root-owned ownership markers;
-#                dedicated unprivileged test user wai<id> without supplementary groups
+#                db 4 GiB, scratch 2 GiB (noexec); host keeps >= 8 GiB free; root-owned ownership markers in
+#                canonical root-owned directories; three unprivileged users without supplementary groups:
+#                wai<id>t (suite and browser), wai<id>e (Edge entrypoint), wai<id>w (PWA static server)
 #   slice-up     flat systemd slice wai<id>.slice (no dash: systemd would nest dash names under a parent slice):
 #                MemoryMax 10 GiB, swap 0, CPUQuota 300 %, TasksMax 4096; verified at its actual ControlGroup
 #   daemon-up    dedicated containerd + dockerd inside the slice; every root, state, exec and temp directory on the
 #                data filesystem; root-only sockets; no bridge/iptables; systemd cgroup parent = the slice
 #   selftest     before any pull: ENOSPC beyond each cap, slice limits, daemons and a scope inside the slice
-#   cgroups      after start: every container, every shim and every host test process is inside the slice
+#   cgroups      after start/restart: exactly the expected containers, one shim each, daemons and host services,
+#                all inside the slice and running as their expected users
 #   down         removes only resources carrying this run's ownership markers; refuses recursive deletion while
 #                anything is still mounted below the run directories; any failure fails the step
 set -euo pipefail
@@ -23,26 +25,50 @@ if [[ "${WAI_LOCAL_TEST:-}" == 1 ]]; then
   [[ "${GITHUB_ACTIONS:-}" != true ]] || { echo "size override refused in CI"; exit 1; }
   DATA_SIZE=$((64 << 20)) DB_SIZE=$((32 << 20)) SCRATCH_SIZE=$((32 << 20)) KEEP_FREE=$((64 << 20))
 fi
-IMG=${WAI_IMG_DIR:-${RUNNER_TEMP:-/nonexistent}/wai-$ID}
+# Loop images live in a root-owned location (not RUNNER_TEMP, whose parents belong to the runner user).
+IMG=${WAI_IMG_DIR:-/var/lib/wai-staging-$ID}
 RUN=/run/wai-$ID
 MNT=$RUN/mnt
 DATA=$MNT/data
 SLICE=wai$ID.slice
 CGROUP=/sys/fs/cgroup/$SLICE
 USER_NAME=wai$ID
+USERS=("wai${ID}t" "wai${ID}e" "wai${ID}w")
+SIGNALS=$RUN/signals
 SOCK=$RUN/docker.sock
 MARK="wai-staging run $ID"
 
 if [[ ${1:-} == names ]]; then
-  printf 'slice=%s cgroup=%s user=%s run=%s\n' "$SLICE" "$CGROUP" "$USER_NAME" "$RUN"
+  printf 'slice=%s cgroup=%s users=%s run=%s img=%s\n' "$SLICE" "$CGROUP" "${USERS[*]}" "$RUN" "$IMG"
   exit 0
 fi
 die() { echo "LIMITS FAILED: $*" >&2; exit 1; }
 [[ $(id -u) == 0 ]] || die "must run as root"
 avail() { df -B1 --output=avail "$1" | tail -1 | tr -d ' '; }
-owned() { [[ -f $1/.wai-owner && ! -L $1/.wai-owner && $(stat -c %u "$1/.wai-owner") == 0 && $(cat "$1/.wai-owner") == "$MARK" ]]; }
+# Canonical ownership: the directory is not a symlink, resolves to itself, is root-owned and not group/world
+# writable; every ancestor is root-owned and not writable by others (sticky world-writable /tmp-like parents allowed);
+# the marker is a regular root-owned file with the exact run text.
+safe_parents() { # every ancestor root-owned, no symlink; writable by others only if sticky (like /tmp)
+  local a=$1 m
+  while :; do
+    [[ ! -L $a && -d $a && $(stat -c %u "$a") == 0 ]] || return 1
+    m=$((8#$(stat -c %a "$a")))
+    (( (m & 8#1000) != 0 || (m & 8#022) == 0 )) || return 1
+    [[ $a == / ]] && return 0
+    a=$(dirname -- "$a")
+  done
+}
+safe_dir() {
+  local d=$1
+  [[ -d $d && ! -L $d && $(readlink -f -- "$d") == "$d" ]] || return 1
+  [[ $(stat -c %u "$d") == 0 ]] && (( (8#$(stat -c %a "$d") & 8#022) == 0 )) || return 1
+  safe_parents "$(dirname -- "$d")"
+}
+owned() { safe_dir "$1" && [[ -f $1/.wai-owner && ! -L $1/.wai-owner && $(stat -c %u "$1/.wai-owner") == 0 && $(cat "$1/.wai-owner") == "$MARK" ]]; }
 mark() { # create a fresh directory (must not exist) and stamp it as owned by this run
+  safe_parents "$(dirname -- "$1")" || die "parents of $1 are not root-owned and safe"
   mkdir -m 0755 -- "$1" || die "$1 already exists or cannot be created"
+  safe_dir "$1" || die "$1 is not a canonical root-owned directory with safe parents"
   printf '%s' "$MARK" >"$1/.wai-owner" && chmod 0400 "$1/.wai-owner"
 }
 
@@ -66,20 +92,47 @@ storage_up() {
     ((total <= size)) || die "$name filesystem larger than its cap"
     ((total >= size * 8 / 10)) || die "$name filesystem unexpectedly small"
   done
-  if [[ "${WAI_LOCAL_TEST:-}" != 1 ]]; then
-    ! id "$USER_NAME" >/dev/null 2>&1 || die "user $USER_NAME exists"
-    useradd --system --no-create-home --home-dir "$MNT/scratch/home" --shell /usr/sbin/nologin --user-group "$USER_NAME"
-    printf '%s' "$USER_NAME" >"$RUN/.wai-user"
-  fi
-  local uid=${WAI_LOCAL_UID:-$(id -u "$USER_NAME")} gid=${WAI_LOCAL_GID:-$(id -g "$USER_NAME")}
-  install -d -o "$uid" -g "$gid" -m 0700 "$MNT/scratch/home" "$MNT/scratch/tmp" "$MNT/scratch/deno" \
-    "$MNT/scratch/npm-cache" "$MNT/scratch/secrets"
-  install -d -o "$uid" -g "$gid" -m 0755 "$DATA/tools"
-  install -d -m 0711 "$DATA/containerd" "$DATA/containerd-state" "$DATA/docker" "$DATA/exec" "$DATA/tmp" "$DATA/logs"
+  local u
+  for u in "${USERS[@]}"; do
+    if [[ "${WAI_LOCAL_TEST:-}" != 1 ]]; then
+      ! id "$u" >/dev/null 2>&1 || die "user $u exists"
+      useradd --system --no-create-home --home-dir "$MNT/scratch/${u: -1}/home" --shell /usr/sbin/nologin --user-group "$u"
+      printf '%s\n' "$u" >>"$RUN/.wai-users"
+    fi
+  done
+  # Per-identity writable trees on the capped scratch filesystem (0700, owned by that identity only).
+  for u in "${USERS[@]}"; do
+    local r=${u: -1} uid gid
+    uid=${WAI_LOCAL_UID:-$(id -u "$u")} gid=${WAI_LOCAL_GID:-$(id -g "$u")}
+    install -d -o "$uid" -g "$gid" -m 0700 "$MNT/scratch/$r" "$MNT/scratch/$r/home" "$MNT/scratch/$r/tmp"
+  done
+  local tu tg eu eg
+  tu=${WAI_LOCAL_UID:-$(id -u "wai${ID}t")} tg=${WAI_LOCAL_GID:-$(id -g "wai${ID}t")}
+  eu=${WAI_LOCAL_UID:-$(id -u "wai${ID}e")} eg=${WAI_LOCAL_GID:-$(id -g "wai${ID}e")}
+  install -d -o "$tu" -g "$tg" -m 0700 "$MNT/scratch/t/out" "$MNT/scratch/t/out/lifecycle" "$MNT/scratch/t/secrets" "$MNT/scratch/t/npm-cache"
+  install -d -o "$eu" -g "$eg" -m 0700 "$MNT/scratch/e/deno"
+  install -d -o "$tu" -g "$tg" -m 0755 "$DATA/tools"
+  install -d -m 0711 "$DATA/containerd" "$DATA/containerd-state" "$DATA/docker" "$DATA/exec" "$DATA/tmp"
+  install -d -m 0700 "$DATA/logs"
+  # Root-only signal directory for the worker-kill handshake (root never writes into user-controlled paths).
+  install -d -m 0755 "$SIGNALS"
   mkdir -p "$MNT/db/pgdata"
+  # Each identity must be able to write exactly its own tree (verified as that UID).
+  if [[ "${WAI_LOCAL_TEST:-}" != 1 ]]; then
+    for u in "${USERS[@]}"; do
+      setpriv --reuid="$(id -u "$u")" --regid="$(id -g "$u")" --clear-groups -- touch "$MNT/scratch/${u: -1}/tmp/.w" ||
+        die "$u cannot write its scratch tree"
+      for o in "${USERS[@]}"; do
+        [[ $o == "$u" ]] && continue
+        if setpriv --reuid="$(id -u "$u")" --regid="$(id -g "$u")" --clear-groups -- touch "$MNT/scratch/${o: -1}/tmp/.x" 2>/dev/null; then
+          die "$u can write into $o's scratch tree"
+        fi
+      done
+    done
+  fi
   local after; after=$(avail "$IMG")
   ((after >= KEEP_FREE)) || die "host free after allocation $after < $KEEP_FREE"
-  echo "storage: data=$DATA_SIZE db=$DB_SIZE scratch=$SCRATCH_SIZE preallocated; host free before=$before after=$after (keep >= $KEEP_FREE); test user $USER_NAME uid=$uid no supplementary groups"
+  echo "storage: data=$DATA_SIZE db=$DB_SIZE scratch=$SCRATCH_SIZE preallocated at $IMG; host free before=$before after=$after (keep >= $KEEP_FREE); users ${USERS[*]} without supplementary groups, each limited to its own scratch tree"
 }
 
 slice_up() {
@@ -171,26 +224,32 @@ selftest() {
 }
 
 cgroups() {
-  local n=0 pid
+  # Exactly the five expected containers, one shim each, both daemons, and the host services as their own users.
+  local want="db gateway gotrue postgrest storage" got="" pid name n=0
   for c in $(docker -H "unix://$SOCK" ps -q --filter "label=wai.run=$ID"); do
+    name=$(docker -H "unix://$SOCK" inspect -f '{{.Name}}' "$c"); name=${name#/wai-$ID-}
     pid=$(docker -H "unix://$SOCK" inspect -f '{{.State.Pid}}' "$c")
-    in_slice "$pid" || die "container $c outside slice"
-    n=$((n + 1))
+    in_slice "$pid" || die "container $name outside slice"
+    got="$got $name"; n=$((n + 1))
   done
-  ((n >= 5)) || die "expected at least 5 containers, found $n"
-  local shims=0
-  for pid in $(pgrep -f "containerd-shim.*-address $RUN/containerd.sock" || true); do
-    in_slice "$pid" || die "shim $pid outside slice"
-    shims=$((shims + 1))
+  [[ $(tr ' ' '\n' <<<"$got" | sed '/^$/d' | sort | paste -sd ' ') == "$want" ]] || die "containers: [$got] expected [$want]"
+  local shims; shims=$(pgrep -f -- "containerd-shim-runc-v2 .*-address $RUN/containerd.sock" | sort -u) || die "no shims"
+  [[ $(wc -l <<<"$shims") == "$n" ]] || die "expected $n shims, found $(wc -l <<<"$shims")"
+  for pid in $shims; do in_slice "$pid" || die "shim $pid outside slice"; done
+  for u in containerd dockerd; do in_slice "$(systemctl show -p MainPID --value "wai$ID-$u")" || die "$u outside slice"; done
+  local svc user
+  for svc in edge:e static:w; do
+    pid=$(systemctl show -p MainPID --value "wai$ID-${svc%%:*}")
+    in_slice "$pid" || die "${svc%%:*} outside slice"
+    user=$(stat -c %U "/proc/$pid")
+    [[ $user == "wai$ID${svc#*:}" ]] || die "${svc%%:*} runs as $user"
   done
-  ((shims >= 1)) || die "no shim found"
-  for u in edge static; do in_slice "$(systemctl show -p MainPID --value "wai$ID-$u")" || die "$u outside slice"; done
-  echo "cgroups: $n containers, $shims shims, edge and static processes all in $SLICE; tasks=$(cat "$CGROUP/pids.current") memory=$(cat "$CGROUP/memory.current")"
+  echo "cgroups: containers [$want], $n shims, daemons, edge (wai${ID}e) and static (wai${ID}w) all in $SLICE; tasks=$(cat "$CGROUP/pids.current") memory=$(cat "$CGROUP/memory.current")"
 }
 
 down() {
   local rc=0
-  if ! owned "$RUN"; then echo "down: $RUN not owned by this run, no daemons/slice/user touched"; fi
+  if ! owned "$RUN"; then echo "down: $RUN not a canonical directory owned by this run; daemons, slice and users untouched"; fi
   if owned "$RUN"; then
     if [[ -S $SOCK ]]; then
       local ids; ids=$(docker -H "unix://$SOCK" ps -aq --filter "label=wai.run=$ID") || rc=1
@@ -199,31 +258,33 @@ down() {
     for u in edge static dockerd containerd; do
       if systemctl is-active --quiet "wai$ID-$u" 2>/dev/null; then systemctl stop "wai$ID-$u" || rc=1; fi
     done
-    if [[ -e /run/systemd/system/$SLICE ]] && grep -qx "# $MARK" "/run/systemd/system/$SLICE"; then
+    if [[ -f /run/systemd/system/$SLICE && ! -L /run/systemd/system/$SLICE ]] && grep -qx "# $MARK" "/run/systemd/system/$SLICE"; then
       systemctl stop "$SLICE" || rc=1
       rm -f "/run/systemd/system/$SLICE" && systemctl daemon-reload || rc=1
     fi
     for m in data db scratch; do
       if mountpoint -q "$MNT/$m"; then umount "$MNT/$m" || rc=1; fi
     done
-    if [[ -f $RUN/.wai-user ]]; then
-      local u; u=$(cat "$RUN/.wai-user")
-      if [[ $u == "$USER_NAME" ]] && id "$u" >/dev/null 2>&1; then
-        pkill -KILL -u "$u" 2>/dev/null || true
-        userdel "$u" || rc=1
-      fi
+    if [[ -f $RUN/.wai-users ]]; then
+      while read -r u; do
+        [[ " ${USERS[*]} " == *" $u "* ]] || { rc=1; continue; }
+        if id "$u" >/dev/null 2>&1; then pkill -KILL -u "$u" 2>/dev/null || true; userdel "$u" || rc=1; fi
+      done <"$RUN/.wai-users"
     fi
   fi
-  # Recursive deletion only of owned directories and only when nothing below them is mounted.
+  # Inventories must be read completely and successfully; on any doubt nothing is deleted.
+  local mounts loops
+  if ! mounts=$(findmnt -rno TARGET); then echo "down: mount table unreadable, nothing deleted"; die "cleanup incomplete"; fi
+  if ! loops=$(losetup -nO BACK-FILE); then echo "down: loop table unreadable, nothing deleted"; die "cleanup incomplete"; fi
   for d in "$RUN" "$IMG"; do
-    [[ -e $d ]] || continue
+    [[ -e $d || -L $d ]] || continue
     owned "$d" || { echo "down: $d not owned by this run, kept"; continue; }
-    if findmnt -rno TARGET | grep -q "^$d\(/\|$\)"; then echo "down: mounts remain below $d, kept"; rc=1; continue; fi
-    if losetup -nO BACK-FILE | grep -q "^$d/"; then echo "down: loop devices still use files in $d, kept"; rc=1; continue; fi
+    if grep -qxF -- "$d" <<<"$mounts" || grep -qF -- "$d/" <<<"$mounts"; then echo "down: mounts remain below $d, kept"; rc=1; continue; fi
+    if grep -qF -- "$d/" <<<"$loops"; then echo "down: loop devices still use files in $d, kept"; rc=1; continue; fi
     rm -rf --one-file-system -- "$d" || rc=1
   done
   ((rc == 0)) || die "cleanup incomplete"
-  echo "down: owned daemons, containers, slice, mounts, test user and directories removed"
+  echo "down: owned daemons, containers, slice, mounts, users and directories removed"
 }
 
 case ${1:-} in

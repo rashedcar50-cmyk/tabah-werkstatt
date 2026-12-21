@@ -5,7 +5,7 @@
 //   node suite.mjs lifecycle            deterministic worker kill, coordinated with run.sh through marker files
 // Edge results come from the production entrypoint under pinned Deno ("DENO-PROXY"), not the edge-runtime image.
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
@@ -18,7 +18,10 @@ const postgres = require('postgres');
 const { dbOptions } = await import(`${REPO}/supabase/functions/werkstatt-ai/connect.mjs`);
 const { ledger } = await import(`${REPO}/supabase/functions/werkstatt-ai/ledger.mjs`);
 const sec = (n) => readFileSync(`${SCR}/secrets/${n}`, 'utf8').trim();
-const GW = 'http://localhost:54321', ORIGIN = 'http://localhost:54321';
+// API origin (Kong) and app origin (static PWA server) are separate, as in production.
+const GW = process.env.WAI_API, ORIGIN = process.env.WAI_APP;
+const OUT = process.env.WAI_OUT, SIGNALS = process.env.WAI_SIGNALS;
+if (GW !== 'http://localhost:54321' || ORIGIN !== 'http://localhost:8080' || !OUT || !SIGNALS) throw new Error('origins/outputs not configured');
 const JWT = sec('jwt'), ANON = sec('anon'), SERVICE = sec('service'), PW = sec('userpw');
 const CA = readFileSync(`${SCR}/secrets/ca.crt`, 'utf8');
 const admin = postgres({ host: 'localhost', port: 5432, database: 'postgres', user: 'supabase_admin', password: sec('pg'),
@@ -95,7 +98,7 @@ async function isolation() {
   const groups = process.getgroups();
   expect(groups.length === 0 || (groups.length === 1 && groups[0] === process.getgid()), `supplementary groups ${groups}`);
   expect(process.getuid() !== 0, 'running as root');
-  for (const path of ['/var/run/docker.sock', '/run/containerd/containerd.sock', `${process.env.WAI_RUN}/docker.sock`, `${process.env.WAI_RUN}/containerd.sock`]) {
+  for (const path of ['/run/docker.sock', '/run/containerd/containerd.sock', `${process.env.WAI_RUN}/docker.sock`, `${process.env.WAI_RUN}/containerd.sock`]) {
     const outcome = await new Promise((resolve) => {
       const s = net.connect({ path });
       s.on('connect', () => (s.destroy(), resolve('CONNECTED')));
@@ -103,9 +106,31 @@ async function isolation() {
     });
     expect(['EACCES', 'ENOENT', 'ECONNREFUSED'].includes(outcome), `${path} → ${outcome}`);
   }
+  // Mount allowlist (systemd sandbox): read-only system and checkout, private /tmp, own tree writable only.
+  const writeOutcome = (f) => {
+    try {
+      writeFileSync(f, 'x');
+      return 'WRITTEN';
+    } catch (e) {
+      return e.code;
+    }
+  };
+  for (const f of ['/usr/.wai-probe', `${REPO}/.wai-probe`, `${process.env.WAI_TOOLS}/.wai-probe`, `${SIGNALS}/.wai-probe`]) {
+    const r = writeOutcome(f);
+    expect(['EROFS', 'EACCES', 'EPERM'].includes(r), `${f} write → ${r}`);
+  }
+  expect(writeOutcome(`${OUT}/.wai-probe`) === 'WRITTEN', 'own output tree not writable');
+  let home;
+  try {
+    home = readdirSync('/home').length;
+  } catch (e) {
+    home = e.code;
+  }
+  expect(home === 0 || ['EACCES', 'ENOENT'].includes(home), `/home visible (${home} entries)`);
   // Secrets that must stay unreadable to the test identity (missing paths are fine, readable ones fail).
   const secretFiles = ['/etc/shadow', `${process.env.WAI_RUN}/secrets/pg`, `${process.env.WAI_RUN}/secrets/jwt`,
-    `${process.env.WAI_RUN}/tls/ca.key`, '/home/runner/actions-runner/.credentials', '/home/runner/actions-runner/.runner',
+    `${process.env.WAI_RUN}/secrets/edge.env`, `${process.env.WAI_RUN}/tls/ca.key`, `${process.env.WAI_RUN}/tls/server.key`,
+    '/home/runner/actions-runner/.credentials', '/home/runner/actions-runner/.runner',
     '/home/runner/runners/.credentials'];
   for (const f of secretFiles) {
     let r;
@@ -125,7 +150,7 @@ async function isolation() {
     rootDir = e.code;
   }
   expect(['EACCES', 'ENOENT'].includes(rootDir), `/root → ${rootDir}`);
-  return `lo only, no routes, dns ${dnsOutcome}, ${probes.length} external/metadata/host probes unreachable; uid ${process.getuid()} no_new_privs, caps 0, no supplementary groups, daemon sockets, run secrets, runner credentials and /etc/shadow inaccessible`;
+  return `lo only, no routes, dns ${dnsOutcome}, ${probes.length} external/metadata/host probes unreachable; uid ${process.getuid()} no_new_privs, caps 0, no supplementary groups, daemon sockets, run secrets, Edge env, TLS keys, runner credentials and /etc/shadow inaccessible; system, checkout, tools and signals read-only; /home hidden`;
 }
 
 async function main() {
@@ -134,8 +159,14 @@ async function main() {
     expect((await http('/auth/v1/health')).status === 200, 'auth');
     expect((await rest('')).status === 200, 'rest');
     expect((await http('/storage/v1/status')).status === 200, 'storage');
-    const page = await fetch(`${GW}/index.html`);
-    expect(page.status === 200 && (await page.text()).includes('werkstatt-ai.js'), 'PWA index');
+    const page = await fetch(`${ORIGIN}/index.html`);
+    expect(page.status === 200 && (await page.text()).includes('werkstatt-ai.js'), 'PWA index on the app origin');
+    expect((await fetch(`${GW}/index.html`)).status === 404, 'API origin serves the app');
+    for (const path of ['/rest/v1/', '/auth/v1/health']) {
+      const pre = await fetch(GW + path, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,apikey' } });
+      const allow = pre.headers.get('access-control-allow-origin');
+      expect(pre.status < 300 && (allow === ORIGIN || allow === '*'), `CORS preflight ${path} → ${pre.status}`);
+    }
   });
   await step('schema: migrations 0001-0025 objects, RLS, grants', async () => {
     const [r] = await admin`select
@@ -167,7 +198,7 @@ async function main() {
       users[k].token = res.json.access_token;
     }
     // For the worker-kill test (run.sh): user A's session token, run-owned 0600 header file, never printed.
-    writeFileSync(`${SCR}/secrets/lifecycle.headers`, `Authorization: Bearer ${users.a.token}\napikey: ${ANON}\n`, { mode: 0o600 });
+    writeFileSync(`${OUT}/lifecycle.headers`, `Authorization: Bearer ${users.a.token}\napikey: ${ANON}\n`, { mode: 0o600 });
     expect((await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: 'a@wai.invalid', password: 'wrong-password' } })).status === 400, 'wrong password accepted');
     expect((await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: 'nobody@wai.invalid', password: 'x'.repeat(12) } })).status === 400, 'unknown user accepted');
     const m = await admin`select company_id, user_id::text, role, active from public.company_memberships order by 1, 3`;
@@ -294,16 +325,17 @@ async function main() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function lifecycle() {
   // Handshake with run.sh (root) through marker files in a run-owned directory: ready → killed → recovered → restarted.
-  const dir = `${SCR}/lifecycle`;
-  mkdirSync(dir, { mode: 0o700 });
+  // Own markers (ready, recovered) in the test identity's tree; root's signals (killed, restarted) in a root-owned
+  // directory the test identity can only read. Root never writes into a user-controlled path.
+  const dir = `${OUT}/lifecycle`;
   const waitFor = async (name, ms) => {
     for (let t = 0; t < ms; t += 20) {
-      if (existsSync(`${dir}/${name}`)) return;
+      if (existsSync(`${SIGNALS}/${name}`)) return;
       await sleep(20);
     }
     throw new Error(`no "${name}" marker within ${ms} ms`);
   };
-  const headers = Object.fromEntries(readFileSync(`${SCR}/secrets/lifecycle.headers`, 'utf8').trim().split('\n')
+  const headers = Object.fromEntries(readFileSync(`${OUT}/lifecycle.headers`, 'utf8').trim().split('\n')
     .map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
   const id = crypto.randomUUID();
   const send = () => fetch(`${GW}/functions/v1/werkstatt-ai`, {
@@ -380,7 +412,7 @@ try {
 } finally {
   await admin.end({ timeout: 2 });
 }
-writeFileSync(`${SCR}/suite-${mode}.json`, JSON.stringify(results));
+writeFileSync(`${OUT}/suite-${mode}.json`, JSON.stringify(results));
 const failed = results.filter((r) => !r.ok).length;
 console.log(`suite ${mode}: ${results.length - failed} passed, ${failed} failed`);
 process.exitCode = failed || results.length === 0 ? 1 : 0;

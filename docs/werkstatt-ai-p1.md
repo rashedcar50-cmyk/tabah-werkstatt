@@ -183,3 +183,25 @@ Freigabe des Owners vom 21.12.2026: Test-Harness, Workflow und Dokumentation in 
 7. **PWA.** Zwei echte Logins (DE: eine Werkstatt; AR: Nutzer mit zwei Werkstätten). Geprüft werden: ausgelieferte Konfiguration = lokales Gateway; jede Anfrage nur an `http://localhost:54321`; erfolgreicher GoTrue-Passwort-Grant; Werkstattwechsel schließt die Seite und die nächste Anfrage trägt die neue Werkstatt; Abmelden räumt die Seite; mit aktivem Service Worker bleibt kein Nachrichten- oder Antworttext in localStorage, sessionStorage, IndexedDB oder Cache Storage, und keine Funktionsantwort wird gecacht. Hinweis: Im Harness liegt das Gateway auf demselben Origin wie die App, daher cacht der Service Worker dort auch GET-Antworten von REST/Auth – in Produktion ist Supabase ein anderer Origin.
 
 Neue Regressionstests: `tests/wai/staging/scripts.test.mjs` (6 Fälle, ohne root lauffähig), erweiterte `guard.test.mjs`. Weiterhin **nicht ausgeführt**: Slice/systemd, Container, Integration und PWA – erst der freigegebene CI-Lauf.
+
+## P1-10 · Letzte begrenzte Harness-Korrektur (Review 6abc014) – Status: NICHT startbereit
+
+**Umgesetzt und lokal verhaltensgeprüft**
+- PWA-Persistenz: `pwa.behavior.cjs` mit echtem `sw.js` und Chromium. (1) Gleicher Origin, authentifizierter GET wird vom Service Worker gecacht → der Scanner meldet API-Pfad, Credential-Header, Token und Marker (vorher leer). (2) IndexedDB-Lesefehler → Scan schlägt fehl statt leer. (3) Getrennte Origins wie in Produktion: SW kontrolliert die Seite, 68 App-Cache-Einträge als Positivkontrolle, CORS App→API, nichts vom API-Origin gecacht. Ausgaben nur als Kategorien, ohne Inhalte, Tokens oder volle URLs.
+- Abbau/Besitz: `limits.behavior.sh` (root, echte Loop-Dateisysteme): symlinkte oder fremde Verzeichnisse und gefälschte Marken bleiben unberührt; Elternpfad ohne Sticky-Bit und für andere schreibbar wird abgelehnt; fehlschlagendes `findmnt` oder `losetup` → nichts gelöscht, Schritt scheitert; belegter Mount hält Run- und Image-Verzeichnis zurück; je Identität eigener 0700-Scratch-Baum, root-eigenes Signalverzeichnis. Images jetzt unter `/var/lib/wai-staging-<id>` (root-eigene Eltern) statt `RUNNER_TEMP`.
+- TLS-Material: `tls-material.sh` setzt Modi explizit; unter `umask 077` öffentliche CA 0644, Schlüssel 0600 (lokal geprüft, als uid 65534 lesbar bzw. nicht lesbar). In Container nur die öffentliche CA als root:root 0644; Postgres-Schlüssel 0600 für den Postgres-Nutzer.
+
+**Umgesetzt, aber ohne systemd/Container hier NICHT ausführbar (Restrisiko)**
+- Getrennte Origins im Stack: PWA `http://localhost:8080` (eigener Dienst), API `http://localhost:54321` (Kong ohne App-Route), CORS-Preflight-Prüfung, Edge-Origin = App-Origin.
+- UI: sichtbares Abmelden über `.side-logout` (mobil über `#menu`), Werkstattwahl mobil über `#moreBtn`, Startwerkstatt fest `wai-a`, Warten auf echten `afterRender`-Durchlauf und Prüfung, dass die alte AI-Ansicht vom DOM gelöst ist.
+- Drei Identitäten (`wai<id>t` Suite/Browser, `wai<id>e` Edge, `wai<id>w` PWA-Server) als systemd-Transient-Dienste mit `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, leeren Capabilities, `InaccessiblePaths` für Docker/containerd-Sockets, Run-Geheimnisse, TLS-Schlüssel, DB-Daten, fremde Scratch-Bäume, und nur dem eigenen Scratch-Baum schreibbar; Netz über `NetworkNamespacePath`. `inspect` prüft eigenen Mount-Namespace, Nutzer, no_new_privs, Capabilities, Gruppen und versucht als Dienst-UID im Dienst-Mount-Namespace Sockets, Geheimnisse und DB zu lesen sowie den Checkout zu schreiben (muss scheitern) und den eigenen Baum (muss gehen). Lesbarkeit der CA wird als effektive UID jedes Containers über `/proc/<pid>/root` geprüft.
+- Exakte Erwartungen: genau fünf Container, ein Shim je Container, Daemons, Edge und PWA-Dienst als eigene Nutzer im Slice; erneut nach dem Edge-Neustart.
+- Worker-Kill-Handshake: Suite schreibt nur in ihren Baum, root liest dort ohne Symlink-Folgen (`find -P`) und schreibt nur ins root-eigene Signalverzeichnis; Log auf dem gedeckelten Dateisystem.
+
+**Weiter offen / BLOCKED**
+- Alles im vorigen Block ist erst im freigegebenen CI-Lauf belegbar (keine Container, kein systemd in der Claude-Umgebung).
+- Supabase Edge Runtime (Image) bleibt BLOCKED; Edge-Ergebnisse sind DENO-PROXY.
+- Storage-DB-Verbindung nur `sslmode=require`.
+- Release-Gates (Recht, Datenschutz, Kosten) unverändert HOLD.
+
+Damit ist die Korrekturschleife für den Harness ausgeschöpft: Weitere Sicherheit ist nur durch einen ausgeführten, freigegebenen Lauf zu belegen. Ohne diesen Beleg gilt der Harness nicht als startbereit.
