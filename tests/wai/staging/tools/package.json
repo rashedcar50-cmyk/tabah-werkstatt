@@ -1,0 +1,10 @@
+{
+  "name": "wai-staging-tools",
+  "private": true,
+  "description": "Pinned test tools for the P1-8 harness; installed with npm ci --ignore-scripts.",
+  "dependencies": {
+    "@deno/linux-x64-glibc": "2.9.9",
+    "playwright-core": "1.66.1",
+    "postgres": "3.4.7"
+  }
+}

@@ -2,9 +2,10 @@
 // Real GoTrue, PostgREST, Storage, Kong, Supabase Postgres with migrations 0001-0025, production Edge entrypoint.
 // Synthetic users and data only. Every step records PASS/FAIL; any FAIL exits 1. Secrets are never printed.
 //   node suite.mjs main                 isolation, health, schema, auth, RLS, Edge, caps, idempotency, kill switches
-//   node suite.mjs lifecycle <uuid>     after run.sh killed the Edge worker mid-request: inspect and recover the row
+//   node suite.mjs lifecycle            deterministic worker kill, coordinated with run.sh through marker files
+// Edge results come from the production entrypoint under pinned Deno ("DENO-PROXY"), not the edge-runtime image.
 import { createRequire } from 'node:module';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
@@ -87,7 +88,44 @@ async function isolation() {
     });
     expect(['ENETUNREACH', 'EHOSTUNREACH', 'EADDRNOTAVAIL'].includes(outcome), `${host}:${port} → ${outcome}`);
   }
-  return `lo only, no routes, dns ${dnsOutcome}, ${probes.length} external/metadata/host probes unreachable`;
+  // Privilege boundary of the host-side test process (same identity as Edge, PWA server and browser).
+  const status = readFileSync('/proc/self/status', 'utf8');
+  expect(/^NoNewPrivs:\s*1$/m.test(status), 'no_new_privs not set');
+  expect(/^CapEff:\s*0+$/m.test(status), 'effective capabilities present');
+  const groups = process.getgroups();
+  expect(groups.length === 0 || (groups.length === 1 && groups[0] === process.getgid()), `supplementary groups ${groups}`);
+  expect(process.getuid() !== 0, 'running as root');
+  for (const path of ['/var/run/docker.sock', '/run/containerd/containerd.sock', `${process.env.WAI_RUN}/docker.sock`, `${process.env.WAI_RUN}/containerd.sock`]) {
+    const outcome = await new Promise((resolve) => {
+      const s = net.connect({ path });
+      s.on('connect', () => (s.destroy(), resolve('CONNECTED')));
+      s.on('error', (e) => resolve(e.code));
+    });
+    expect(['EACCES', 'ENOENT', 'ECONNREFUSED'].includes(outcome), `${path} → ${outcome}`);
+  }
+  // Secrets that must stay unreadable to the test identity (missing paths are fine, readable ones fail).
+  const secretFiles = ['/etc/shadow', `${process.env.WAI_RUN}/secrets/pg`, `${process.env.WAI_RUN}/secrets/jwt`,
+    `${process.env.WAI_RUN}/tls/ca.key`, '/home/runner/actions-runner/.credentials', '/home/runner/actions-runner/.runner',
+    '/home/runner/runners/.credentials'];
+  for (const f of secretFiles) {
+    let r;
+    try {
+      readFileSync(f);
+      r = 'READABLE';
+    } catch (e) {
+      r = e.code;
+    }
+    expect(['EACCES', 'ENOENT'].includes(r), `${f} → ${r}`);
+  }
+  let rootDir;
+  try {
+    readdirSync('/root');
+    rootDir = 'READABLE';
+  } catch (e) {
+    rootDir = e.code;
+  }
+  expect(['EACCES', 'ENOENT'].includes(rootDir), `/root → ${rootDir}`);
+  return `lo only, no routes, dns ${dnsOutcome}, ${probes.length} external/metadata/host probes unreachable; uid ${process.getuid()} no_new_privs, caps 0, no supplementary groups, daemon sockets, run secrets, runner credentials and /etc/shadow inaccessible`;
 }
 
 async function main() {
@@ -113,7 +151,7 @@ async function main() {
   });
 
   await step('GoTrue: synthetic users, password login, wrong password, unknown user', async () => {
-    for (const k of ['a', 'b', 'c', 'r']) {
+    for (const k of ['a', 'b', 'c', 'r', 'd']) {
       const res = await http('/auth/v1/admin/users', {
         method: 'POST', apikey: SERVICE, token: SERVICE, body: { email: `${k}@wai.invalid`, password: `${PW}-${k}`, email_confirm: true },
       });
@@ -121,7 +159,7 @@ async function main() {
       users[k] = { id: res.json.id };
     }
     execFileSync('psql', ['-h', 'localhost', '-U', 'supabase_admin', '-d', 'postgres', '-qAt', '-v', `ua=${users.a.id}`,
-      '-v', `ub=${users.b.id}`, '-v', `ur=${users.r.id}`, '-f', new URL('./fixtures.sql', import.meta.url).pathname],
+      '-v', `ub=${users.b.id}`, '-v', `ur=${users.r.id}`, '-v', `ud=${users.d.id}`, '-f', new URL('./fixtures.sql', import.meta.url).pathname],
       { env: { ...process.env, PGPASSFILE: `${SCR}/secrets/pgpass`, PGSSLMODE: 'verify-full', PGSSLROOTCERT: `${SCR}/secrets/ca.crt` }, stdio: ['ignore', 'ignore', 'inherit'] });
     for (const k of Object.keys(users)) {
       const res = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: `${k}@wai.invalid`, password: `${PW}-${k}` } });
@@ -132,7 +170,12 @@ async function main() {
     writeFileSync(`${SCR}/secrets/lifecycle.headers`, `Authorization: Bearer ${users.a.token}\napikey: ${ANON}\n`, { mode: 0o600 });
     expect((await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: 'a@wai.invalid', password: 'wrong-password' } })).status === 400, 'wrong password accepted');
     expect((await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: 'nobody@wai.invalid', password: 'x'.repeat(12) } })).status === 400, 'unknown user accepted');
-    return '4 users, fixtures applied';
+    const m = await admin`select company_id, user_id::text, role, active from public.company_memberships order by 1, 3`;
+    const want = [['wai-a', users.a.id, 'manager'], ['wai-a', users.d.id, 'manager'], ['wai-a', users.r.id, 'mechanic'],
+      ['wai-b', users.b.id, 'manager'], ['wai-b', users.d.id, 'manager']];
+    expect(m.length === 5 && want.every(([c, u, r]) => m.some((x) => x.company_id === c && x.user_id === u && x.role === r && x.active)), 'fixture memberships');
+    expect(!m.some((x) => x.user_id === users.c.id), 'non-member has a membership');
+    return '5 users, fixtures and memberships verified';
   });
 
   await step('JWT: expired, wrong key and anon are rejected by PostgREST', async () => {
@@ -164,7 +207,7 @@ async function main() {
     return 'cross-tenant, non-member, mechanic vs books, revoked (valid JWT) all denied';
   });
 
-  await step('Edge (production index.ts) via gateway: auth chain, tenants, chat, idempotency', async () => {
+  await step('DENO-PROXY Edge (production index.ts) via gateway: auth chain, tenants, chat, idempotency', async () => {
     const usage = (t, c) => edge(t, { company_id: c, action: 'usage' });
     const a = await usage(users.a.token, 'wai-a');
     expect(a.status === 200 && a.json?.mode === 'mock' && a.json?.quota, `usage ${a.status}`);
@@ -185,10 +228,15 @@ async function main() {
     const rows = await admin`select * from werkstatt_ai_private.request`;
     expect(rows.length === 2 && rows.every((r) => r.state === 'settled'), 'ledger rows');
     expect(!JSON.stringify(rows).includes('Termin') && !JSON.stringify(rows).includes('ورشة'), 'message text stored');
-    const [tls] = await admin`select count(*) filter (where s.ssl)::int as tls, count(*) filter (where not s.ssl)::int as plain
-      from pg_stat_activity a join pg_stat_ssl s using (pid) where a.usename = 'wai_edge'`;
-    expect(tls.tls >= 1 && tls.plain === 0, `edge sessions tls=${tls.tls} plain=${tls.plain}`);
-    return `DE+AR answers, replay 409, ledger settled without text, edge DB sessions TLS ${tls.tls}/0 plain`;
+    const sess = await admin`select a.usename, count(*) filter (where s.ssl)::int as tls, count(*) filter (where not s.ssl)::int as plain
+      from pg_stat_activity a join pg_stat_ssl s using (pid)
+      where a.usename in ('wai_edge', 'authenticator', 'supabase_auth_admin', 'supabase_storage_admin') group by 1`;
+    const by = Object.fromEntries(sess.map((r) => [r.usename, r]));
+    for (const u of ['wai_edge', 'authenticator', 'supabase_auth_admin', 'supabase_storage_admin']) {
+      expect(by[u]?.tls >= 1 && by[u]?.plain === 0, `${u} sessions tls=${by[u]?.tls} plain=${by[u]?.plain}`);
+    }
+    return 'DE+AR answers, replay 409, ledger settled without text; DB sessions all TLS: Edge and the harness admin ' +
+      'verify-full (CA+hostname), GoTrue and PostgREST configured verify-full, Storage require (encrypted, not verified)';
   });
 
   await step('kill switches: platform budget off, workshop entitlement off', async () => {
@@ -204,9 +252,14 @@ async function main() {
 
   await step('caps: 100 concurrent reservations on the real schema (global 700, two tenants 300)', async () => {
     const actors = Array.from({ length: 100 }, () => crypto.randomUUID());
+    const tenant = (i) => (i % 2 === 0 ? 'wai-a' : 'wai-b');
+    const companies = actors.map((_, i) => tenant(i));
     await admin`insert into auth.users (id, aud, role, email) select id, 'authenticated', 'authenticated', id || '@wai.invalid' from unnest(${actors}::uuid[]) id`;
     await admin`insert into public.company_memberships (company_id, user_id, role)
-      select case when n % 2 = 0 then 'wai-a' else 'wai-b' end, id, 'manager' from unnest(${actors}::uuid[]) with ordinality t(id, n)`;
+      select c, id, 'manager' from unnest(${actors}::uuid[], ${companies}::text[]) t(id, c)`;
+    // Every synthetic actor must be an active manager of exactly the tenant it will reserve for.
+    const rows = await admin`select user_id::text as u, company_id as c from public.company_memberships where user_id = any(${actors}::uuid[]) and active`;
+    expect(rows.length === 100 && rows.every((r) => r.c === tenant(actors.indexOf(r.u))), 'actor/tenant fixture mapping');
     const pool = postgres(dbOptions((k) => edgeEnv[k]));
     try {
       const db = ledger(pool);
@@ -215,8 +268,10 @@ async function main() {
       for (const [g, t, want] of [[700, 100000000, 7], [100000000, 300, 6]]) {
         await admin`truncate werkstatt_ai_private.request`;
         await admin`update werkstatt_ai_private.budget set cap = case when scope = '' then ${g}::bigint else ${t}::bigint end`;
-        const r = await Promise.all(actors.map((u, i) => db.access({ company: i % 2 === 0 ? 'wai-a' : 'wai-b', user: u, id: crypto.randomUUID() }, lease)));
+        const r = await Promise.all(actors.map((u, i) => db.access({ company: tenant(i), user: u, id: crypto.randomUUID() }, lease)));
         const won = r.filter((x) => x.state === 'new').length;
+        const other = r.filter((x) => x.state !== 'new' && x.code !== 'LIMIT');
+        expect(other.length === 0, `unexpected outcomes ${JSON.stringify(other.slice(0, 3))}`);
         expect(won === want && r.filter((x) => x.code === 'LIMIT').length === 100 - want, `global ${g} tenant ${t}: ${won}`);
         out.push(won);
       }
@@ -224,7 +279,8 @@ async function main() {
       await admin`update werkstatt_ai_private.budget set cap = 100000000`;
       const same = { company: 'wai-a', user: actors[0], id: crypto.randomUUID() };
       const r = await Promise.all(Array.from({ length: 100 }, () => db.access(same, lease)));
-      expect(r.filter((x) => x.state === 'new').length === 1 && r.filter((x) => x.code === 'DUPLICATE').length === 99, 'idempotency');
+      expect(r.filter((x) => x.state === 'new').length === 1 && r.filter((x) => x.code === 'DUPLICATE').length === 99,
+        `idempotency ${JSON.stringify([...new Set(r.map((x) => x.state ?? x.code))])}`);
       expect((await db.settle(same, null)) === 'uncertain' && (await db.settle(same, 0)) === undefined, 'uncertain settlement');
       const [c] = await admin`select sum(coalesce(actual, reserved))::int as cost from werkstatt_ai_private.request`;
       expect(c.cost === 100, 'uncertain charge released');
@@ -235,30 +291,92 @@ async function main() {
   });
 }
 
-async function lifecycle(id) {
-  await step('worker killed mid-request: no silent release, manual recovery keeps the charge', async () => {
-    const rows = await admin`select state, actual, reserved from werkstatt_ai_private.request where request_id = ${id}`;
-    if (rows.length === 0) return 'killed before reservation: no row, nothing charged';
-    const [r] = rows;
-    if (r.state === 'settled') return `worker finished before the kill: settled ${r.actual}`;
-    expect(['reserved', 'uncertain'].includes(r.state) && r.actual === null, `unexpected ${r.state}`);
-    if (r.state === 'reserved') {
-      await admin`update werkstatt_ai_private.request set created_at = created_at - interval '16 minutes' where request_id = ${id}`;
-      const [q] = await admin`select werkstatt_ai_private.quarantine_reserved(company_id, actor, request_id, 'harness-kill-test') as s
-        from werkstatt_ai_private.request where request_id = ${id}`;
-      expect(q.s === 'uncertain', 'quarantine');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function lifecycle() {
+  // Handshake with run.sh (root) through marker files in a run-owned directory: ready → killed → recovered → restarted.
+  const dir = `${SCR}/lifecycle`;
+  mkdirSync(dir, { mode: 0o700 });
+  const waitFor = async (name, ms) => {
+    for (let t = 0; t < ms; t += 20) {
+      if (existsSync(`${dir}/${name}`)) return;
+      await sleep(20);
     }
+    throw new Error(`no "${name}" marker within ${ms} ms`);
+  };
+  const headers = Object.fromEntries(readFileSync(`${SCR}/secrets/lifecycle.headers`, 'utf8').trim().split('\n')
+    .map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
+  const id = crypto.randomUUID();
+  const send = () => fetch(`${GW}/functions/v1/werkstatt-ai`, {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: { ...headers, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ company_id: 'wai-a', request_id: id, message: 'Hilfe bitte', lang: 'de' }),
+  }).then((r) => r.status, (e) => e.name);
+  const holder = postgres({ host: 'localhost', port: 5432, database: 'postgres', user: 'supabase_admin', password: sec('pg'),
+    ssl: { ca: [CA], rejectUnauthorized: true, servername: 'localhost' }, max: 1, onnotice: () => {}, prepare: false });
+  let row;
+  try {
+    await step('DENO-PROXY worker killed while provably blocked after a committed reservation', async () => {
+      await admin`insert into werkstatt_ai_private.wai_harness_hold values (${id})`;
+      const [{ locked }] = await holder`select pg_try_advisory_lock(424242) as locked`;
+      expect(locked === true, 'advisory lock not acquired');
+      const pending = send();
+      let backend;
+      for (let i = 0; i < 300 && !backend; i++) {
+        const [r] = await admin`select state from werkstatt_ai_private.request where request_id = ${id}`;
+        const w = await admin`select pid from pg_stat_activity where usename = 'wai_edge' and wait_event_type = 'Lock' and wait_event = 'advisory'`;
+        if (r?.state === 'reserved' && w.length === 1) backend = w[0].pid;
+        else await sleep(10);
+      }
+      expect(backend, 'never observed a committed reservation with the worker blocked in settle()');
+      writeFileSync(`${dir}/ready`, String(backend));
+      await waitFor('killed', 1500); // inside the 2 s lock_timeout of the blocked settlement
+      let gone = false;
+      for (let i = 0; i < 100 && !gone; i++) {
+        gone = (await admin`select 1 from pg_stat_activity where pid = ${backend}`).length === 0;
+        if (!gone) await sleep(20);
+      }
+      expect(gone, 'worker database session still alive after the kill');
+      const status = await pending;
+      expect(status !== 200, `request completed with ${status} despite the kill`);
+      [row] = await admin`select state, actual, reserved, period::text, company_id from werkstatt_ai_private.request where request_id = ${id}`;
+      expect(row?.state === 'reserved' && row.actual === null && row.reserved > 0, `row after kill ${JSON.stringify(row)}`);
+      return `reservation committed, worker blocked in settle() (backend ${backend}), killed, session gone, client saw ${status}, row still reserved`;
+    });
+  } finally {
+    await holder`select pg_advisory_unlock_all()`.catch(() => {});
+    await holder.end({ timeout: 2 });
+    await admin`delete from werkstatt_ai_private.wai_harness_hold where request_id = ${id}`;
+  }
+  await step('orphan recovery keeps the full charge in both budgets; replay denied after restart', async () => {
+    expect(row?.state === 'reserved', 'no orphan from the previous step');
+    const totals = async () => (await admin`select
+      (select sum(coalesce(actual, reserved)) from werkstatt_ai_private.request where period = ${row.period}::date)::bigint as global,
+      (select sum(coalesce(actual, reserved)) from werkstatt_ai_private.request where period = ${row.period}::date and company_id = ${row.company_id})::bigint as tenant`)[0];
+    const before = await totals();
+    await admin`update werkstatt_ai_private.request set created_at = created_at - interval '16 minutes' where request_id = ${id}`;
+    const [q] = await admin`select werkstatt_ai_private.quarantine_reserved(company_id, actor, request_id, 'harness-kill-test') as s
+      from werkstatt_ai_private.request where request_id = ${id}`;
+    expect(q.s === 'uncertain', 'quarantine');
     const [after] = await admin`select state, actual, reserved from werkstatt_ai_private.request where request_id = ${id}`;
-    expect(after.state === 'uncertain' && after.actual === null && after.reserved > 0, 'charge released');
-    return `orphan ${r.state} → uncertain, full reservation ${after.reserved} kept`;
+    expect(after.state === 'uncertain' && after.actual === null && after.reserved === row.reserved, 'charge changed');
+    const now2 = await totals();
+    expect(now2.global === before.global && now2.tenant === before.tenant && BigInt(now2.tenant) >= BigInt(row.reserved),
+      'budget totals changed');
+    writeFileSync(`${dir}/recovered`, '1');
+    await waitFor('restarted', 45000);
+    expect((await send()) === 409, 'replay after restart not denied');
+    const st = await http('/functions/v1/werkstatt-ai', { method: 'POST', token: headers.Authorization.slice(7),
+      body: { company_id: 'wai-a', request_id: id, action: 'status' }, headers: { origin: ORIGIN } });
+    expect(st.json?.state === 'uncertain', `status after restart ${st.json?.state}`);
+    return `uncertain, reserved ${after.reserved} kept in platform (${now2.global}) and workshop (${now2.tenant}) totals; replay 409 after restart`;
   });
 }
 
-const [mode, arg] = process.argv.slice(2);
+const [mode] = process.argv.slice(2);
 try {
   if (mode === 'main') await main();
-  else if (mode === 'lifecycle' && /^[0-9a-f-]{36}$/.test(arg ?? '')) await lifecycle(arg);
-  else throw new Error('usage: suite.mjs main | lifecycle <uuid>');
+  else if (mode === 'lifecycle') await lifecycle();
+  else throw new Error('usage: suite.mjs main | lifecycle');
 } finally {
   await admin.end({ timeout: 2 });
 }

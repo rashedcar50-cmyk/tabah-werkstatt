@@ -17,7 +17,7 @@ function input(mut) {
       repository: { full_name: EXPECT.repo, private: false, visibility: 'public' },
     },
     live: { repo: { full_name: EXPECT.repo, private: false, visibility: 'public' }, pr: structuredClone(pr) },
-    runs: { total_count: 1, workflow_runs: [{ id: 7, head_sha: HEAD, path: EXPECT.workflow, status: 'in_progress', conclusion: null }] },
+    runs: { total_count: 1, workflow_runs: [{ id: 7, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'in_progress', conclusion: null }] },
     runId: 7, runAttempt: '1',
   };
   mut?.(x);
@@ -29,16 +29,25 @@ test('exact owner label on the exact head passes', () => {
   assert.deepEqual(fails(), []);
 });
 
+test('runs that never started (queued/pending/waiting), lower or higher id, do not block', () => {
+  for (const [id, status] of [[9, 'queued'], [5, 'pending'], [11, 'waiting']]) {
+    assert.deepEqual(fails((x) => {
+      x.runs.workflow_runs.push({ id, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status, conclusion: null });
+      x.runs.total_count = 2;
+    }), [], `${id} ${status}`);
+  }
+});
+
 test('a later duplicate (queued behind the concurrency group) does not fail the first run', () => {
   assert.deepEqual(fails((x) => {
-    x.runs.workflow_runs.push({ id: 9, head_sha: HEAD, path: EXPECT.workflow, status: 'queued', conclusion: null });
+    x.runs.workflow_runs.push({ id: 9, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'queued', conclusion: null });
     x.runs.total_count = 2;
   }), []);
 });
 
 test('earlier skipped runs (other labels) do not block', () => {
   assert.deepEqual(fails((x) => {
-    x.runs.workflow_runs.push({ id: 3, head_sha: HEAD, path: EXPECT.workflow, status: 'completed', conclusion: 'skipped' });
+    x.runs.workflow_runs.push({ id: 3, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'skipped' });
     x.runs.total_count = 2;
   }), []);
 });
@@ -68,23 +77,46 @@ test('every deviation fails closed', () => {
     'run list truncated': (x) => (x.runs.total_count = 101),
     'current run absent': (x) => (x.runId = 8),
     'label re-applied after a completed run': (x) => {
-      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, status: 'completed', conclusion: 'success' });
+      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'success' });
       x.runs.total_count = 2;
     },
     'earlier failed run': (x) => {
-      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, status: 'completed', conclusion: 'failure' });
+      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'failure' });
       x.runs.total_count = 2;
     },
     'earlier cancelled run': (x) => {
-      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, status: 'completed', conclusion: 'cancelled' });
+      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'cancelled' });
       x.runs.total_count = 2;
     },
-    'earlier pending run': (x) => {
-      x.runs.workflow_runs.push({ id: 5, head_sha: HEAD, path: EXPECT.workflow, status: 'queued', conclusion: null });
+    'REVERSED ORDER: higher id already completed': (x) => {
+      x.runs.workflow_runs.push({ id: 9, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'success' });
+      x.runs.total_count = 2;
+    },
+    'higher id in progress at the same time': (x) => {
+      x.runs.workflow_runs.push({ id: 9, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'in_progress', conclusion: null });
+      x.runs.total_count = 2;
+    },
+    'unknown status': (x) => {
+      x.runs.workflow_runs.push({ id: 9, head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'mystery', conclusion: null });
+      x.runs.total_count = 2;
+    },
+    'other entry with another head': (x) => {
+      x.runs.workflow_runs.push({ id: 3, head_sha: 'f'.repeat(40), path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'skipped' });
+      x.runs.total_count = 2;
+    },
+    'other entry from another event': (x) => {
+      x.runs.workflow_runs.push({ id: 3, head_sha: HEAD, path: EXPECT.workflow, event: 'push', run_attempt: 1, status: 'completed', conclusion: 'skipped' });
+      x.runs.total_count = 2;
+    },
+    'current run listed as queued': (x) => (x.runs.workflow_runs[0].status = 'queued'),
+    'current run attempt 2': (x) => (x.runs.workflow_runs[0].run_attempt = 2),
+    'current run wrong path': (x) => (x.runs.workflow_runs[0].path = '.github/workflows/tests.yml'),
+    'current run listed twice': (x) => {
+      x.runs.workflow_runs.push({ ...x.runs.workflow_runs[0] });
       x.runs.total_count = 2;
     },
     'earlier run with malformed id': (x) => {
-      x.runs.workflow_runs.push({ id: '5', head_sha: HEAD, path: EXPECT.workflow, status: 'completed', conclusion: 'success' });
+      x.runs.workflow_runs.push({ id: '5', head_sha: HEAD, path: EXPECT.workflow, event: 'pull_request', run_attempt: 1, status: 'completed', conclusion: 'success' });
       x.runs.total_count = 2;
     },
   };

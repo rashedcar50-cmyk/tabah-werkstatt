@@ -5,14 +5,19 @@
 #            migrations 0001-0025, fixtures, PostgREST, Kong; then the PWA static server and the production Edge
 #            entrypoint (pinned Deno) as host processes joined to the same namespace, inside the slice
 #   inspect  isolation evidence for every container and host process
-#   in-ns    run a command as the runner user inside the namespace and slice (used by run.sh)
+#   in-ns    run a command as the test user inside the namespace and slice (used by run.sh)
+#   as-user  run a command as the test user inside the slice, host network (tool acquisition only)
+#   restart-edge  start the Edge entrypoint again after the worker-kill test
 set -euo pipefail
 shopt -s inherit_errexit
 
 ID=${WAI_ID:?} REPO=${WAI_REPO:?checkout path}
 [[ "$ID" =~ ^[0-9]{1,20}$ ]] || { echo "bad WAI_ID"; exit 1; }
-RUN=/run/wai-$ID MNT=/run/wai-$ID/mnt SLICE=wai-$ID.slice
-OWNER_UID=${SUDO_UID:?} OWNER_GID=${SUDO_GID:?}
+RUN=/run/wai-$ID MNT=/run/wai-$ID/mnt SLICE=wai$ID.slice
+# Dedicated test user from limits.sh: no supplementary groups (no docker group), no home outside scratch.
+TUSER=wai$ID
+OWNER_UID=$(id -u "$TUSER") OWNER_GID=$(id -g "$TUSER")
+LOGS=$MNT/data/logs
 export DOCKER_HOST=unix://$RUN/docker.sock DOCKER_CONFIG=$RUN/docker-config
 H=$(dirname "$(readlink -f "$0")")
 SCR=$MNT/scratch
@@ -64,13 +69,20 @@ secrets() {
 }
 
 pid() { docker inspect -f '{{.State.Pid}}' "$DB"; }
-# Run as the runner user in the stack namespace, inside the slice. Environment is explicit.
+# Unprivileged identity for every host-side test process: test user, no supplementary groups, no new privileges,
+# empty inheritable and bounding capability sets. An array, because nsenter/systemd-run execute programs.
+DROP=(setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all --)
+USERENV=(env -i PATH="$NODE_BIN:/usr/local/bin:/usr/bin:/bin" HOME="$SCR/home" TMPDIR="$SCR/tmp" WAI_SCRATCH="$SCR"
+  WAI_REPO="$REPO" DENO_DIR="$SCR/deno" WAI_TOOLS="$TOOLS" WAI_RUN="$RUN")
+# systemd services start with a clean environment plus their EnvironmentFile; do not clear it again.
+SVCENV=(env PATH="$NODE_BIN:/usr/local/bin:/usr/bin:/bin" HOME="$SCR/home" TMPDIR="$SCR/tmp" DENO_DIR="$SCR/deno")
+# Run as the test user in the stack namespace, inside the slice. Environment is explicit.
 in_ns() {
   local p; p=$(pid); [[ $p =~ ^[1-9][0-9]*$ ]] || die "namespace owner not running"
-  systemd-run --quiet --scope --slice="$SLICE" -- nsenter --net="/proc/$p/ns/net" -- \
-    setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups -- \
-    env -i PATH="$NODE_BIN:/usr/local/bin:/usr/bin:/bin" HOME="$SCR/home" WAI_SCRATCH="$SCR" WAI_REPO="$REPO" \
-      DENO_DIR="$SCR/deno" WAI_TOOLS="$TOOLS" "$@"
+  systemd-run --quiet --scope --slice="$SLICE" -- nsenter --net="/proc/$p/ns/net" -- "${DROP[@]}" "${USERENV[@]}" "$@"
+}
+as_user() { # acquisition only: test user inside the slice, host network
+  systemd-run --quiet --scope --slice="$SLICE" -- "${DROP[@]}" "${USERENV[@]}" npm_config_cache="$SCR/npm-cache" "$@"
 }
 psql_admin() { # password from a 0600 pgpass file, never argv; TLS with CA and hostname verification
   in_ns env PGPASSFILE="$SCR/secrets/pgpass" PGSSLMODE=verify-full PGSSLROOTCERT="$SCR/secrets/ca.crt" \
@@ -120,14 +132,19 @@ alter role authenticator with password :'pw';
 alter role supabase_auth_admin with password :'pw';
 alter role supabase_storage_admin with password :'pw';
 SQL
-  local net="container:$DB"
+  local net="container:$DB" verify="sslmode=verify-full&sslrootcert=/etc/wai-ca.crt"
+  # GoTrue (pgx) and PostgREST (libpq) verify the test CA and the hostname. Storage keeps sslmode=require:
+  # encrypted, but CA/hostname verification of its driver configuration is not established (reported limitation).
+  # These two containers are not --read-only because the CA file is copied in before start (no mounts).
   printf '%s\n' "GOTRUE_API_HOST=127.0.0.1" "PORT=9999" "API_EXTERNAL_URL=http://localhost:54321/auth/v1" \
-    "GOTRUE_DB_DRIVER=postgres" "GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:$pg@localhost:5432/postgres?sslmode=require" \
+    "GOTRUE_DB_DRIVER=postgres" "GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:$pg@localhost:5432/postgres?$verify" \
     "GOTRUE_SITE_URL=http://localhost:54321" "GOTRUE_JWT_SECRET=$jwt" "GOTRUE_JWT_EXP=3600" "GOTRUE_JWT_AUD=authenticated" \
     "GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated" "GOTRUE_JWT_ADMIN_ROLES=service_role" "GOTRUE_DISABLE_SIGNUP=true" \
     "GOTRUE_EXTERNAL_EMAIL_ENABLED=true" "GOTRUE_MAILER_AUTOCONFIRM=true" "GOTRUE_EXTERNAL_PHONE_ENABLED=false" >"$s/gotrue.env"
-  docker run -d --name "wai-$ID-gotrue" --network "$net" "${common[@]}" --memory 512m --memory-swap 512m --cpus 0.5 \
-    --cap-drop ALL --read-only --tmpfs /tmp:size=16m --env-file "$s/gotrue.env" "$(ref gotrue)" >/dev/null
+  docker create --name "wai-$ID-gotrue" --network "$net" "${common[@]}" --memory 512m --memory-swap 512m --cpus 0.5 \
+    --cap-drop ALL --tmpfs /tmp:size=16m --env-file "$s/gotrue.env" "$(ref gotrue)" >/dev/null
+  docker cp "$RUN/tls/ca.crt" "wai-$ID-gotrue:/etc/wai-ca.crt"
+  docker start "wai-$ID-gotrue" >/dev/null
   printf '%s\n' "ANON_KEY=$anon" "SERVICE_KEY=$service" "AUTH_JWT_SECRET=$jwt" "PGRST_JWT_SECRET=$jwt" \
     "DATABASE_URL=postgres://supabase_storage_admin:$pg@localhost:5432/postgres?sslmode=require" "SERVER_HOST=127.0.0.1" \
     "SERVER_PORT=5000" "STORAGE_BACKEND=file" "FILE_STORAGE_BACKEND_PATH=/var/lib/storage" "FILE_SIZE_LIMIT=10485760" \
@@ -144,10 +161,12 @@ SQL
   done
   [[ $n == 25 ]] || die "expected 25 migrations, applied $n"
   echo "migrations: $n files 0001-0025 applied"
-  printf '%s\n' "PGRST_DB_URI=postgres://authenticator:$pg@localhost:5432/postgres?sslmode=require" "PGRST_DB_SCHEMAS=public" \
+  printf '%s\n' "PGRST_DB_URI=postgres://authenticator:$pg@localhost:5432/postgres?$verify" "PGRST_DB_SCHEMAS=public" \
     "PGRST_DB_ANON_ROLE=anon" "PGRST_JWT_SECRET=$jwt" "PGRST_SERVER_HOST=127.0.0.1" "PGRST_SERVER_PORT=3000" >"$s/postgrest.env"
-  docker run -d --name "wai-$ID-postgrest" --network "$net" "${common[@]}" --memory 256m --memory-swap 256m --cpus 0.5 \
-    --cap-drop ALL --read-only --env-file "$s/postgrest.env" "$(ref postgrest)" >/dev/null
+  docker create --name "wai-$ID-postgrest" --network "$net" "${common[@]}" --memory 256m --memory-swap 256m --cpus 0.5 \
+    --cap-drop ALL --env-file "$s/postgrest.env" "$(ref postgrest)" >/dev/null
+  docker cp "$RUN/tls/ca.crt" "wai-$ID-postgrest:/etc/wai-ca.crt"
+  docker start "wai-$ID-postgrest" >/dev/null
   wait_http postgrest http://127.0.0.1:3000/ 60
   docker create --name "wai-$ID-gateway" --network "$net" "${common[@]}" --memory 512m --memory-swap 512m --cpus 0.5 \
     --cap-drop ALL --tmpfs /tmp:size=64m -e KONG_DATABASE=off -e KONG_DECLARATIVE_CONFIG=/etc/kong/wai.yml \
@@ -155,6 +174,7 @@ SQL
     -e KONG_DNS_ORDER=LAST,A -e KONG_ANONYMOUS_REPORTS=off "$(ref gateway)" >/dev/null
   docker cp "$H/kong.yml" "wai-$ID-gateway:/etc/kong/wai.yml"
   docker start "wai-$ID-gateway" >/dev/null
+  local code=
   for _ in $(seq 1 60); do
     code=$(in_ns curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:54321/auth/v1/health || true)
     [[ $code == 200 ]] && break; sleep 1
@@ -163,43 +183,58 @@ SQL
   echo "healthy gateway (auth route 200)"
 }
 
+start_host() { # edge | static, as the test user in the namespace and slice, logs on the capped data filesystem
+  local svc=$1 p cmd envp=()
+  p=$(pid)
+  if [[ $svc == edge ]]; then
+    envp=(--property=EnvironmentFile="$RUN/secrets/edge.env")
+    cmd=("$TOOLS/node_modules/@deno/linux-x64-glibc/deno" run --cached-only --node-modules-dir=none --no-lock --allow-env
+      --allow-read="$REPO" --allow-net "$REPO/supabase/functions/werkstatt-ai/index.ts")
+  else
+    cmd=("$NODE_BIN/node" "$H/static.mjs" "$REPO" http://localhost:54321 "$SCR/secrets/anon")
+  fi
+  systemctl reset-failed "wai$ID-$svc" 2>/dev/null || true
+  systemd-run --quiet --unit="wai$ID-$svc" --slice="$SLICE" --collect "${envp[@]}" \
+    --property=StandardOutput="append:$LOGS/$svc.log" --property=StandardError="append:$LOGS/$svc.log" \
+    --property=MemoryMax=512M --property=TasksMax=256 \
+    -- nsenter --net="/proc/$p/ns/net" -- "${DROP[@]}" "${SVCENV[@]}" "${cmd[@]}"
+}
+wait_edge() {
+  local a=
+  for _ in $(seq 1 30); do
+    a=$(in_ns curl -s -o /dev/null -m 2 -w '%{http_code}' -X OPTIONS -H 'origin: http://localhost:54321' http://127.0.0.1:8000/ || true)
+    [[ $a == 204 ]] && return 0; sleep 1
+  done
+  tail -20 "$LOGS/edge.log" | sed 's/^/  | /'; die "edge not up ($a)"
+}
+
 host_services() {
-  local p; p=$(pid)
   printf '%s\n' "WAI_MODE=mock" "SUPABASE_URL=http://localhost:54321" "SUPABASE_ANON_KEY=$(cat "$RUN/secrets/anon")" \
     "WAI_MOCK_DB_URL=postgres://wai_edge:$(cat "$RUN/secrets/edgepw")@localhost:5432/postgres" \
     "WAI_MOCK_DB_CA='$(awk 'BEGIN{ORS="\\n"}1' "$RUN/tls/ca.crt")'" "WAI_FINGERPRINT_KEY=$(cat "$RUN/secrets/fp")" \
-    "WAI_MOCK_MODEL=gpt-6-luna" "WAI_ORIGIN=http://localhost:54321" "DENO_DIR=$SCR/deno" "HOME=$SCR/home" >"$RUN/secrets/edge.env"
-  for svc in edge static; do
-    local cmd
-    if [[ $svc == edge ]]; then
-      cmd=("$TOOLS/node_modules/.bin/deno" run --cached-only --node-modules-dir=none --no-lock --allow-env --allow-read="$REPO" --allow-net
-        "$REPO/supabase/functions/werkstatt-ai/index.ts")
-    else
-      cmd=("$NODE_BIN/node" "$H/static.mjs" "$REPO" http://localhost:54321 "$SCR/secrets/anon")
-    fi
-    local envp=(); [[ $svc == edge ]] && envp=(--property=EnvironmentFile="$RUN/secrets/edge.env")
-    systemd-run --quiet --unit="wai-$ID-$svc" --slice="$SLICE" --collect "${envp[@]}" \
-      --property=StandardOutput="file:$RUN/$svc.log" --property=StandardError="file:$RUN/$svc.log" --property=MemoryMax=512M \
-      -- nsenter --net="/proc/$p/ns/net" -- setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups -- "${cmd[@]}"
-  done
+    "WAI_MOCK_MODEL=gpt-6-luna" "WAI_ORIGIN=http://localhost:54321" >"$RUN/secrets/edge.env"
+  start_host edge
+  start_host static
+  wait_edge
+  local b=
   for _ in $(seq 1 30); do
-    a=$(in_ns curl -s -o /dev/null -m 2 -w '%{http_code}' -X OPTIONS -H 'origin: http://localhost:54321' http://127.0.0.1:8000/ || true)
     b=$(in_ns curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:54321/index.html || true)
-    [[ $a == 204 && $b == 200 ]] && break; sleep 1
+    [[ $b == 200 ]] && break; sleep 1
   done
-  [[ $a == 204 && $b == 200 ]] || { tail -20 "$RUN/edge.log" "$RUN/static.log" | sed 's/^/  | /'; die "edge ($a) or app ($b) not up"; }
-  echo "healthy edge entrypoint (production index.ts, pinned Deno, cached-only) and PWA via gateway"
+  [[ $b == 200 ]] || { tail -20 "$LOGS/static.log" | sed 's/^/  | /'; die "app not up ($b)"; }
+  echo "healthy DENO-PROXY edge entrypoint (production index.ts, pinned Deno 2.9.9, cached-only) and PWA via gateway"
 }
 
 inspect() {
-  local dbid; dbid=$(docker inspect -f '{{.Id}}' "$DB")
+  local dbid dbns; dbid=$(docker inspect -f '{{.Id}}' "$DB"); dbns=$(readlink "/proc/$(pid)/ns/net")
+  local n=0
   for c in $(docker ps -q --filter "label=wai.run=$ID"); do
-    local name mode ports priv sock mounts
+    local name mode ports priv mounts cp
     name=$(docker inspect -f '{{.Name}}' "$c"); mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$c")
     ports=$(docker inspect -f '{{json .HostConfig.PortBindings}} {{json .NetworkSettings.Ports}}' "$c")
-    priv=$(docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.PublishAllPorts}}' "$c")
+    priv=$(docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.PublishAllPorts}} {{json .HostConfig.SecurityOpt}}' "$c")
     mounts=$(docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Source}}->{{.Destination}} {{end}}' "$c")
-    sock=$(docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$c" | grep -c 'docker.sock' || true)
+    cp=$(docker inspect -f '{{.State.Pid}}' "$c")
     if [[ $c == "${dbid:0:12}"* ]]; then
       [[ $mode == none ]] || die "$name network $mode"
       [[ $mounts == "bind:$MNT/db/pgdata->/var/lib/postgresql/data " ]] || die "$name mounts: $mounts"
@@ -207,22 +242,32 @@ inspect() {
       [[ $mode == "container:$dbid" ]] || die "$name network $mode"
       [[ -z $mounts ]] || die "$name mounts: $mounts"
     fi
+    [[ $(readlink "/proc/$cp/ns/net") == "$dbns" ]] || die "$name in another network namespace"
     [[ $ports =~ ^(\{\}|null)\ (\{\}|null)$ ]] || die "$name ports $ports"
-    [[ $priv == 'false false' && $sock == 0 ]] || die "$name privileged/socket"
-    echo "isolated $name network=${mode%%:*} ports=none privileged=false socket=none mounts=${mounts:-none}"
+    [[ $priv == 'false false '* && $priv == *'"no-new-privileges'* ]] || die "$name privileged/no-new-privileges: $priv"
+    [[ $mounts != *docker.sock* && $mounts != *containerd* ]] || die "$name has a daemon socket"
+    echo "isolated $name netns=$dbns network=${mode%%:*} ports=none privileged=false no-new-privileges mounts=${mounts:-none}"
+    n=$((n + 1))
   done
+  ((n == 5)) || die "expected 5 containers, found $n"
   for u in edge static; do
-    local mp; mp=$(systemctl show -p MainPID --value "wai-$ID-$u")
-    [[ $(readlink "/proc/$mp/ns/net") == $(readlink "/proc/$(pid)/ns/net") ]] || die "$u not in the stack namespace"
-    grep -q "/$SLICE/" "/proc/$mp/cgroup" || die "$u not in slice"
-    echo "isolated host process $u: stack namespace, slice $SLICE, uid $(stat -c %u "/proc/$mp")"
+    local mp; mp=$(systemctl show -p MainPID --value "wai$ID-$u")
+    [[ $mp =~ ^[1-9][0-9]*$ ]] || die "$u not running"
+    [[ $(readlink "/proc/$mp/ns/net") == "$dbns" ]] || die "$u not in the stack namespace"
+    [[ $(stat -c %u "/proc/$mp") == "$OWNER_UID" ]] || die "$u not running as the test user"
+    grep -q '^NoNewPrivs:[[:space:]]*1' "/proc/$mp/status" || die "$u without no_new_privs"
+    grep -q '^CapEff:[[:space:]]*0000000000000000' "/proc/$mp/status" || die "$u has capabilities"
+    [[ $(awk '/^Groups:/{print NF-1}' "/proc/$mp/status") == 0 || $(awk '/^Groups:/{print $2}' "/proc/$mp/status") == "$OWNER_GID" ]] || die "$u has supplementary groups"
+    echo "isolated host process $u: netns=$dbns uid=$OWNER_UID no_new_privs caps=0 no supplementary groups"
   done
 }
 
 case ${1:-} in
   pull) pull ;;
   up) up; host_services ;;
+  restart-edge) start_host edge; wait_edge; echo "edge restarted" ;;
+  as-user) shift; as_user "$@" ;;
   inspect) inspect ;;
   in-ns) shift; in_ns "$@" ;;
-  *) die "usage: stack.sh pull|up|inspect|in-ns <cmd...>" ;;
+  *) die "usage: stack.sh pull|up|inspect|restart-edge|in-ns <cmd...>|as-user <cmd...>" ;;
 esac

@@ -39,18 +39,32 @@ export function evaluate({ event, live, runs, runId, runAttempt, expect = EXPECT
   need(live?.pr?.base?.sha === pr?.base?.sha, 'live base moved since the label');
   need(live?.pr?.head?.ref === expect.branch && live?.pr?.head?.repo?.full_name === expect.repo, 'live head branch changed');
   need(Array.isArray(live?.pr?.labels) && live.pr.labels.some((l) => l?.name === `wai-staging-${head}`), 'label no longer on PR');
-  // Once per SHA: any EARLIER run (lower id) of this workflow for this head that was not skipped blocks, whatever its
-  // state. Later runs wait on the job concurrency group and are rejected by their own guard when they see this one.
-  need(Array.isArray(runs?.workflow_runs) && Number.isSafeInteger(runs.total_count), 'run list missing');
+  // Once per SHA, independent of id order: every listed run must be a well-formed run of this workflow for this
+  // head. The current run must be listed as in_progress, attempt 1. Any OTHER run that has executed (in_progress,
+  // or completed with any conclusion except skipped) blocks. Runs that never started (queued/pending/waiting/
+  // requested) do not block this run; they are rejected by their own guard once this run is listed. Unknown
+  // states fail closed.
+  need(Array.isArray(runs?.workflow_runs) && Number.isSafeInteger(runs?.total_count), 'run list missing');
   if (Array.isArray(runs?.workflow_runs)) {
     need(runs.total_count === runs.workflow_runs.length && runs.total_count <= 100, 'run list incomplete');
-    need(runs.workflow_runs.some((r) => r?.id === runId), 'current run not listed');
-    const others = runs.workflow_runs.filter((r) => !(Number.isSafeInteger(r?.id) && r.id >= runId));
-    for (const r of others) {
-      need(r?.head_sha === head, `run ${r?.id} has a different head`);
-      need(r?.path === expect.workflow || r?.path?.startsWith(`${expect.workflow}@`), `run ${r?.id} from another workflow`);
-      need(r?.status === 'completed' && r?.conclusion === 'skipped', `earlier run ${r?.id} for this head (${r?.status}/${r?.conclusion}): once per SHA`);
+    const NOT_STARTED = new Set(['queued', 'pending', 'waiting', 'requested']);
+    let current = 0;
+    for (const r of runs.workflow_runs) {
+      const tag = `run ${r?.id}`;
+      need(Number.isSafeInteger(r?.id) && r.id > 0, `${tag}: invalid id`);
+      need(r?.head_sha === head, `${tag}: different head`);
+      need(r?.path === expect.workflow || r?.path?.startsWith(`${expect.workflow}@`), `${tag}: other workflow`);
+      need(r?.event === 'pull_request', `${tag}: event ${r?.event}`);
+      if (r?.id === runId) {
+        current++;
+        need(r.status === 'in_progress' && r.run_attempt === 1, `${tag}: current run not in_progress attempt 1`);
+        continue;
+      }
+      if (r?.status === 'completed' && r?.conclusion === 'skipped') continue;
+      if (NOT_STARTED.has(r?.status)) continue;
+      f.push(`${tag} for this head already executed or unknown (${r?.status}/${r?.conclusion}): once per SHA`);
     }
+    need(current === 1, 'current run not listed exactly once');
   }
   return f;
 }
