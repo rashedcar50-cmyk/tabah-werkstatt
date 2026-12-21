@@ -5,10 +5,7 @@ function newWorkshopModal(){
     <div class="field"><label>${t('country')}</label><select id="nwCountry"><option value="DE">Deutschland</option><option value="AT">Österreich</option><option value="CH">Schweiz</option><option value="ES">España</option><option value="NL">Nederland</option></select></div>
     <div class="field"><label>${t('currency')}</label><input id="nwCur" value="EUR"></div>
     <div class="field span2"><label>${t('address')}</label><input id="nwAddr"></div>
-    <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'اسم المستخدم للورشة':'Benutzername der Werkstatt'}</label><input id="nwUser" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60"></div>
-    <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'كلمة السر (4 على الأقل)':'Passwort (mind. 4 Zeichen)'}</label><input id="nwPin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></div>
-    <div class="field span2"><div class="hint">${((db.settings||{}).uiLang==='ar')?'بتعطي الورشة اسم المستخدم وكلمة السر بنفسك، وما بينبعت أي إيميل. بدونهم بينبعت للورشة إيميل دعوة متل قبل.':'Benutzername und Passwort geben Sie der Werkstatt selbst; es wird keine E-Mail gesendet. Ohne sie bekommt die Werkstatt wie bisher eine Einladung per E-Mail.'}</div></div>
-    <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${((db.settings||{}).uiLang==='ar')?'مع اسم مستخدم: اختياري، بس لازم لحساب Teiltool (عليه بتوصل الفواتير).':'Mit Benutzername freiwillig; nötig für das Teiltool-Konto (dorthin gehen die Rechnungen).'} ${t('wsEmailHint')}</div></div>
+    <div class="field span2"><label>${t('wsEmail')}</label><input id="nwEmail" type="email" dir="ltr" autocomplete="off" placeholder="werkstatt@example.de"><div class="hint">${((db.settings||{}).uiLang==='ar')?'بعد «حفظ» بتكتب اسم المستخدم وكلمة السر وبتبعتهم للورشة على هالإيميل. هون ما بينبعت شي. عليه كمان بتوصل فواتير Teiltool.':'Nach «Speichern» tragen Sie Benutzername und Passwort ein und senden sie an diese E-Mail. Hier wird noch nichts gesendet. Dorthin gehen auch die Teiltool-Rechnungen.'}</div></div>
     ${window.WP&&WP.Features?`<div class="field span2"><label>${((db.settings||{}).uiLang==='ar')?'أقسام البرنامج لهالورشة':'Bereiche dieser Werkstatt'}</label>${WP.Features.pickerHtml([],'nwf')}</div>`:''}
     ${window.WP&&WP.TTKonto?`<div class="field span2">${WP.TTKonto.fieldsHtml('nwtk')}<div class="hint">${((db.settings||{}).uiLang==='ar')?'بيُفتح بإيميل الورشة فوق، بس لما يكون في إيميل.':'Wird mit der E-Mail der Werkstatt oben angelegt (nur mit E-Mail).'}</div></div>`:''}
     <div class="field span2"><div class="login-fail" id="nwErr" role="alert"></div></div>
@@ -37,7 +34,8 @@ function newWorkshopModal(){
       try{
         // Owner 20.12.2026: the sections the owner ticked (js/workshop-features.js); Teiltool is always there.
         const features=(window.WP&&WP.Features)?WP.Features.readPicker('nwf'):null;
-        const body={name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features};
+        // Owner 21.12.2026: no invitation mail; user name and password come in the next dialog (WP.TTKonto.accessModal).
+        const body={name:brand||name,email,country:$('#nwCountry').value,currency:$('#nwCur').value.trim()||'EUR',features,invite:false};
         if(uname){ body.username=uname; body.pin=upin; }
         const r=await window.supabaseClient.functions.invoke('workshop-admin',{body});
         res=r.data; if(r.error){ err='offline'; try{ const j=await r.error.context.json(); err=j.error||err; }catch(e){} }
@@ -53,6 +51,14 @@ function newWorkshopModal(){
         showErr(err==='email_in_use'?'wsEmailUsed':err==='forbidden'?'wsNotAllowed':'wsCloudFail'); const e=$('#nwErr'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); return; }
       audit('workshop.create', brand||name);
       closeModal();
+      if(res.needsCredentials && window.WP && WP.TTKonto && WP.TTKonto.accessModal){
+        const arN=((db.settings||{}).uiLang==='ar'), who=esc(brand||name);
+        const tt=shop?`<div class="${shop.ok?'alert ok':'alert'}" style="margin:8px 0"><b>${shop.ok?'✓ ':'⚠ '}</b>${WP.TTKonto.resultText(shop)}</div>`:'';
+        WP.TTKonto.accessModal({title:arN?'ورشة جديدة':'Neue Werkstatt', companyId:res.companyId, name:brand||name, email,
+          intro:`<div class="alert ok" style="margin:8px 0"><b>✓ </b>${arN?'انعملت ورشة جديدة «'+who+'». ما انبعت شي لسا.':'Neue Werkstatt „'+who+'“ angelegt. Es wurde noch nichts gesendet.'}</div>${tt}`,
+          onDone:()=>{ if(typeof render==='function') try{ render(); }catch(e){} }});
+        return;
+      }
       { const ar=((db.settings||{}).uiLang==='ar'), T=(de,a)=>ar?a:de, who=esc(brand||name), em=esc(email);
         // Owner 17.12.2026: the dialog closes and a clear confirmation says whether the mail went out.
         const msg=res.credentials?T('Werkstatt „'+who+'“ angelegt. Anmeldung mit Benutzername „'+esc(res.username||uname)+'“ und dem Passwort, das Sie eingegeben haben. Es wurde keine E-Mail gesendet.','انعملت الورشة «'+who+'». الدخول باسم المستخدم «'+esc(res.username||uname)+'» وكلمة السر اللي كتبتها. ما انبعت أي إيميل.')

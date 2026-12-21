@@ -199,12 +199,18 @@ Deno.serve(async (req) => {
 
   // Owner 20.12.2026: the owner gives the workshop a user name and a password himself. No mail is sent; the
   // e-mail is optional (without one the login gets an internal address nobody can receive mail at).
-  if (uname || pin) {
+  // Owner 21.12.2026 (invite: false): the workshop is created without any mail; right after, the owner types the
+  // user name and password in the confirmation dialog (action "credentials") and sends them himself.
+  const noInvite = body.invite === false;
+  if (uname || pin || noInvite) {
     if (name.length < 2 || (email && !EMAIL.test(email))) return reply(400, { error: 'input' });
-    if (!normName(uname) || normName(uname).length > MAX_NAME) return reply(400, { error: 'username' });
-    if (!pinOk(pin)) return reply(400, { error: 'pin' });
-    const { data: taken } = await admin.from('login_names').select('user_id').eq('name_norm', normName(uname)).limit(1);
-    if (taken && taken.length) return reply(409, { error: 'username_taken' });
+    const withLogin = !!(uname || pin);
+    if (withLogin && (!normName(uname) || normName(uname).length > MAX_NAME)) return reply(400, { error: 'username' });
+    if (withLogin && !pinOk(pin)) return reply(400, { error: 'pin' });
+    if (withLogin) {
+      const { data: taken } = await admin.from('login_names').select('user_id').eq('name_norm', normName(uname)).limit(1);
+      if (taken && taken.length) return reply(409, { error: 'username_taken' });
+    }
     if (email) {
       const { data: had } = await admin.rpc('auth_uid_by_email', { e: email });
       if (had) return reply(409, { error: 'email_in_use' });
@@ -232,12 +238,15 @@ Deno.serve(async (req) => {
     const { error: memErr } = await admin.from('company_memberships')
       .insert({ company_id: cid, user_id: made.user.id, role: 'manager', active: true });
     if (memErr) { await undo(); return reply(500, { error: 'membership' }); }
-    try {
-      if (!(await setName(admin, made.user.id, uname))) { await undo(); return reply(409, { error: 'username_taken' }); }
-      await setPin(admin, pepper, made.user.id, pin);
-    } catch { await undo(); return reply(500, { error: 'save' }); }
-    console.log('workshop_created_credentials', cid);
-    return reply(200, { companyId: cid, mailed: false, credentials: true, username: uname, email: email || '' });
+    if (withLogin) {
+      try {
+        if (!(await setName(admin, made.user.id, uname))) { await undo(); return reply(409, { error: 'username_taken' }); }
+        await setPin(admin, pepper, made.user.id, pin);
+      } catch { await undo(); return reply(500, { error: 'save' }); }
+    }
+    console.log('workshop_created_credentials', cid, withLogin ? 'login' : 'later');
+    return reply(200, { companyId: cid, mailed: false, credentials: withLogin, needsCredentials: !withLogin,
+      username: withLogin ? uname : '', email: email || '' });
   }
 
   if (name.length < 2 || !EMAIL.test(email)) return reply(400, { error: 'input' });

@@ -165,6 +165,11 @@
   // Owner 20.12.2026: user name without rules (even a single dot), password at least 4 characters. No mail.
   function credentials(cid){
     const w=(state.list||[]).find(x=>x.id===cid)||{}, cur=((w.logins||[])[0]||{}).username||'';
+    // Owner 21.12.2026: same dialog as after creating a workshop -- save and send the access by mail on «send».
+    if(window.WP && WP.TTKonto && WP.TTKonto.accessModal){
+      return WP.TTKonto.accessModal({companyId:cid, name:w.name||cid, email:((w.logins||[])[0]||{}).email||'', username:cur,
+        intro:'<p><b>'+esc(w.name||cid)+'</b></p>', onDone:()=>load()});
+    }
     modal(L('wsaCred','Benutzername / Passwort'),`<div class="form-grid"><div class="field span2"><b>${esc(w.name||cid)}</b></div>
       <div class="field"><label>${L('wsaUser','Benutzername')}</label><input id="wsaUn" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" value="${esc(cur)}"></div>
       <div class="field"><label>${L('wsaPinNew','Neues Passwort (mind. 4 Zeichen, leer = bleibt)')}</label><input id="wsaPw" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
