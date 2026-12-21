@@ -59,10 +59,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs
+      - name: Stage A synthetic contracts
+        run: node --test tests/wai/stage-a/*.test.mjs
+      - name: Scan exact PR diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tests/wai/stage-a/scan.mjs "$BASE" "$HEAD_SHA"
       - name: Isolated mock tests
         run: |
           npm install --prefix "$RUNNER_TEMP/wai" --no-audit --no-fund deno@2.9.9 playwright-core@1.66.1
@@ -74,3 +85,4 @@ jobs:
           bash tests/wai/db.sh
           bash tests/wai/tls.sh
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/browser.cjs
+          CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/stage-a/browser.cjs

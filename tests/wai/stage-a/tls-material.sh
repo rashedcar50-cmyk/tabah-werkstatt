@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Synthetic per-run TLS material for the P1-8 harness: tls-material.sh <dir>
-# Public CA certificate 0644 (readable by every service UID); CA and server private keys 0600 root.
+# Synthetic per-run TLS material for the stage A: tls-material.sh <dir>
+# Public CA certificate 0644 (readable by every service UID); CA and server private keys 0600 owner.
 # Modes are set explicitly, so a restrictive umask (e.g. 077) cannot make the public CA unreadable.
 set -euo pipefail
+(( EUID != 0 )) || exit 1
+umask 077
 t=${1:?dir}
+mkdir -m 700 -- "$t"
 [[ -d $t && ! -L $t ]] || { echo "TLS: $t missing"; exit 1; }
 q() { openssl "$@" 2>/dev/null; }
 q req -x509 -new -newkey rsa:2048 -nodes -days 1 -subj '/CN=WAI harness CA' -addext basicConstraints=critical,CA:TRUE \

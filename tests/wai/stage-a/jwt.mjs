@@ -1,4 +1,4 @@
-// HS256 tokens for synthetic, per-run secrets (P1-8 harness). Never logged.
+// HS256 tokens for synthetic, per-run secrets (stage A). Never logged.
 import { createHmac } from 'node:crypto';
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 export function sign(secret, payload) {
