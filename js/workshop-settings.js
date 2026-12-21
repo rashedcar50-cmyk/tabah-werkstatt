@@ -207,8 +207,8 @@ function settings(){
  <div class="field"><label>Amtsgericht</label><input id="wcourt" value="${esc(w.workshopCourt||'')}"></div>
  <div class="field"><label>${t('ownerGf')}</label><input id="wowner" value="${esc(w.workshopOwner||'')}"></div>
  <div class="field span2" style="margin-top:8px"><b>${((db.settings||{}).uiLang==='ar')?'بيانات الدخول لحسابك':'Anmeldedaten Ihres Kontos'}</b><div class="hint">${((db.settings||{}).uiLang==='ar')?'لتغيير اسم المستخدم أو كلمة السر اكتب كلمة السر الحالية أول.':'Zum Ändern von Benutzername oder Passwort zuerst das aktuelle Passwort eingeben.'}</div></div>
- <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'اسم المستخدم':'Benutzername'}</label><input id="loginUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="${((db.settings||{}).uiLang==='ar')?'عم يتحمّل …':'wird geladen …'}"></div>
- <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'كلمة السر الحالية':'Aktuelles Passwort'}</label><input id="curpass" type="password" autocomplete="current-password" placeholder="${((db.settings||{}).uiLang==='ar')?'لازمة لأي تغيير':'nötig für jede Änderung'}"></div>
+ <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'اسم المستخدم':'Benutzername'}</label><div style="display:flex;gap:6px"><input id="loginUser" name="ws-login-name" autocomplete="off" data-lpignore="true" data-1p-ignore="true" readonly autocapitalize="off" spellcheck="false" maxlength="60" style="flex:1" placeholder="${((db.settings||{}).uiLang==='ar')?'عم يتحمّل …':'wird geladen …'}"><button type="button" class="btn small" id="loginUserEdit">${((db.settings||{}).uiLang==='ar')?'تعديل':'Ändern'}</button></div></div>
+ <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'كلمة السر الحالية':'Aktuelles Passwort'}</label><input id="curpass" type="password" name="ws-current-pass" autocomplete="current-password" readonly placeholder="${((db.settings||{}).uiLang==='ar')?'لازمة لأي تغيير – اكبس هون':'nötig für jede Änderung – hier tippen'}"></div>
  <div class="field"><label>${t('newPass')}</label><input id="newpass" type="password" autocomplete="new-password" placeholder="${t('passUnchanged')}"></div>
  <div class="field"><label>&nbsp;</label><button type="button" class="btn" id="loginSave">${((db.settings||{}).uiLang==='ar')?'تغيير بيانات الدخول':'Anmeldedaten ändern'}</button></div>
  <div class="field span2"><div class="login-fail" id="newpassMsg" role="alert"></div></div>
@@ -241,8 +241,9 @@ function settings(){
    WP.CloudAuth.myLogin().then(r=>{
      const x=$('#loginUser'); if(!x) return;
      const v=(r&&r.ok)?String(r.username||''):'';
-     x.placeholder=v?'':LT('noch keiner – hier festlegen','ما في لسا – اكتبه هون');
-     if(document.activeElement!==x && x.value===x.defaultValue){ x.value=v; x.defaultValue=v; }
+     x.placeholder=v?'':LT('noch keiner – «Ändern» drücken','ما في لسا – اكبس «تعديل»');
+     // Owner 21.12.2026: Chrome had put the owner's own saved e-mail here. The field shows only what the server says.
+     if(x.readOnly){ x.value=v; x.defaultValue=v; }
    });
  }
  function loginChanged(){
@@ -278,6 +279,8 @@ function settings(){
    const mc=$('#mcancel'); if(mc) mc.style.display='none';
  }
  if($('#loginSave')) $('#loginSave').onclick=()=>changeLoginNow();
+ if($('#loginUserEdit')) $('#loginUserEdit').onclick=()=>{ const x=$('#loginUser'); if(!x) return; x.readOnly=false; x.focus(); try{ x.select(); }catch(e){} };
+ if($('#curpass')){ const cp=$('#curpass'); const open=()=>{ if(cp.readOnly){ cp.readOnly=false; cp.value=''; } }; cp.addEventListener('focus',open); cp.addEventListener('pointerdown',open); }
  if($('#itplPrev')) $('#itplPrev').onclick=()=>{ if(window.WP && WP.InvoiceLayouts) WP.InvoiceLayouts.preview($('#itpl').value); };
  $('#saveset').onclick=()=>{
   try{
