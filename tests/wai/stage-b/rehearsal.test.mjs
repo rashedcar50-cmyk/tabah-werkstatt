@@ -123,7 +123,9 @@ test('phase abort and late completion cannot pass', async () => {
 test('six pins agree with docs, exact migration chain and tamper rejection', async () => {
   const { readFileSync } = await import('node:fs');
   const doc = readFileSync(new URL('../../../docs/werkstatt-ai-p1.md', import.meta.url), 'utf8');
-  assert.equal(migrations().length, 25);
+  const chain = migrations();
+  assert.equal(chain.length, 26);
+  assert.deepEqual(chain.slice(-2).map((f) => f.name), ['0025_saved_logins.sql', '0026_werkstatt_ai_mock.sql']);
   assert.equal(pins.reduce((n, p) => n + p.compressed, 0), 1459989551);
   for (const p of pins) assert.ok(doc.includes(p.repo + ':' + p.tag + ' | ' + p.index + ' | ' + p.amd64));
   await assert.rejects(verifyBundle(() => []), /digest/);

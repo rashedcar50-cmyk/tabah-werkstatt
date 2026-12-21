@@ -63,7 +63,7 @@ try {
     assert.ok(source.includes(stop));
     await setup.unsafe(source.split(stop)[0] + 'commit;');
   }
-  await setup.unsafe(await migration('0025_werkstatt_ai_mock'));
+  await setup.unsafe(await migration('0026_werkstatt_ai_mock'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(
       sql.begin(async (tx) => {
