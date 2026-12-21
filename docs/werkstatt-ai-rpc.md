@@ -52,10 +52,12 @@ driver experiment cannot answer that question for the managed worker.
 
 ## Capacity and failure
 
-At most 16 active ledger workflows per worker, one RPC at a time per workflow.
-This bounds concurrent RPCs to 16 times the worker count. It does not bound the
-hosted worker count, gateway load or DB sessions. Before any trial measure and
-bound the actual gateway, statement timeouts and REST pool separately. A full
+Each worker admits at most 16 workflows after parsing and before starting
+GoTrue. One slot covers Auth and all sequential ledger calls through settlement
+and the final status read. The handler forwards cancellation to Auth and stops
+waiting on abort even if the transport never settles. Late Auth success cannot
+start ledger work. A slot held by an in-flight ledger operation stays occupied
+through its bounded completion so uncertainty accounting still runs. A full
 worker returns 503 with Retry-After 2. No automatic retries. Each fetch has a
 3.5 s deadline including response body, SQL lock waits are capped at 2 s,
 the caller deadline is 25 s. A late reservation can still commit. Known
@@ -71,6 +73,37 @@ locks global then tenant and repeats checks under READ COMMITTED. SQL checks
 the mock tariff and model-specific maximum, rolling user rate, active limits,
 both monetary and turn caps and Berlin period. Settlement only moves the actor's
 own reserved row once. Revocation prevents new work while accounting remains possible.
+
+## Limits outside the worker · required before TEST
+
+* With W active isolates the handler admits up to 16 × W workflows. This gives
+  no request-rate limit, fairness or guarantee that downstream work stops on
+  cancellation. It excludes gateway verification and inbound body processing.
+  Establish a hard worker ceiling, per-source and aggregate burst, sustained
+  rate, body, concurrency and timeout limits at ingress. Measure Auth, REST pool
+  and SQL headroom with other workloads accounted for. Bound each route within
+  its verified allocation including cancellations, cold starts and recovery.
+  Do not assume a safe W or raise shared limits to pass a load test.
+* Direct REST calls never enter this worker. Anonymous callers lack execution
+  rights, but gateway parsing and JWT checks still cost work. An authenticated
+  caller can force REST and SQL work before a valid proof exists. Even a rejected
+  MAC can require a signer lookup and HMAC. The SQL envelope limit applies after
+  HTTP parsing. The 40-call throttle counts signed admissions only. Require
+  independent limits before JWT verification and per verified actor before RPC,
+  including direct REST and batch requests. Verify bounded rejection, recovery
+  and no ledger changes at both paths. If enforcement is unavailable, keep HOLD.
+* The proof table retains actor UUID, nonce and expiry. Expiry ends validity,
+  not storage. Only a subsequent eligible operation by that actor purges expired
+  rows. Inactive principals can leave rows indefinitely, and the throttle table
+  retains its own actor row. There is no global retention bound. Before TEST,
+  approve a retention period and capacity alarm. Verify a separate operator
+  process can prune expired proofs in bounded indexed batches after a safe clock
+  margin, including inactive users, without touching live nonces, active throttle
+  windows, ledger rows or quarantined charges. No cleanup grant or job is added.
+* Require independent review of the exact deployed SHA and unchanged bootstrap,
+  signing-key custody, effective role memberships and ACLs, and trace, error and
+  backup redaction. Verify no JWT, capability, key or message reaches logs.
+  Use only separately authorized isolated fixtures and cover every gate below.
 
 ## Independent evidence still required
 

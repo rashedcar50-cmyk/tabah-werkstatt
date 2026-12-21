@@ -84,12 +84,13 @@ async function chat(deps, b, token, signal) {
   signal.throwIfAborted();
   parse(b);
 
-  const user = await deps.verify(token, signal);
-  if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
-  signal.throwIfAborted();
+  // Bound Auth and the subsequent ledger calls with the same worker slot.
   const leave = deps.enter?.();
   if (leave === null) fail('BUSY');
   try {
+    const user = await Promise.race([deps.verify(token, signal), aborted(signal)]);
+    if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
+    signal.throwIfAborted();
     const db = deps.forUser ? deps.forUser(token, user) : deps.db;
     return await admitted({ ...deps, db }, b, user, signal);
   } finally {
