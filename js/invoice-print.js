@@ -4,7 +4,7 @@ function workshopInfo(){
   return {
     brand: (typeof stripTstToken==='function'?stripTstToken(s.workshopBrand):s.workshopBrand) || 'TABAH AUTO',
     name: (typeof stripTstToken==='function'?stripTstToken(s.workshopName||session?.company?.name||''): (s.workshopName || session?.company?.name || '')),
-    country: s.workshopCountry||'',
+    country: s.workshopCountry||'DE',   // owner 21.12.2026: Germany unless the workshop entered another country
     address: s.workshopAddress || '',
     phone: s.workshopPhone || '',
     email: s.workshopEmail || '',
@@ -273,7 +273,8 @@ function metaTbl(m){
 }
 function buildWorkshopRechnung(x){
   const m=invoiceModel(x);
-  const tpl=workshop().invoiceTpl||db.settings.invoiceTpl||'modern';
+  // Owner 21.12.2026: the chosen design (invoiceLayout) really changes the invoice; the old invoiceTpl never did.
+  const tpl=invoiceLayoutId(window.__wpLayoutPreview||workshop().invoiceLayout);
   const {w,cust}=m;
   const logo=window.WP_INVOICE_LOGO||'logo-invoice.jpg';
   // Only the company's own workshop prints the TABAH AUTO logo and team
@@ -291,7 +292,7 @@ function buildWorkshopRechnung(x){
   // room for the company footer; in print the footer is fixed to the bottom
   // of EVERY page, on screen (preview, PDF, saved file) it sits at the
   // bottom of an A4 sheet. Styles: js/print.js.
-  return `<div class="rechnung tpl-tabah" dir="ltr" lang="de"><table class="pg"><tbody><tr><td><div class="rh-main">
+  return `<div class="rechnung tpl-tabah tpl-${tpl}" dir="ltr" lang="de"><table class="pg"><tbody><tr><td><div class="rh-main">
       ${head}
       ${(!x.stornoOf)?`<div class="rh-title" style="margin:8px 0 0;font-weight:700;font-size:20px">${x.lifecycle==='draft'&&!x.number?'ENTWURF – noch keine Rechnung (die Nummer wird beim Ausstellen vergeben)':(x.type==='Barverkauf'?'Barverkauf / Rechnung':'Rechnung')+' Nr. '+esc(x.number||'')}</div>`:''}
       ${x.stornoOf?`<div class="rh-storno" style="margin:6px 0 10px;font-weight:700;font-size:15px">Stornorechnung Nr. ${esc(x.number||'')} zur Rechnung Nr. ${esc(x.stornoOfNumber||'')}${x.stornoOfDate?' vom '+deDate(x.stornoOfDate):''}</div>`:''}
@@ -300,3 +301,91 @@ function buildWorkshopRechnung(x){
       ${posTable(m.filled)}${totBlock(m)}${thanks}</div></td></tr></tbody><tfoot><tr><td><div class="pg-space"></div></td></tr></tfoot></table>${footBlock(w)}</div>`;
 }
 
+
+/* Invoice designs (owner 21.12.2026): the four earlier names plus five new ones. Same content and layout of
+   the legal data; only colours, lines, letterhead and type change. "werkstatt" is the look every invoice had. */
+const INVOICE_LAYOUTS=[
+  {id:'werkstatt', de:'Werkstatt – wie Ihre jetzige Rechnung (Blau/Orange)', ar:'ورشة — مثل فاتورتكم الحالية (أزرق/برتقالي)', css:''},
+  {id:'modern', de:'Modern – Schwarz und Gold', ar:'حديث — شريط أسود وذهبي', css:`
+    .tpl-modern .ta-rule{border-top:6px solid #111;border-bottom:2px solid #C9A227}
+    .tpl-modern .ta-brand-text,.tpl-modern .rh-title{color:#111}
+    .tpl-modern .pos-tbl th{background:#111;color:#E6C55A}
+    .tpl-modern .grand{border-top-color:#C9A227}
+    .tpl-modern .rh-foot{border-top:2px solid #C9A227}`},
+  {id:'classic', de:'Klassisch – formeller blauer Rahmen', ar:'كلاسيكي — إطار أزرق رسمي', css:`
+    .tpl-classic .rh-main{border:1.5px solid #1F4E9A;padding:6mm 7mm}
+    .tpl-classic .ta-head,.tpl-classic .rh-title,.tpl-classic .ta-brand-text{text-align:center}
+    .tpl-classic .ta-logo{margin:0 auto}
+    .tpl-classic .ta-rule{border-top:1px solid #1F4E9A;border-bottom:1px solid #1F4E9A}
+    .tpl-classic .ta-brand-text,.tpl-classic .rh-title{color:#1F4E9A}
+    .tpl-classic .pos-tbl th{background:#1F4E9A}`},
+  {id:'atelier', de:'Atelier – große Überschrift', ar:'أتيليه — عنوان عريض', css:`
+    .tpl-atelier .ta-head,.tpl-atelier .ta-brand-text{text-align:center}
+    .tpl-atelier .ta-logo{margin:0 auto}
+    .tpl-atelier .ta-brand-text{font-size:34pt;text-transform:uppercase;letter-spacing:.14em;color:#111}
+    .tpl-atelier .ta-rule{border-top:3px solid #111;border-bottom:0}
+    .tpl-atelier .rh-title{font-size:24px;text-transform:uppercase;letter-spacing:.08em;color:#111}
+    .tpl-atelier .pos-tbl th{background:#fff;color:#111;border-bottom:2px solid #111}`},
+  {id:'schlicht', de:'Schlicht – Schwarzweiß, ideal für S/W-Drucker', ar:'بسيط — أسود وأبيض، مناسب للطابعة العادية', css:`
+    .tpl-schlicht .ta-brand-text,.tpl-schlicht .rh-title{color:#111}
+    .tpl-schlicht .ta-rule{border-top:1px solid #111;border-bottom:0}
+    .tpl-schlicht .pos-tbl th{background:transparent;color:#111;border-top:1.5px solid #111;border-bottom:1.5px solid #111}
+    .tpl-schlicht .pos-tbl td{border-bottom:1px solid #ddd}`},
+  {id:'kompakt', de:'Kompakt – kleinere Schrift, mehr Positionen pro Seite', ar:'مضغوط — خط أصغر وبنود أكتر بالصفحة', css:`
+    .tpl-kompakt{font-size:11px}
+    .tpl-kompakt .ta-logo{max-height:24mm}
+    .tpl-kompakt .ta-brand-text{font-size:20pt;padding:2mm 0 1mm}
+    .tpl-kompakt .rh-grid{margin:4mm 0 5mm}
+    .tpl-kompakt .rh-cust{font-size:11.5px}
+    .tpl-kompakt .meta-tbl{font-size:10.5px}
+    .tpl-kompakt .pos-tbl th,.tpl-kompakt .pos-tbl td{padding:3px 5px;font-size:10.5px}
+    .tpl-kompakt .rh-tot{margin-top:4mm;font-size:11.5px}
+    .tpl-kompakt .rh-thanks{margin:5mm 0 2px;font-size:11px}`},
+  {id:'gruen', de:'Natur – Grün', ar:'طبيعة — أخضر', css:`
+    .tpl-gruen .ta-brand-text,.tpl-gruen .rh-title{color:#1B5E20}
+    .tpl-gruen .ta-rule{border-top:3px solid #1B5E20;border-bottom:2px solid #8BC34A}
+    .tpl-gruen .pos-tbl th{background:#1B5E20}
+    .tpl-gruen .pos-tbl tbody tr:nth-child(even) td{background:#F1F8E9}
+    .tpl-gruen .grand{border-top-color:#1B5E20;color:#1B5E20}`},
+  {id:'rot', de:'Sport – Anthrazit und Rot', ar:'رياضي — رمادي غامق وأحمر', css:`
+    .tpl-rot .ta-brand-text,.tpl-rot .rh-title{color:#B71C1C}
+    .tpl-rot .ta-rule{border-top:5px solid #263238;border-bottom:3px solid #B71C1C}
+    .tpl-rot .pos-tbl th{background:#263238;border-bottom:3px solid #B71C1C}
+    .tpl-rot .grand{border-top:2px solid #B71C1C}`},
+  {id:'elegant', de:'Elegant – Serifenschrift, Grau', ar:'أنيق — خط كلاسيكي ورمادي', css:`
+    .tpl-elegant{font-family:Georgia,'Times New Roman',serif}
+    .tpl-elegant .ta-head,.tpl-elegant .ta-brand-text{text-align:center}
+    .tpl-elegant .ta-logo{margin:0 auto}
+    .tpl-elegant .ta-brand-text{font-family:Georgia,serif;font-weight:400;letter-spacing:.2em;text-transform:uppercase;color:#333}
+    .tpl-elegant .ta-rule{border-top:1px solid #999;border-bottom:1px solid #999;height:2px}
+    .tpl-elegant .rh-title{font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:#333}
+    .tpl-elegant .pos-tbl th{background:#F3F3F3;color:#222;border-bottom:1px solid #999;font-weight:600}`}
+];
+function invoiceLayoutId(v){ return INVOICE_LAYOUTS.some(l=>l.id===v) ? v : 'werkstatt'; }
+function invoiceLayoutCss(){ return INVOICE_LAYOUTS.map(l=>l.css).join('\n'); }
+// A sample invoice in the chosen design, before saving (nothing is stored, no number is used).
+function previewInvoiceLayout(id){
+  const ar=((db.settings||{}).uiLang==='ar');
+  const day=new Date().toISOString().slice(0,10);
+  const pre=(typeof invoicePrefix==='function'?invoicePrefix():'DE');
+  const x={id:'layout-preview', number:'RE-'+pre+'-'+day.slice(0,4)+'-0001', date:day, serviceDate:day, type:'invoice', lifecycle:'issued',
+    lines:[{sku:'0 986 494 123',name:'Bremsbeläge Vorderachse',qty:1,price:48.9,tax:19},
+      {sku:'',name:'Arbeitswert: Bremsen vorne erneuern',qty:1.5,price:Number(workshop().hourlyRate||85),tax:19,labor:true},
+      {sku:'OC 90',name:'Ölfilter',qty:1,price:9.5,tax:19},{sku:'',name:'Motoröl 5W-30',qty:4.5,price:12.9,tax:19}],
+    snapshot:{customer:{name:'Max Mustermann',address:'Musterstraße 1, 21493 Schwarzenbek'},
+      vehicle:{plate:'RZ-AB 123',make:'VW',model:'Golf VII',vin:'WVWZZZAUZHW000000',km:'123456'}}};
+  let page='';
+  window.__wpLayoutPreview=invoiceLayoutId(id);
+  try{ page=printDocMarkup('invoices', null, buildWorkshopRechnung(x)); }
+  catch(e){ console.warn('layout preview',e); }
+  finally{ window.__wpLayoutPreview=null; }
+  const name=(INVOICE_LAYOUTS.find(l=>l.id===invoiceLayoutId(id))||{});
+  if(!page){ toast(ar?'المعاينة ما اشتغلت.':'Vorschau nicht möglich.'); return; }
+  modal((ar?'معاينة: ':'Vorschau: ')+esc(ar?name.ar:name.de),
+    `<div class="muted" style="margin-bottom:6px">${ar?'فاتورة تجريبية ببيانات ورشتك. ما بينحفظ شي.':'Musterrechnung mit Ihren Werkstattdaten. Es wird nichts gespeichert.'}</div>
+     <iframe id="layoutPrevFrame" title="Vorschau" style="width:100%;height:70vh;border:1px solid #ccd;border-radius:8px;background:#fff"></iframe>`,
+    ()=>closeModal(),'OK');
+  const mc=document.getElementById('mcancel'); if(mc) mc.style.display='none';
+  const f=document.getElementById('layoutPrevFrame'); if(f) f.srcdoc=page;
+}
+if(typeof window!=='undefined'){ window.WP=window.WP||{}; window.WP.InvoiceLayouts={list:INVOICE_LAYOUTS, css:invoiceLayoutCss, preview:previewInvoiceLayout, id:invoiceLayoutId}; }

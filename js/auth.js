@@ -95,6 +95,28 @@
     return {ok:true};
   }
 
+  // Owner 21.12.2026, settings «Anmeldung»: the user name of this login, and changing user name / password
+  // after the current password was checked on the server.
+  async function myLogin(){
+    const r = await pinAuth({action:'me'});
+    return r.ok ? {ok:true, username:String(r.data.username||'')} : {ok:false, error:(r.data&&r.data.error)||'offline'};
+  }
+  async function changeLogin(o){
+    const sb = client();
+    let email = '';
+    try{ const {data} = await sb.auth.getUser(); email = (data && data.user && data.user.email) || ''; }catch(e){}
+    const body = {action:'set', current:String((o&&o.current)||'')};
+    if(o && o.username) body.username = String(o.username);
+    if(o && o.pin) body.pin = String(o.pin);
+    const p = await pinAuth(body);
+    if(!p.ok) return {ok:false, error:(p.data&&p.data.error)||'offline', minutes:p.data&&p.data.minutes};
+    if(body.pin && email){
+      const again = await signInPin(email, body.pin);
+      if(!again.ok) return {ok:true, relogin:true};
+    }
+    return {ok:true};
+  }
+
   // Session restore: a browser that is still signed in (until "logout") does
   // not ask for the password again on every page load. getUser() asks the
   // SERVER whether the stored session is still valid -- a merely stored,
@@ -275,7 +297,7 @@
   }
 
   W.CloudAuth = {
-    cloudAuthAvailable, signInCloud, setPassword, signOutCloud, restoreCloudSession, loadMemberships,
+    cloudAuthAvailable, signInCloud, setPassword, myLogin, changeLogin, signOutCloud, restoreCloudSession, loadMemberships,
     changeCloudPassword, requestPasswordReset, isRecoveryLink, linkInfo,
     completePasswordReset, clearRecoveryParamsFromUrl, redirectBase,
     signupLinkToken, confirmSignup, registerWorkshop

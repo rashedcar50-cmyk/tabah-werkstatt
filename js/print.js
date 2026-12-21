@@ -122,8 +122,8 @@ function plainTextDoc(type, id){
   return (div.innerText || div.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function printDocMarkup(type, id){
-  const html = buildDocHTML(type, id);
+function printDocMarkup(type, id, htmlOverride){
+  const html = htmlOverride!=null ? htmlOverride : buildDocHTML(type, id);
   const ui=db.settings.uiLang||'de';
   const dl=docLang(); const ddr=(type==="invoices"&&dl==="de")?"ltr":((window.WP_RTL||[]).includes(ui)?"rtl":"ltr");
   return `<!doctype html><html lang="${type==="invoices"?dl:ui}" dir="${ddr}"><head><meta charset="utf-8"><title>TABAH AUTO</title>
@@ -179,11 +179,8 @@ function printDocMarkup(type, id){
       .rh-band{display:none}
       .rh-band .rh-doc{color:#fff}
       .rh-doc{font-size:26px;font-weight:800;letter-spacing:1px}
-      .tpl-classic{padding:0}
-      .tpl-classic .rh-top{display:block;text-align:center;margin-bottom:12px}
-      
-      .tpl-atelier .rh-split{display:block;text-align:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:16px}
-      
+      ${typeof invoiceLayoutCss==='function'?invoiceLayoutCss():''}
+
       h1{margin:0 0 8px}.meta{color:#555;margin-bottom:16px}
       table{width:100%;border-collapse:collapse}
     </style>
