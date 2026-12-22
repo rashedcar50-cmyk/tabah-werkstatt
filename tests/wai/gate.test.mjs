@@ -253,3 +253,111 @@ test('Maxi voice: a fitting voice per person, bounded retries, mute, fatal error
   assert.equal(made.at(-1).onresult, null);
   assert.equal(events.length, before, 'a closed page hears nothing more');
 });
+
+// ---- Maxi commands (stage 2): rights, confirmation, the workshop's own rows only ----
+test('Maxi commands: understood in German, Arabic and English, normal questions pass through', () => {
+  const A = load('../../js/maxi-actions.js');
+  const rows = {
+    vehicles: [{ id: 'v1', plate: 'HH-AB 123' }, { id: 'v2', plate: 'HH-AB 1234' }],
+    customers: [{ id: 'c1', name: 'Max Müller' }],
+  };
+  const cases = [
+    ['Neuer Termin morgen 10:30 für HH AB 123: Ölwechsel', 'appointment_create', { vehicleId: 'v1', date: '2026-12-23', time: '10:30', note: 'Ölwechsel' }],
+    ['سجل موعد بكرا الساعة 9 للسيارة HH-AB1234: تغيير زيت', 'appointment_create', { vehicleId: 'v2', date: '2026-12-23', time: '09:00', note: 'تغيير زيت' }],
+    ['book an appointment 2026-12-31 at 14 for HH-AB 123', 'appointment_create', { vehicleId: 'v1', date: '2026-12-31', time: '14:00', note: '' }],
+    ['Neuer Kunde Erika Beispiel, Tel 0176 5554443', 'customer_create', { name: 'Erika Beispiel', phone: '0176 5554443' }],
+    ['أضف زبون أحمد خالد هاتف 0176 5554443', 'customer_create', { name: 'أحمد خالد', phone: '0176 5554443' }],
+    ['Auftrag HH-AB 123 fertig', 'repair_status', { vehicleId: 'v1', status: 'ready' }],
+    ['افتح أمر إصلاح HH-AB 123: صوت بالفرامل', 'repair_create', { vehicleId: 'v1', complaint: 'صوت بالفرامل' }],
+    ['Kostenvoranschlag erstellen HH-AB 123 Teile 120,50 Arbeit 80', 'estimate_create', { vehicleId: 'v1', parts: 120.5, labor: 80 }],
+    ['Was kosten 2,5 Stunden Arbeit?', 'labor_cost', { hours: 2.5 }],
+    ['تقرير أرباح الشهر الماضي', 'report', { period: 'last' }],
+    ['offene Rechnungen', 'invoice_unpaid', {}],
+    ['Rechnung vorbereiten HH-AB 123', 'invoice_prepare', { vehicleId: 'v1' }],
+    ['Bestand knapp', 'stock_low', {}],
+    ['Teile suchen für HH-AB 123', 'parts_search', { vehicleId: 'v1' }],
+    ['مواعيد 24.12.', 'appointment_list', { date: '2026-12-24' }],
+    ['show customer Max Müller', 'customer_find', { query: 'Max Müller' }],
+  ];
+  for (const [text, tool, args] of cases) assert.deepEqual(A.parse(text, rows, '2026-12-22'), { tool, args }, text);
+  for (const text of ['Wie wechsle ich Bremsbeläge?', 'مرحبا ماكسي', 'What does P0420 mean?', '', 'x'.repeat(1001)]) {
+    assert.equal(A.parse(text, rows, '2026-12-22'), null, text);
+  }
+});
+test('Maxi commands: nothing is written before confirmation, rights are checked twice, sums are right', () => {
+  const A = load('../../js/maxi-actions.js');
+  const data = {
+    customers: [{ id: 'c1', name: 'Max Müller', phone: '0160 1234567' }],
+    vehicles: [{ id: 'v1', customerId: 'c1', plate: 'HH-AB 123', make: 'VW', model: 'Golf', km: 90000 }],
+    repairs: [{ id: 'r1', vehicleId: 'v1', status: 'working', complaint: 'Bremse', date: '2026-12-20' }],
+    appointments: [{ date: '2026-12-23', time: '10:30', tech: 'Mechaniker', vehicleId: 'v1' }],
+    invoices: [],
+    inventory: [{ sku: 'OF1', name: 'Ölfilter', qty: 1, minQty: 2 }, { sku: 'BB', name: 'Bremsbelag', qty: 9 }],
+    expenses: [{ date: '2026-12-05', net_amount: 100 }, { date: '2026-11-30', net_amount: 999 }],
+    purchases: [{ date: '2026-12-06', subtotal: 200 }],
+  };
+  const log = [];
+  const store = {
+    rows: (n) => data[n] || [],
+    add: (table, row) => log.push(['add', table, row]),
+    status: (r, s) => log.push(['status', r.id, s]),
+    invoice: (id) => log.push(['invoice', id]),
+    catalogue: (id) => log.push(['catalogue', id]),
+  };
+  let n = 0;
+  const ctx = (over = {}) => ({
+    lang: 'de', practice: false, store, today: '2026-12-22', now: '2026-12-22T10:00:00.000Z', can: () => true, canEdit: true,
+    companyId: 'a', userName: 'Tester', mechanic: 'Mechaniker', hourlyRate: 100, newId: (p) => p + ++n, kdNr: () => '1002',
+    orderNumber: () => 'A-7',
+    issued: () => [
+      { number: 'R1', date: '2026-12-03', net: 300, total: 357, parts: 200, labor: 100, paid: true },
+      { number: 'R2', date: '2026-12-10', net: 100, total: 119, parts: 0, labor: 100, paid: false },
+      { number: 'R0', date: '2026-11-10', net: 50, total: 59.5, parts: 50, labor: 0, paid: false },
+    ],
+    ...over,
+  });
+  const run = (text, c = ctx()) => A.plan(A.parse(text, data, c.today), c);
+  // Every writing command ends in a card, never in a write.
+  const writes = ['Neuer Kunde Erika Beispiel, Tel 0176 5554443', 'Neuer Termin morgen 11:00 für HH-AB 123', 'Auftrag anlegen HH-AB 123: Öl',
+    'Auftrag HH-AB 123 fertig', 'Kostenvoranschlag erstellen HH-AB 123 Teile 100 Arbeit 50', 'Rechnung vorbereiten HH-AB 123', 'Teile suchen für HH-AB 123'];
+  const cards = writes.map((text) => run(text));
+  for (const card of cards) assert.equal(card.type, 'confirm');
+  assert.deepEqual(log, []);
+  assert.ok(cards[4].lines.some((l) => l.includes('178,50 €')), 'estimate 150 net + 19 % = 178,50');
+  // Questions back instead of guesses, refusals instead of duplicates.
+  assert.equal(run('Neuer Termin morgen 10:30 für HH-AB 123').type, 'answer', 'slot taken');
+  assert.equal(run('Neuer Termin für HH-AB 123').type, 'ask');
+  assert.equal(run('Neuer Termin morgen 9:00').type, 'ask');
+  assert.equal(run('Neuer Kunde Max Müller').type, 'answer', 'customer exists');
+  assert.equal(run('Kostenvoranschlag erstellen HH-AB 123').type, 'ask');
+  // Rights: a mechanic reads orders, but neither customers of the books nor writes.
+  const mechanic = ctx({ can: (s) => ['repairs', 'appointments'].includes(s), canEdit: false });
+  assert.equal(run('offene Aufträge', mechanic).type, 'answer');
+  for (const text of ['offene Rechnungen', 'Bericht', 'Neuer Termin morgen 11:00 für HH-AB 123', 'Auftrag HH-AB 123 fertig']) {
+    assert.equal(run(text, mechanic).type, 'denied', text);
+  }
+  assert.deepEqual(A.apply(cards[1].action, mechanic).ok, false, 'apply checks the rights again');
+  assert.deepEqual(log, []);
+  // Apply writes exactly one row in the program's own shape.
+  assert.equal(A.apply(cards[1].action, ctx()).ok, true);
+  assert.deepEqual(log.pop(), ['add', 'appointments', { id: 'ap1', companyId: 'a', vehicleId: 'v1', customerId: 'c1', date: '2026-12-23', time: '11:00', tech: 'Mechaniker', note: '', status: 'confirmed' }]);
+  A.apply(cards[2].action, ctx());
+  const repair = log.pop()[2];
+  assert.deepEqual([repair.companyId, repair.status, repair.complaint, repair.number, repair.km, repair.tech], ['a', 'intake', 'Öl', 'A-7', 90000, 'Tester']);
+  A.apply(cards[3].action, ctx());
+  assert.deepEqual(log.pop(), ['status', 'r1', 'ready']);
+  A.apply(cards[5].action, ctx());
+  assert.deepEqual(log.pop(), ['invoice', 'r1']);
+  assert.match(A.apply(cards[0].action, ctx({ practice: true })).text, /^Probe, nichts gespeichert/);
+  // Numbers.
+  assert.match(run('Was kosten 2,5 Stunden Arbeit?').text, /250,00 € netto, 297,50 €/);
+  const report = run('Bericht').text;
+  for (const part of ['12/2026: 2 Rechnungen', 'netto 400,00 €', 'Teile 200,00 €', 'Arbeit 200,00 €', 'MwSt 76,00 €', 'brutto 476,00 €', 'Ausgaben netto 100,00 €', 'Wareneinkauf netto 200,00 €', 'Ergebnis 100,00 €']) {
+    assert.ok(report.includes(part), part + ' in ' + report);
+  }
+  assert.match(run('offene Rechnungen').text, /\(2\), zusammen 178,50 €/);
+  assert.match(run('Bestand knapp').text, /Ölfilter/);
+  assert.doesNotMatch(run('Bestand knapp').text, /Bremsbelag/);
+  for (const lang of ['ar', 'en', 'tr']) assert.ok(run('offene Aufträge', ctx({ lang })).text.length > 10);
+  assert.ok(run('Was kosten 2 Stunden Arbeit?', ctx({ lang: 'ar' })).text.includes('\u2066200,00 €\u2069'), 'amounts keep their order in Arabic');
+});

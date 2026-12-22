@@ -94,6 +94,9 @@
       hint.textContent = T(live ? 'hintLive' : 'hintMock');
     }
     setMode(false);
+    // Practice mode (default): commands run on a copy of the data and nothing is saved.
+    const modeRow = add(page, 'div', '', 'wai-mode');
+    const practice = add(modeRow, 'button', '', 'wai-face');
     const usage = add(page, 'small', '');
     // The conversation: earlier turns in the log, the running one below it. Memory only.
     const log = add(page, 'div', '', 'wai-log');
@@ -410,6 +413,105 @@
       note(T('attachNote'));
     };
     buttons();
+    // ---- Commands (js/maxi-actions.js): planned and run on this device, written only after confirmation ----
+    const acts = WP.MaxiActions, call = (name, ...a) => typeof W[name] === 'function' ? W[name](...a) : undefined;
+    const live = (name) => call('companyRows', name) || [];
+    let box = {};
+    const sandbox = {
+      rows: (name) => box[name] || (box[name] = live(name).map((x) => ({ ...x }))),
+      add(table, row) {
+        sandbox.rows(table).push(row);
+      },
+      status(r, s) {
+        r.status = s;
+      },
+      invoice() {},
+      catalogue() {},
+    };
+    const sync = { customers: 'upsertCustomerCloud', appointments: 'upsertAppointmentCloud', repairs: 'upsertRepairCloud' };
+    const real = {
+      rows: live,
+      add(table, row, detail) {
+        (db[table] = db[table] || []).push(row);
+        call('flushRows');
+        call(sync[table], row);
+        if (call('audit', 'maxi.' + table + '.create', detail) === undefined) call('save');
+      },
+      status(r, s) {
+        call('setRepairStatus', r.id, s);
+      },
+      invoice(rid) {
+        call('convertRepairToInvoice', rid);
+      },
+      catalogue(vid) {
+        WP.Katalog?.open(vid);
+      },
+    };
+    function actionCtx() {
+      const test = setting('maxiPractice') !== false;
+      return {
+        lang,
+        practice: test,
+        store: test ? sandbox : real,
+        today: call('todayISO') || new Date().toISOString().slice(0, 10),
+        now: new Date().toISOString(),
+        can: (section) => roleCan(section) === true,
+        canEdit: call('canEdit') === true,
+        companyId: company,
+        userName: owner.user?.name || '',
+        mechanic: call('t', 'mechanic') || 'Mechaniker',
+        hourlyRate: Number(call('workshop')?.hourlyRate || setting('hourlyRate') || 100),
+        newId: (prefix) => test ? 'maxi_' + crypto.randomUUID() : call('id', prefix),
+        kdNr: () => test ? '' : call('nextKdNr') || '',
+        orderNumber: () => test ? '' : call('nextAuftragNumber') || '',
+        issued: () => call('issuedInvoices') || live('invoices').filter((x) => x.number && x.lifecycle !== 'draft'),
+      };
+    }
+    function practiceText() {
+      const test = setting('maxiPractice') !== false;
+      practice.textContent = T(test ? 'practiceOn' : 'practiceOff');
+      practice.setAttribute('aria-pressed', String(!test));
+    }
+    practice.onclick = () => {
+      keep('maxiPractice', setting('maxiPractice') === false);
+      box = {};
+      practiceText();
+    };
+    practiceText();
+    // A recognised command never goes to the server. Reading answers at once, writing shows a card first.
+    function command(message) {
+      const ctx = actionCtx();
+      const intent = acts.parse(message, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
+      const result = intent && acts.plan(intent, ctx);
+      if (!result) return false;
+      flush();
+      add(log, 'div', message, 'wai-q');
+      input.value = '';
+      if (result.type !== 'confirm') {
+        note(result.text);
+        aloud(result.text);
+        return true;
+      }
+      const card = add(log, 'div', '', 'wai-confirm');
+      add(card, 'strong', result.title);
+      for (const line of result.lines) add(card, 'div', line);
+      if (result.note) add(card, 'small', result.note);
+      add(card, 'small', T(ctx.practice ? 'practiceOn' : 'practiceOff') + ' · ' + T('localNote'));
+      const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+      const finish = (text) => {
+        yes.remove();
+        no.remove();
+        if (current()) note(text);
+      };
+      yes.onclick = () => {
+        if (!current()) return;
+        yes.disabled = true;
+        finish(acts.apply(result.action, actionCtx()).text);
+      };
+      no.onclick = () => finish(T('cancelled'));
+      aloud(result.title + ' ' + T('confirmScreen'));
+      return true;
+    }
     let active = true, controller, pending, canRetry = false;
     const turns = []; // earlier turns of this page, memory only
     const same = () =>
@@ -463,6 +565,7 @@
       controller = null;
       pending = null;
       turns.length = 0;
+      box = {};
       clearTimeout(micTimer);
       if (recorder) {
         stopTracks(recorder.stream);
@@ -595,8 +698,10 @@
     stop.onclick = cancel;
     retry.onclick = () => run(canRetry ? 'send' : pending ? 'status' : 'usage');
     function submit() {
-      if (!current() || controller || pending || !navigator.onLine) return false;
+      if (!current() || controller || pending) return false;
       const message = input.value.trim();
+      if (message && command(message)) return true;
+      if (!navigator.onLine) return false;
       if (
         !message ||
         /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu
