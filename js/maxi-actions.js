@@ -443,6 +443,7 @@
     return result;
   }
   const plan = (intent, ctx) => shown(planRaw(intent, ctx), ctx), apply = (action, ctx) => shown(applyRaw(action, ctx), ctx);
-  WP.MaxiActions = { tools, parse, plan, apply };
+  const empty = (result, lang) => result.type === 'answer' && result.text === pack(lang).none;
+  WP.MaxiActions = { tools, parse, plan, apply, empty };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiActions;
 })(typeof window !== 'undefined' ? window : globalThis);

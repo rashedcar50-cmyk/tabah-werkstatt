@@ -451,6 +451,28 @@ const fs = require('node:fs');
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plans').isVisible(), false);
+      // ---- Phones: line breaks and invisible marks must not block a message, Enter sends (owner's iPhone) ----
+      {
+        await page.evaluate(() => { globalThis.mode = 'live'; globalThis.answerText = 'Radlager prüfen.'; });
+        const at = await page.evaluate(() => calls.length);
+        await input.fill('\u200fهناك صوت صرير\u200e عند الإطارات\n');
+        await input.press('Enter');
+        await page.waitForFunction((n) => calls.length === n + 1, at);
+        assert.equal(await page.evaluate(() => calls.at(-1).message), 'هناك صوت صرير عند الإطارات');
+        await page.waitForFunction(() => !document.querySelector('.wai textarea').disabled);
+        // No such record: with the live model the assistant answers instead of "nothing found".
+        await input.fill('عندي عطل بالسيارة');
+        await send.click();
+        await page.waitForFunction((n) => calls.length === n + 2, at);
+        await page.waitForFunction(() => !document.querySelector('.wai textarea').disabled);
+        // A number plate stays on the device.
+        await input.fill('Fahrzeug HH-XX 99');
+        await send.click();
+        await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => calls.length), at + 2);
+        start[0] = at + 2;
+        await page.evaluate(() => { globalThis.mode = undefined; globalThis.answerText = undefined; });
+      }
       // ---- Registration paper in the conversation: read, show, save only after the yes ----
       {
         await page.evaluate(() => {
