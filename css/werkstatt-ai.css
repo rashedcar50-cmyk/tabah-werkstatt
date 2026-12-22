@@ -1,0 +1,63 @@
+#content .wai {
+  max-width: 48rem;
+  margin: 1.5rem auto;
+  display: grid;
+  gap: 1rem;
+  color: var(--text);
+  background: var(--panel);
+  padding: clamp(1rem,4vw,2rem);
+  border-radius: 1rem;
+}
+.wai h1,
+.wai p {
+  margin: 0;
+}
+.wai header,
+.wai footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+}
+.wai header span {
+  margin-inline-start: auto;
+  border: 1px solid currentColor;
+  padding: .25rem .7rem;
+  border-radius: 2rem;
+  font-size: .88rem;
+}
+.wai label {
+  display: grid;
+  gap: .5rem;
+  font-weight: 600;
+}
+#content .wai textarea {
+  width: 100%;
+  min-height: 7rem;
+  resize: vertical;
+  line-height: 1.5;
+  padding: .8rem;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-weight: 400;
+}
+.wai output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  border-inline-start: 3px solid var(--pri);
+  padding-inline-start: 1rem;
+}
+.wai output:empty,
+.wai [hidden] {
+  display: none!important;
+}
+.wai button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.wai small {
+  font-size: .92rem;
+  line-height: 1.5;
+}

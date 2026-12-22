@@ -1,0 +1,2 @@
+[functions.werkstatt-ai]
+verify_jwt = true

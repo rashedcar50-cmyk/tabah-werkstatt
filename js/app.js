@@ -25,6 +25,7 @@ function nav(){
   ['inventory', t('inventory')],['employees', t('employees')],['expenses', t('expenses')],
   ['taxbook', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'المحاسبة الضريبية':'Steuerbuchhaltung'],
   ['journal', t('journal')],['cashbook', 'Kassenbuch'],['reports', t('reports')],['integrations', t('integrations')],
+  ...(WP.features?.werkstattAI===true ? [['werkstattai','Werkstatt AI']] : []),
   ['audit', t('audit')],['help', t('help')||'Hilfe'],['settings', t('settings')],['studio', t('studio')]
  ].concat(typeof isDev==='function'&&isDev()?[['workshops', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'الورش':'Werkstätten'],['shopAdmin', (t('shopAdmin')!=='shopAdmin'&&t('shopAdmin'))||'Shop'],['supplierOrders', (t('supplierOrders')!=='supplierOrders'&&t('supplierOrders'))||'Lieferantenbestellungen'],['wsOrders', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'طلبات الورش':'Werkstatt-Bestellungen']]:[]);
 }
@@ -69,7 +70,7 @@ function appLogo(){
   return own?{src:'logo-app.jpg',alt:'TABAH AUTO'}:{src:'logo-tabah-werkstatt.png',alt:'Tabah Werkstatt'};
 }
 // Design 2026 (owner 29.11./03.12.2026): navy sidebar with icons, white cards, orange actions.
-const NAV_ICONS={dashboard:'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',customers:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6',
+const NAV_ICONS={werkstattai:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',dashboard:'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',customers:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6',
  vehicles:'M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.500L19 16M4 16h16v3H4zM7.5 19v1.500M16.5 19v1.500',repairs:'M4 5h16v14H4zM4 10h16M9 5v14',
  appointments:'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',estimates:'M6 3h9l4 4v14H6zM9 12h7M9 16h4',invoices:'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
  purchases:'M3 4h2l2.5 11h10L20 7H6.5M9 19.500h.01M17 19.500h.01',inventory:'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',employees:'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-3.500 3-5 6.500-5s6.500 1.500 6.500 5M17 11a3 3 0 1 0-1-5.800M18 15c2.200.4 3.500 1.800 3.500 4.500',
@@ -211,7 +212,7 @@ async function completeLogin(user){
       m=await Promise.race([WP.CloudAuth.loadMemberships(), new Promise(r=>setTimeout(()=>r(null),6000))]);
   }catch(e){ m=null; }
   const access=settleMemberships(profile, m, user.user_metadata);
-  session={user:profile, company:null, page:startPage};
+  session={authId:user.id,user:profile, company:null, page:startPage};
   const vis=visibleCompanies();
   if(access==='none'||access==='unknown'||!vis.length){
     session=null; window._wpLoginBusy=false; save();

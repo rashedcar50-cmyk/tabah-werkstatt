@@ -52,3 +52,37 @@ jobs:
           java -jar kosit/validator.jar -s kosit/cfg/scenarios.xml -r kosit/cfg -o kosit/out kosit/xml/*.xml | tee kosit/result.txt
           grep -Eq 'Rejected: +0$' kosit/result.txt
           test "$(grep -c 'ACCEPTABLE' kosit/result.txt)" = "$(ls kosit/xml/*.xml | wc -l)"
+
+  werkstatt-ai-mock:
+    needs: node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/wai/core.test.mjs tests/wai/gate.test.mjs tests/wai/connect.test.mjs tests/wai/stage-b/hosted.test.mjs
+      - name: Stage A synthetic contracts
+        run: node --test tests/wai/stage-a/*.test.mjs
+      - name: Scan exact PR diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tests/wai/stage-a/scan.mjs "$BASE" "$HEAD_SHA"
+      - name: Isolated mock tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/wai" --no-audit --no-fund deno@2.9.9 playwright-core@1.66.1
+          export PATH="$RUNNER_TEMP/wai/node_modules/.bin:$(pg_config --bindir):$PATH"
+          deno check --node-modules-dir=none --no-lock supabase/functions/werkstatt-ai/index.ts
+          deno lint supabase/functions/werkstatt-ai
+          deno lint --config tests/wai/deno.json tests/wai
+          deno test --node-modules-dir=none --no-lock tests/wai/core.test.mjs
+          bash tests/wai/db.sh
+          bash tests/wai/tls.sh
+          CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/browser.cjs
+          CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/stage-a/browser.cjs

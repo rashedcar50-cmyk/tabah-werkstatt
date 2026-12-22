@@ -1,0 +1,293 @@
+// Server-only mock tariff, tenths of a micro-USD per token. No cached discount.
+const rates = new Map([['gpt-6-luna', [1, 5]], ['gpt-6.1-terra', [10, 50]], ['gpt-6.2-sol', [20, 100]]]);
+const tariff = 'mock-2026-12-20-v1';
+const maxInput = 8192, maxOutput = 1000;
+const bytes = (s) => new TextEncoder().encode(s);
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+class Failure extends Error {}
+function fail(code) {
+  throw new Failure(code);
+}
+function exact(obj, keys) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj) &&
+    Object.keys(obj).length === keys.length && keys.every((k) => Object.hasOwn(obj, k));
+}
+export function cost(model, input, output) {
+  if (
+    !rates.has(model) || !Number.isSafeInteger(input) || input < 1 || input > maxInput ||
+    !Number.isSafeInteger(output) || output < 1 || output > maxOutput
+  ) fail('UNAVAILABLE');
+  const [i, o] = rates.get(model);
+  return Math.ceil((i * input + o * output) / 10);
+}
+const tool = {
+  type: 'function',
+  name: 'general_chat',
+  strict: true,
+  parameters: {
+    type: 'object',
+    properties: { language: { type: 'string', enum: ['de', 'ar'] } },
+    required: ['language'],
+    additionalProperties: false,
+  },
+};
+const help = {
+  de: 'Testmodus. Ich kann die Bedienung erklären. Kundendaten, Teile und Buchungen sind nicht verbunden.',
+  ar: 'وضع تجريبي. يمكنني شرح طريقة الاستخدام. لا أتصل ببيانات العملاء أو القطع أو المعاملات المالية.',
+};
+// Deterministic Responses-shaped simulation. No transport, API key or live branch.
+function mock(body) {
+  const last = body.input.at(-1);
+  const output = last.type === 'function_call_output'
+    ? { type: 'message', content: [{ type: 'output_text', text: JSON.parse(last.output).help }] }
+    : {
+      type: 'function_call',
+      name: 'general_chat',
+      call_id: 'local',
+      arguments: JSON.stringify({ language: body.instructions }),
+    };
+  return {
+    status: 'completed',
+    output: [output],
+    usage: {
+      input_tokens: bytes(JSON.stringify(body)).length,
+      output_tokens: bytes(JSON.stringify(output)).length,
+    },
+  };
+}
+async function fingerprint(key, ctx, message, lang) {
+  const hmac = await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ]);
+  const digest = await crypto.subtle.sign(
+    'HMAC',
+    hmac,
+    bytes(JSON.stringify([ctx.company, ctx.user, ctx.id, message, lang])),
+  );
+  return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+function parse(b) {
+  if (!b || typeof b.company_id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(b.company_id)) {
+    fail('BAD_REQUEST');
+  }
+  if (exact(b, ['company_id', 'action']) && b.action === 'usage') return;
+  if (typeof b.request_id !== 'string' || !uuid.test(b.request_id)) fail('BAD_REQUEST');
+  if (exact(b, ['company_id', 'action', 'request_id']) && b.action === 'status') return;
+  if (
+    !exact(b, ['company_id', 'request_id', 'message', 'lang']) || !['de', 'ar'].includes(b.lang) ||
+    typeof b.message !== 'string' || !b.message.trim() || bytes(b.message).length > 4000 ||
+    /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu
+      .test(b.message.normalize('NFKC'))
+  ) fail('BAD_REQUEST');
+}
+async function chat(deps, b, token, signal) {
+  signal.throwIfAborted();
+  parse(b);
+
+  // Bound Auth and the subsequent ledger calls with the same worker slot.
+  const leave = deps.enter?.();
+  if (leave === null) fail('BUSY');
+  try {
+    const user = await Promise.race([deps.verify(token, signal), aborted(signal)]);
+    if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
+    signal.throwIfAborted();
+    const db = deps.forUser ? deps.forUser(token, user) : deps.db;
+    return await admitted({ ...deps, db }, b, user, signal);
+  } finally {
+    leave?.();
+  }
+}
+
+async function admitted(deps, b, user, signal) {
+  const { db, model, key, respond = mock } = deps;
+  const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
+  const admission = await db.admit(user, ctx);
+  if (admission === 'DISABLED') fail('DISABLED');
+  if (admission !== true) fail('LIMIT');
+  signal.throwIfAborted();
+  async function access(lease) {
+    signal.throwIfAborted();
+    const result = await db.access(ctx, lease, signal);
+    signal.throwIfAborted();
+    if (result.code) fail(result.code);
+    return result;
+  }
+  if (b.action) return { mode: 'mock', request_id: ctx.id, ...await access() };
+  const lease = {
+    model,
+    tariff,
+    amount: 2 * cost(model, maxInput, maxOutput),
+    fingerprint: await fingerprint(key, ctx, b.message, b.lang),
+  };
+  signal.throwIfAborted();
+  // A reservation may commit after the deadline. Enter the settling block
+  // before any further abort check so it is released (0, no provider call)
+  // instead of staying reserved and blocking the user and workshop limits.
+  const reserved = await db.access(ctx, lease, signal);
+  if (reserved.code) fail(reserved.code);
+  if (reserved.state !== 'new') fail('UNAVAILABLE');
+  let spent = 0, unknown = false, answer;
+  const evidence = [];
+  try {
+    signal.throwIfAborted();
+    const input = [{ role: 'user', content: b.message }];
+    for (let round = 0; round < 2; round++) {
+      const body = {
+        model,
+        store: false,
+        instructions: b.lang,
+        input: [...input],
+        tools: round ? [] : [tool],
+        parallel_tool_calls: false,
+        max_output_tokens: maxOutput,
+      };
+      if (bytes(JSON.stringify(body)).length > maxInput) fail('BAD_REQUEST');
+      signal.throwIfAborted();
+      unknown = true;
+      const response = await Promise.race([respond(body, signal), aborted(signal)]);
+      spent += cost(model, response?.usage?.input_tokens, response?.usage?.output_tokens);
+      unknown = false;
+      if (
+        response.status !== 'completed' || !Array.isArray(response.output) || response.output.length !== 1
+      ) fail('UNAVAILABLE');
+      const item = response.output[0];
+      if (item.type === 'message') {
+        const part = item.content?.[0];
+        if (
+          !Array.isArray(item.content) || item.content.length !== 1 || part?.type !== 'output_text' ||
+          typeof part.text !== 'string' || !part.text.trim() || bytes(part.text).length > maxOutput
+        ) fail('UNAVAILABLE');
+        answer = part.text;
+        break;
+      }
+      if (
+        round || !exact(item, ['type', 'name', 'call_id', 'arguments']) || item.type !== 'function_call' ||
+        item.name !== tool.name || typeof item.call_id !== 'string' || !/^[\w-]{1,64}$/.test(item.call_id) ||
+        typeof item.arguments !== 'string' || item.arguments.length > 100
+      ) fail('DENIED');
+      let args;
+      try {
+        args = JSON.parse(item.arguments);
+      } catch {
+        fail('DENIED');
+      }
+      if (
+        !exact(args, ['language']) || args.language !== b.lang ||
+        !/^\s*\{\s*"language"\s*:\s*"(?:de|ar)"\s*\}\s*$/.test(item.arguments)
+      ) fail('DENIED');
+      if ((await access()).state !== 'reserved') fail('DENIED');
+      const data = { help: help[args.language] };
+      if (/termin|موعد/iu.test(b.message)) {
+        data.help = args.language === 'de'
+          ? 'Mustertext · Guten Tag, wann passt Ihnen ein Werkstatttermin? Es wurde kein Termin gebucht.'
+          : 'نص تجريبي · مرحباً، متى يناسبك موعد في الورشة؟ لم يُحجز أي موعد.';
+      } else if (/übersetz|ترجم/iu.test(b.message)) {
+        data.help = args.language === 'de'
+          ? 'Sprachbeispiel · Werkstatt = ورشة · Ersatzteil = قطعة غيار'
+          : 'مثال للترجمة · ورشة = Werkstatt · قطعة غيار = Ersatzteil';
+      }
+      evidence.push({ tool: tool.name, source: 'mock' });
+      input.push(item, { type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(data) });
+    }
+  } finally {
+    const state = await db.settle(ctx, unknown ? null : spent);
+    if (state !== (unknown ? 'uncertain' : 'settled')) fail('UNAVAILABLE');
+  }
+  const { quota, state } = await access();
+  if (state !== 'settled' || !answer) fail('UNAVAILABLE');
+  return { mode: 'mock', request_id: ctx.id, answer, evidence, quota };
+}
+function aborted(signal) {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+async function read(request, signal) {
+  signal.throwIfAborted();
+  const reader = request.body?.getReader();
+  if (!reader) fail('BAD_REQUEST');
+  // cancel resolves pending reads even if the underlying source never
+  // resolves its own cancellation promise. Never wait for that promise.
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const data = new Uint8Array(12000);
+    let size = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      if (size + value.length > data.length) fail('BODY_LIMIT');
+      data.set(value, size);
+      size += value.length;
+    }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, size)));
+    } catch {
+      fail('BAD_REQUEST');
+    }
+  } catch (e) {
+    if (!signal.aborted) cancel();
+    throw e;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
+  }
+}
+const statuses = new Map(
+  Object.entries({
+    BAD_REQUEST: 400,
+    BODY_LIMIT: 413,
+    AUTH: 401,
+    DENIED: 403,
+    CONFLICT: 409,
+    DUPLICATE: 409,
+    LIMIT: 429,
+    DISABLED: 503,
+    BUSY: 503,
+    UNAVAILABLE: 503,
+  }),
+);
+export function handler(deps) {
+  return async (request) => {
+    const origin = request.headers.get('origin');
+    const headers = {
+      'Cache-Control': 'no-store',
+      'Vary': 'Origin',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
+    };
+    const reply = (code, status) => Response.json({ code }, { status, headers });
+    if (origin && (!deps.origin || origin !== deps.origin || origin === 'null')) return reply('DENIED', 403);
+    if (origin) headers['Access-Control-Allow-Origin'] = origin;
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    if (request.method !== 'POST') return reply('METHOD', 405);
+    if (deps.enabled !== true || !rates.has(deps.model) || !deps.key || deps.key.length < 32) {
+      return reply('DISABLED', 503);
+    }
+    const token = request.headers.get('authorization')?.match(/^Bearer ([^\s,]+)$/i)?.[1];
+    if (!token) return reply('AUTH', 401);
+    if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) {
+      return reply('BAD_REQUEST', 400);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deps.timeout ?? 25000);
+    try {
+      const signal = AbortSignal.any([controller.signal, request.signal]);
+      const result = await Promise.race([
+        read(request, signal).then((b) => chat(deps, b, token, signal)),
+        aborted(signal),
+      ]);
+      return Response.json(result, { headers });
+    } catch (e) {
+      const code = e instanceof Failure && statuses.has(e.message) ? e.message : 'UNAVAILABLE';
+      if (code === 'BUSY') headers['Retry-After'] = '2';
+      return reply(code, statuses.get(code));
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}

@@ -18,7 +18,7 @@
   const KEYS=FEATURES.map(f=>f[0]);
   // Always there, whatever was ticked: Teiltool is part of every workshop (owner 20.12.2026).
   const ALWAYS=['dashboard','help','settings','company','ttBelege','ttKatalog'];
-  const state={cid:'', list:null, loaded:false, loading:false};
+  const state={cid:'', list:null, loaded:false, loading:false, ok:false};
   // The app keeps `session` as a script variable, not on window.
   const cidNow=()=>{ try{ return (typeof session!=='undefined'&&session&&session.company&&session.company.id)||''; }catch(x){ return ''; } };
 
@@ -45,18 +45,22 @@
     return allowedBy(state.list, section);
   }
   const chosen=()=>{ const cid=cidNow(); return !!cid && cid===state.cid && Array.isArray(state.list); };
+  // Werkstatt AI (P1-3-FIX): fail closed. Only after this workshop's row was read successfully and the owner
+  // stored no section choice. A failed/pending read or a chosen list (AI cannot be ticked) hides it.
+  const aiAllowed=()=>{ const cid=cidNow(); allowed('werkstattai');
+    return !!cid && cid===state.cid && state.loaded && !state.loading && state.ok===true && state.list===null; };
 
   async function load(){
     const sb=W.supabaseClient, cid=cidNow();
     state.loaded=false;
-    if(!sb||!cid){ state.cid=''; state.list=null; state.loaded=true; return false; }
+    if(!sb||!cid){ state.cid=''; state.list=null; state.ok=false; state.loaded=true; return false; }
     state.loading=true;
     const before=JSON.stringify([state.cid,state.list]);
     try{
       const r=await sb.from('workshop_features').select('features').eq('company_id',cid).limit(1);
       if(r.error) throw r.error;
-      state.cid=cid; state.list=r.data&&r.data[0]?clean(r.data[0].features):null;
-    }catch(e){ state.cid=cid; state.list=null; }   // table not there yet or offline: nothing hidden
+      state.cid=cid; state.list=r.data&&r.data[0]?clean(r.data[0].features):null; state.ok=true;
+    }catch(e){ state.cid=cid; state.list=null; state.ok=false; }   // table not there yet or offline: nothing hidden
     state.loaded=true; state.loading=false;
     return before!==JSON.stringify([state.cid,state.list]);
   }
@@ -87,7 +91,7 @@
   }
   const label=k=>{ const f=FEATURES.find(x=>x[0]===k); return f?(lang()==='ar'?f[2]:f[1]):k; };
 
-  WP.Features={FEATURES, KEYS, ALWAYS, clean, allowedBy, allowed, chosen, load, pickerHtml, bindPicker, readPicker, label, state};
+  WP.Features={FEATURES, KEYS, ALWAYS, clean, allowedBy, allowed, chosen, aiAllowed, load, pickerHtml, bindPicker, readPicker, label, state};
   if(WP.hook) WP.hook('afterLogin', function(){ load().then(changed=>{ if(changed && typeof render==='function') try{ render(); }catch(e){} }); });
   if(typeof module!=='undefined' && module.exports) module.exports=WP.Features;
 })(typeof window!=='undefined'?window:globalThis);

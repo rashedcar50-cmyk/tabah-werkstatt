@@ -32,6 +32,11 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0023_workshop_features.sql | Sections per workshop (owner 20.12.2026): which program sections a workshop sees; no row = every section. Written only by workshop-admin (platform owner); members read their own row. |
 | 0024_pin_login.sql | User name + short password (owner 20.12.2026): `login_names`, `pin_hashes`, `login_attempts` and a pepper in `private.pin_secret`; nothing readable by the app. The function `pin-auth` checks the short password (5 wrong tries lock a name 15 minutes) and hands out a long derived auth password. |
 | 0025_saved_logins.sql | The owner's copy of each workshop's access (owner 21.12.2026): `workshop_saved_logins` (user name, password encrypted by `workshop-admin` with AES-GCM, e-mail it was sent to). Only `workshop-admin` reads it (action `saved`); «Senden» puts exactly this access back and mails it again. |
+| 0026_werkstatt_ai_mock.sql | Werkstatt AI mock ledger and quota functions. Disabled by default. No provider calls. |
+| 0027_werkstatt_ai_rpc.sql | Mock-only signed RPC. Requires pgcrypto in extensions and a new constrained role. Empty signer fails closed. See [contract](../../docs/werkstatt-ai-rpc.md). |
+| 0028_werkstatt_ai_identity.sql | PostgREST identity binding and effective ACL checks. PostgreSQL 16+, same migration administrator, WAI off. |
+| 0029_werkstatt_ai_limits.sql | Limits shared by all workers (admissions per 60 s, open reservations, live nonces per actor) in one private `capacity` row, and bounded cleanup of expired nonces and stale throttle rows for every actor. No default row: without it nothing new is admitted. Same migration administrator as 0028, WAI off. |
+| 0030_werkstatt_ai_invariants.sql | Command-specific policies with a pinned set, atomic nonce ceiling, settlement independent of capacity, reservation ceiling across periods, no writes while disabled, limit changes ordered after all running calls, operator routine `maintain`. Run after 0029, same administrator, WAI off. No row, key or schedule is created. |
 
 ## Upgrading an existing workshop
 
