@@ -48,7 +48,12 @@
   gap: .75rem;
 }
 .wai-voice {
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.wai-voice button[aria-pressed='true'] {
+  border-color: var(--pri);
 }
 .wai-log:empty {
   display: none;

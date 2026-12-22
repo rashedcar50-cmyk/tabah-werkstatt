@@ -93,6 +93,33 @@
       mic.textContent = on ? tr('⏹ Aufnahme beenden', '⏹ إنهاء التسجيل') : tr('🎤 Sprachnachricht', '🎤 تسجيل صوتي');
     };
     micText(false);
+    // Voice conversation and mute (owner 22.12.2026). Maxi can speak through the browser's own voice; she
+    // cannot listen until the AI is connected. Mute silences her and the open microphone.
+    const talk = add(voiceRow, 'button', '', 'btn ghost');
+    const mute = add(voiceRow, 'button', '', 'btn ghost');
+    talk.type = mute.type = 'button';
+    let live, muted = false;
+    const talkText = () => {
+      talk.textContent = live ? tr('⏹ Gespräch beenden', '⏹ إنهاء المحادثة') : tr('💬 Gespräch', '💬 محادثة صوتية');
+      mic.disabled = !!live;
+    };
+    const muteText = () => {
+      mute.textContent = muted ? tr('🔊 Ton an', '🔊 تشغيل الصوت') : tr('🔇 Stumm', '🔇 كتم الصوت');
+      mute.setAttribute('aria-pressed', String(muted));
+      for (const track of live?.getTracks() || []) track.enabled = !muted;
+    };
+    function speak(text) {
+      if (muted || !W.speechSynthesis) return;
+      W.speechSynthesis.cancel();
+      const line = new W.SpeechSynthesisUtterance(text);
+      line.lang = ar ? 'ar-SA' : 'de-DE';
+      W.speechSynthesis.speak(line);
+    }
+    function hangUp() {
+      if (live) stopTracks(live);
+      live = null;
+      W.speechSynthesis?.cancel();
+    }
     let recorder, micTimer, waiting = false;
     const urls = [];
     const note = (text) => add(log, 'div', text, 'wai-a');
@@ -106,12 +133,40 @@
     function stopTracks(stream) {
       for (const track of stream.getTracks()) track.stop();
     }
+    async function converse() {
+      if (live) {
+        hangUp();
+        talkText();
+        return;
+      }
+      if (waiting || recorder || !current()) return;
+      waiting = true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!current()) {
+          stopTracks(stream);
+          return;
+        }
+        live = stream;
+        talkText();
+        muteText();
+        const hello = tr('Hallo, ich bin Maxi. Zuhören kann ich erst, wenn die KI verbunden ist.',
+          'مرحبا، أنا ماكسي. بقدر اسمعك بعد ما ينربط الذكاء الاصطناعي.');
+        if (!pending) flush();
+        note(hello);
+        speak(hello);
+      } catch {
+        if (current()) note(tr('Mikrofon nicht verfügbar. Bitte im Browser erlauben.', 'المايك غير متاح. اسمح باستخدامه من المتصفح.'));
+      } finally {
+        waiting = false;
+      }
+    }
     async function record() {
       if (recorder) {
         recorder.stop();
         return;
       }
-      if (waiting || !current()) return;
+      if (waiting || live || !current()) return;
       waiting = true;
       let stream;
       try {
@@ -150,6 +205,14 @@
       }
     }
     mic.onclick = record;
+    talk.onclick = converse;
+    mute.onclick = () => {
+      muted = !muted;
+      if (muted) W.speechSynthesis?.cancel();
+      muteText();
+    };
+    talkText();
+    muteText();
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     let active = true, controller, pending, canRetry = false;
@@ -202,9 +265,10 @@
         recorder.ondataavailable = recorder.onstop = null;
         recorder = null;
       }
-      mic.onclick = null;
+      mic.onclick = talk.onclick = mute.onclick = null;
+      hangUp();
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
-      for (const el of [answer, status, usage, question, mic, ...log.children]) el.textContent = '';
+      for (const el of [answer, status, usage, question, mic, talk, mute, ...log.children]) el.textContent = '';
       log.replaceChildren();
       for (const el of [stop, retry]) el.onclick = null;
       page.onsubmit = null;
@@ -291,6 +355,7 @@
         if (action === 'send') {
           if (typeof data.answer !== 'string') throw Error();
           answer.textContent = data.answer;
+          speak(data.answer);
           input.value = '';
           pending = null;
         } else if (action === 'status') {
