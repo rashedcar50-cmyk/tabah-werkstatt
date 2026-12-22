@@ -341,13 +341,14 @@ export function handler(deps) {
       return reply('BAD_REQUEST', 400);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeout ?? 25000);
+    const timer = setTimeout(() => controller.abort(), deps.timeout ?? 60000);
     try {
       const signal = AbortSignal.any([controller.signal, request.signal]);
-      const result = await Promise.race([
-        read(request, signal).then((b) => chat(deps, b, token, signal)),
-        aborted(signal),
-      ]);
+      const work = read(request, signal).then((b) => chat(deps, b, token, signal));
+      // A timeout answers at once, the settlement of the ledger still has to finish. Without this the platform
+      // may stop the worker first and the reservation stays open (seen in the first live test, 23.12.2026).
+      deps.defer?.(work.catch(() => {}));
+      const result = await Promise.race([work, aborted(signal)]);
       return Response.json(result, { headers });
     } catch (e) {
       const code = e instanceof Failure && statuses.has(e.message) ? e.message : 'UNAVAILABLE';

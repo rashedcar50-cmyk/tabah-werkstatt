@@ -180,7 +180,17 @@
     return at < 0 ? '' : raw.slice(at + 1).trim();
   }
   // rows = the workshop's own customers, vehicles and repairs, used to recognise names and plates.
+  // A long sentence that only happens to contain "car", "customer" or "repair" is a question for the assistant,
+  // not a search of the workshop's records (found in the first live test, 23.12.2026).
   function parse(raw, rows, today) {
+    const hit = command(raw, rows, today), a = hit?.args;
+    if (!hit || String(raw).trim().split(/\s+/).length <= 6) return hit;
+    const loose = (hit.tool === 'vehicle_find' && !a.vehicleId) || (hit.tool === 'customer_find' && !(rows.customers || []).some((c) => c.name === a.query)) ||
+      (hit.tool === 'diagnose' && !a.codes.length) || (hit.tool === 'parts_search' && !a.vehicleId) ||
+      hit.tool === 'stock_find' || hit.tool === 'repair_list';
+    return loose ? null : hit;
+  }
+  function command(raw, rows, today) {
     raw = String(raw || '').trim();
     if (!raw || raw.length > 1000) return null;
     const low = raw.toLowerCase(), has = (k) => words[k].test(low), key = plateKey(raw);
