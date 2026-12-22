@@ -373,7 +373,6 @@ const fs = require('node:fs');
       assert.match(await page.locator('.wai-doc').getAttribute('href'), /^blob:/);
       await files.setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') });
       assert.equal(await page.locator('.wai-pic, .wai-doc').count(), 2);
-      const attached = await page.locator('.wai-pic, .wai-doc').count();
       // ---- Commands: on the device, a card before every write, practice mode first ----
       const counts = () => page.evaluate(() => [calls.length, db.customers.length, db.appointments.length, audits.length]);
       const order = async (text) => {

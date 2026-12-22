@@ -366,7 +366,7 @@ test('Maxi commands: nothing is written before confirmation, rights are checked 
 test('Maxi diagnosis: table is consistent, codes are read safely, nothing is invented', () => {
   const D = load('../../js/maxi-diagnose.js');
   const src = read('js/maxi-diagnose.js');
-  const keys = (name) => [...src.split('const ' + name + ' = {')[1].split('\n  };')[0].matchAll(/^    (\w+): \[/gm)].map((m) => m[1]);
+  const keys = (name) => [...src.split('const ' + name + ' = {')[1].split('\n  };')[0].matchAll(/^ {4}(\w+): \[/gm)].map((m) => m[1]);
   const causes = keys('C'), steps = keys('S'), families = keys('F');
   assert.ok(causes.length > 40 && steps.length > 35 && families.length > 35);
   for (const m of src.split('const F = {')[1].split('\n  };')[0].matchAll(/\['([\w ]+)', '([\w ]+)'\]/g)) {
