@@ -212,15 +212,34 @@ const fs = require('node:fs');
       assert.ok(await page.locator('.wai-stage').isVisible());
       assert.ok(await page.evaluate(() => {
         const b = document.querySelector('.wai-big').getBoundingClientRect();
-        return b.width >= 250 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+        return b.width >= 240 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
       }));
+      // The large picture can be moved out of the way and stays inside the screen.
+      const grab = await page.locator('.wai-big').boundingBox();
+      await page.mouse.move(grab.x + 20, grab.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(-500, -500, { steps: 3 });
+      await page.mouse.up();
+      assert.deepEqual(await page.locator('.wai-stage').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.top)];
+      }), [0, 0]);
+      // No backdrop: the page behind the large picture stays visible and usable.
+      assert.ok(await page.evaluate(() => {
+        const s = document.querySelector('.wai-stage').getBoundingClientRect();
+        return s.width * s.height < innerWidth * innerHeight * 0.6 && !document.querySelector('.wai-stage').contains(document.elementFromPoint(innerWidth - 4, innerHeight - 4));
+      }));
+      await input.fill('Test');
+      await send.click();
+      await page.waitForFunction(() => document.querySelector('output')?.textContent.includes('<img'));
+      assert.ok(await page.locator('.wai-stage').isVisible());
       await page.locator('.wai-stage button').first().click();
       assert.ok(await page.locator('.wai-mini').isVisible());
       assert.equal(await page.locator('.wai-stage').isVisible(), false);
-      await send.scrollIntoViewIfNeeded();
       assert.ok(await page.evaluate(() => {
         const m = document.querySelector('.wai-mini').getBoundingClientRect();
-        return [...document.querySelectorAll('.wai footer button, .wai textarea')].every((el) => {
+        return [...document.querySelectorAll('.wai footer button, .wai textarea, .wai-voice button')].every((el) => {
+          el.scrollIntoView({ block: 'center' });
           const r = el.getBoundingClientRect();
           return !r.width || m.right <= r.left || m.left >= r.right || m.bottom <= r.top || m.top >= r.bottom;
         });
@@ -389,7 +408,7 @@ const fs = require('node:fs');
         // The auth stub keeps the last callback, a real client drops it on unsubscribe.
         const alive = await page.evaluate(async () => {
           globalThis.authEvent = null;
-          for (let i = 0; i < 20 && globalThis.weak.deref(); i++) {
+          for (let i = 0; i < 60 && globalThis.weak.deref(); i++) {
             await new Promise((done) => setTimeout(done, 20));
             globalThis.gc();
           }

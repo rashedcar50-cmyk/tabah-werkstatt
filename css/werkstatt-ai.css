@@ -148,37 +148,50 @@
   min-height: 1.2em;
   font-size: .9rem;
 }
+/* The large picture floats over a corner of the page. No backdrop: the page stays visible and usable (owner 22.12.2026). */
 #content .wai .wai-stage {
   position: fixed;
-  inset: 0;
   z-index: 60;
+  inset-inline-end: .75rem;
+  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  width: min(78vw, 340px, 46vh);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: .8rem;
-  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
-  background: #0b1a28ee;
-  color: #fff;
+  gap: .35rem;
+  padding: .5rem;
+  box-sizing: border-box;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  box-shadow: 0 12px 32px #0b1a2855;
 }
 .wai-stage > div:first-child {
   display: flex;
-  gap: .6rem;
-  align-self: flex-end;
+  gap: .4rem;
+  align-self: stretch;
+  justify-content: space-between;
 }
-#content .wai :is(.wai-stage, .wai-view) .btn {
+#content .wai .wai-stage .btn {
+  min-height: 2.4rem;
+  padding: .3rem .7rem;
+}
+#content .wai .wai-view .btn {
   color: #fff;
   border-color: #ffffff88;
   background: #ffffff14;
 }
 .wai-big {
-  width: min(88vw, 62vh);
+  touch-action: none;
+  cursor: grab;
+  width: 100%;
   aspect-ratio: 1;
   box-sizing: border-box;
   background-size: cover;
   background-color: #1e293b;
-  border-radius: 1.2rem;
-  border: 4px solid #ffffff55;
+  border-radius: .9rem;
+  border: 4px solid var(--line);
 }
 #content .wai .wai-mini {
   position: fixed;
@@ -191,6 +204,10 @@
 }
 #content .wai.wai-docked {
   padding-bottom: 6rem;
+}
+/* Room to scroll every control out from under the large picture. */
+#content .wai.wai-open {
+  padding-bottom: calc(min(78vw, 340px, 46vh) + 9rem);
 }
 #content .wai .wai-view {
   position: fixed;
