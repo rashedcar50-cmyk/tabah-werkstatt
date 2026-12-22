@@ -1,13 +1,14 @@
 // The only path to the model provider. Fixed address, no redirects, nothing stored there for later use.
 const url = 'https://api.openai.com/v1/responses';
-const speech = {
-  de: 'Antworte auf Deutsch, mit "du" oder "Sie" wie der Nutzer.',
-  ar: 'أجب بالعربية، وباللهجة الشامية إذا كتب المستخدم بها.',
+const names = {
+  de: 'German', ar: 'Arabic', en: 'English', tr: 'Turkish', sr: 'Serbian', ru: 'Russian', pl: 'Polish', es: 'Spanish',
 };
 export const instructions = (lang) =>
   [
     'You are Maxi, the AI assistant inside the workshop program Tabah Werkstatt, used by car repair shops in Germany.',
-    speech[lang],
+    // Owner 22.12.2026: Maxi understands every language the model knows, not only those of the program.
+    "Always answer in the language of the user's last message, whatever language that is. If it is unclear, answer in " +
+    (names[lang] ?? 'German') + '. In Arabic use the Levantine dialect when the user writes it.',
     'Help with vehicle repair questions, texts for customers, translations between German and Arabic, and general workshop work.',
     'Be friendly, short and practical. Plain text without Markdown. Say openly when you are not sure.',
     'You are an AI. Say so when asked, and never claim to be a person.',

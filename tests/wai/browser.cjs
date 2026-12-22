@@ -84,6 +84,8 @@ const fs = require('node:fs');
         };
       }, lang);
       await page.addScriptTag({ path: 'js/workshop-features.js' });
+      await page.addScriptTag({ path: 'js/maxi-text.js' });
+      await page.addScriptTag({ path: 'js/maxi-voice.js' });
       await page.addScriptTag({ path: 'js/werkstatt-ai.js' });
       assert.equal(await page.evaluate(() => roleCan('werkstattai')), false);
       // Fail closed: a workshop with an owner section choice, then a failed read, never shows the page.

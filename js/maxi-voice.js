@@ -91,13 +91,17 @@
         o.onProblem('start');
       }
     }
-    async function start(kind) {
+    // A conversation may open with a greeting; listening starts when it has been spoken.
+    async function start(kind, greeting) {
       if (closed) return;
       stop();
       mode = kind;
       tries = 0;
       local = await onDevice(o.lang);
-      if (mode === kind) listen();
+      if (closed || mode !== kind) return;
+      o.onMode(kind);
+      if (greeting) speak(greeting);
+      else listen();
     }
     function stop() {
       mode = null;
