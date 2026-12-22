@@ -131,23 +131,50 @@ own reserved row once. Revocation prevents new work while accounting remains pos
 * 0029 adds one private row `werkstatt_ai_private.capacity`, written by the
   migration administrator only. `admit_cap` bounds signed admissions per 60
   seconds over all actors and workers, `reserved_cap` bounds open reservations
-  over all workshops, `proof_cap` bounds live nonces per actor. The RPC enforces
-  them in the transaction. The platform budget row lock orders reservations, the
-  capacity row lock orders admissions. No row: admission, status and reservation
-  return DISABLED, settlement of dispatched work stays possible. A full shared
-  window or ceiling returns LIMIT. There is no default row and no automatic
-  tuning. Choose the three numbers from measured Auth, REST pool and SQL headroom.
-  These limits act after the gateway, the JWT check and the MAC. They do not
-  replace ingress limits, and one hot row serializes admissions by design.
-  Any verified actor consumes the shared window, up to 40 per minute each.
-* The proof table retains actor UUID, nonce and expiry. Expiry ends validity,
-  not storage. Since 0029 every verified call may sweep, for all actors, at most
-  200 nonces expired for more than one minute and 200 throttle rows whose window
-  started more than a day ago. One sweeper at a time (transaction advisory lock),
-  other callers do not wait. Live nonces, the one-minute margin, active throttle
-  windows, ledger rows and quarantined charges are out of reach of the policies.
-  Rows remain while nobody calls at all. Approve a capacity alarm on both tables
-  before TEST. No scheduled job is added.
+  over all workshops and accounting periods, `proof_cap` bounds live nonces per
+  actor without settlements. The RPC enforces them in the transaction. Since 0030
+  one transaction lock orders reservations and every change of the limits, then
+  the global and tenant budget rows follow. The capacity row lock orders
+  admissions only. A lowered ceiling applies to every reservation that takes the
+  lock after the change commits, existing reservations stay.
+  A full shared window or ceiling returns LIMIT. There is no default row and no
+  automatic tuning. Choose the three numbers from measured Auth, REST pool and
+  SQL headroom. These limits act after the gateway, the JWT check and the MAC.
+  They do not replace ingress limits, and one hot row serializes admissions by
+  design. Any verified actor consumes the shared window, up to 40 per minute each.
+* Disabled contract: without the capacity row every valid operation except
+  settlement returns DISABLED (HTTP 503) before any write. No nonce, throttle or
+  ledger row is stored and nothing is swept. Invalid proofs still return invalid.
+  Settlement of an existing reservation stays open and stores that one charge
+  and its nonce.
+* Settlement never waits for the capacity row, a nonce slot or the reservation
+  lock and is not counted against `proof_cap`. It stores a nonce only for a real
+  transition of the actor's own reserved row, so its rows are bounded by that
+  actor's reservations. It can still wait up to two seconds for its own ledger row.
+* The proof table retains actor UUID, nonce, expiry and slot. Expiry ends
+  validity, not storage. The definer can delete only nonces expired for more than
+  one minute and throttle rows whose window started more than a day ago, for its
+  own actor as well. 0030 pins the complete policy set, because permissive rules
+  combine with OR. Verified calls sweep at most 200 rows per table, one sweeper at
+  a time, skipping throttle rows in use.
+
+### Retention without traffic · proposed, not approved
+
+Sweeping by callers gives no deadline. `werkstatt_ai_private.maintain(batch)` does
+the same cleanup without callers, 1 to 10000 rows per table and call, waits at most
+five seconds and never changes the ledger. Only the migration administrator can run
+it. No schedule is created by a migration.
+
+| Item | Proposed value |
+| --- | --- |
+| Deadline | Expired nonces gone within 24 hours, throttle rows within 48 hours after their window started |
+| Run | Every 15 minutes with batch 10000, repeated while `proof_due` or `throttle_due` is above 0 |
+| Alarm | `alarm` is true: a row past its deadline, a reservation open for 15 minutes, or open reservations at the ceiling. A missing run for one hour is an alarm too |
+| Reaction | Stuck reservation: `quarantine_reserved` with an incident reference. Growing tables: remove the capacity row, which stops all new writes |
+| Owner | The workshop platform operator. Name, schedule and alarm channel must be set before release |
+
+Storage is bounded only while that run and the ingress limits are in place.
+
 * Require independent review of the exact deployed SHA and unchanged bootstrap,
   signing-key custody, effective role memberships and ACLs, and trace, error and
   backup redaction. Verify no JWT, capability, key or message reaches logs.
@@ -159,7 +186,7 @@ own reserved row once. Revocation prevents new work while accounting remains pos
 | --- | --- | --- |
 | Identity | entry.mjs checks gateway vs handler, HS256 and ES256 fixtures, four handlers | Actual JWT gateway, GoTrue, PostgREST claims, bootstrap without source substitution |
 | HTTPS | tls.sh exercises Auth and RPC with fresh loopback certificates, stalled bodies and redirect trap | Both fixed-origin paths on Edge Runtime. Offline lab needs isolated name resolution and verified TLS for a synthetic project hostname. Never route a real project or add a bypass |
-| SQL | db.sh replays empty 0001–0029 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
+| SQL | db.sh replays empty 0001–0030 and forward with 0026 data on PG16 with platform stubs. proof.mjs tests direct SQL as authenticated, including forged fields and nonce races | Managed ACLs, schema cache, actual REST wire attacks, RLS, rotation, load and role isolation |
 | Other TLS | exercise.mjs keeps independent positive and negative DB checks for GoTrue, PostgREST, Storage and setup | Actual clients must reject plaintext, wrong host and wrong CA before login. Edge must make no DB login under any mode |
 | Lifecycle | Synthetic DE/AR, SW, CORS, lost response and quarantine races | Full PWA, worker kill, settlement recovery, six pinned services, egress denial, quotas, watchdog and cleanup |
 

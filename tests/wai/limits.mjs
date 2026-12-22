@@ -104,7 +104,7 @@ export async function testLimits({ sql, restricted, db, reserve, ctx, actor, peo
   await tune(100000, 10000, 8);
   const busy = people[5];
   await sql`insert into werkstatt_ai_private.proof
-    select ${busy},gen_random_uuid(),clock_timestamp()+interval '10 seconds' from generate_series(1,8)`;
+    select ${busy},gen_random_uuid(),clock_timestamp()+interval '10 seconds',i from generate_series(1,8) i`;
   assert.deepEqual(await db.access({ company: 'a', user: busy }), { code: 'LIMIT' });
   assert.equal(await count('proof', 'true'), 8, 'no allocation above the cap');
   assert.ok((await db.access({ company: 'a', user: people[6] })).quota);

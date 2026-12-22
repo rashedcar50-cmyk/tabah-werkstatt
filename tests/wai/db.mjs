@@ -1,6 +1,7 @@
 import { testProof } from './proof.mjs';
 import { testEntry } from './entry.mjs';
 import { testLimits } from './limits.mjs';
+import { testInvariants } from './invariants.mjs';
 import postgres from 'postgres';
 import assert from 'node:assert/strict';
 import { ledger } from '../../supabase/functions/werkstatt-ai/ledger.mjs';
@@ -92,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 29);
+  assert.equal(files.length, 30);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -171,13 +172,34 @@ try {
     has_any_column_privilege('authenticated','werkstatt_ai_private.capacity','select,insert,update') as app`;
   assert.deepEqual({ ...shared }, { write: false, tune: false, count: true, ddl: false, app: false });
   console.log('0029 capacity table, sweep policies, unchanged role links and effective ACLs OK');
+  const invariants = await migration('0030_werkstatt_ai_invariants');
+  if (forward) {
+    // A policy added out of band widens the OR of all rules. 0030 must refuse it.
+    await setup`create policy extra on werkstatt_ai_private.proof for delete to wai_rpc_owner using(true)`;
+    await assert.rejects(setup.unsafe(invariants), /Unexpected WAI policies/);
+    await setup`rollback`;
+    assert.equal((await setup`select to_regprocedure('werkstatt_ai_private.maintain(integer)') as f`)[0].f, null);
+    await setup`drop policy extra on werkstatt_ai_private.proof`;
+  }
+  await setup.unsafe(invariants);
+  assert.deepEqual(
+    (await sql`select member::regrole::text as member,admin_option,inherit_option,set_option from pg_auth_members
+      where member='wai_rpc_owner'::regrole or roleid='wai_rpc_owner'::regrole`).map((row) => ({ ...row })),
+    [{ member: 'postgres', admin_option: true, inherit_option: false, set_option: false }],
+  );
+  assert.equal(
+    (await sql`select count(*)::int as n from pg_indexes where schemaname='werkstatt_ai_private'
+      and tablename='proof' and indexdef like '%(expires)'`)[0].n,
+    1,
+  );
+  console.log('0030 pinned policy set, refused extra policy, single expiry index, unchanged role links OK');
   if (Deno.args[1] === 'clean') {
     for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity']) {
       const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0029 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0030 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -188,11 +210,15 @@ try {
   // Valid proof, but no capacity row: closed, and distinguishable from a rate limit.
   assert.equal(await db.admit(actor), 'DISABLED');
   assert.deepEqual(await db.access({ company: 'a', user: actor }), { code: 'DISABLED' });
-  assert.equal((await sql`select count(*)::int as n from werkstatt_ai_private.throttle`)[0].n, 0);
+  assert.deepEqual(await reserve(ctx()), { code: 'DISABLED' });
+  for (const table of ['throttle', 'proof', 'request']) {
+    const [row] = await sql.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
+    assert.equal(row.n, 0, 'disabled writes nothing: ' + table);
+  }
   await sql`insert into werkstatt_ai_private.capacity(admit_cap,reserved_cap,proof_cap) values(100000,10000,10000)`;
   await sql`truncate werkstatt_ai_private.proof`;
   console.log(
-    'clean migration replay 0001–0026 with platform stubs, 0027→0028→0029 forward preserved state, missing key and missing capacity closed OK',
+    'clean migration replay 0001–0026 with platform stubs, 0027→0028→0029→0030 forward preserved state, missing key and missing capacity closed OK',
   );
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(
@@ -576,6 +602,8 @@ try {
   await testProof({ sql, invoke, secret, actor, ctx, lease, rows, db });
   await reset();
   await testLimits({ sql, restricted, db, reserve, ctx, actor, people, rows, uuid });
+  await reset();
+  await testInvariants({ sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people });
   await reset();
   await testEntry({ invoke, secret }, actor, rows);
 } finally {
