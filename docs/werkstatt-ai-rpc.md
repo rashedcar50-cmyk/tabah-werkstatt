@@ -198,14 +198,32 @@ administrator can run it. No schedule is created by a migration.
 | Alarm | `alarm` is true: a row past its deadline, a reservation open for 15 minutes, or open reservations at the ceiling. A missing run for one hour is an alarm too |
 | Reaction | Stuck reservation: `quarantine_reserved` with an incident reference. Growing tables: remove the capacity row, which stops all new writes |
 | Owner | Claude, delegated by the platform owner on 2026-12-22 for limits, cleanup and alarms. Claude acts only when a session runs, so the schedule in the database and an external check of `alarm` must both exist before release. The platform owner receives every alarm |
-| Status | Schedule and alarm check are not installed yet. They belong to the release, not to this mock |
+| Status | Tried on TEST and removed again. Neither job nor outside check is installed anywhere. They belong to the release |
 
 Storage is bounded only while that run and the ingress limits are in place.
 
-Pilot limits for the isolated TEST, to be confirmed there: `admit_cap` 120 (three
-actors at their full 40 per minute), `reserved_cap` 8 (the limit of one workshop),
-`proof_cap` 64 (40 admissions per minute with four nonces each and 20 seconds
-lifetime need about 54). They are no production values.
+Schedule for the release, run once by the migration administrator with pg_cron.
+Tried on WerkPilot-TEST on 2026-12-22, every minute instead of every 15:
+
+```sql
+select cron.schedule('wai-retention','*/15 * * * *',
+  $$set statement_timeout='60s'; select werkstatt_ai_private.maintain(10000)$$);
+select cron.schedule('wai-alarm','5-59/15 * * * *',
+  $$set statement_timeout='60s'; select 1/(case when (werkstatt_ai_private.maintain(1)->>'alarm')::boolean then 0 else 1 end)$$);
+```
+
+`wai-alarm` fails while `alarm` is true. An alarm is therefore a failed or missing
+run in `cron.job_run_details`. That table grows without its own cleanup. The check
+outside the database reads both jobs and tells the platform owner. Delete run
+details older than 14 days in the same check.
+
+Pilot limits: `admit_cap` 120 (three actors at their full 40 per minute),
+`reserved_cap` 8 (the limit of one workshop), `proof_cap` 320. Measured on TEST, a
+`proof_cap` of 64 stopped one actor after about 32 quick reads, because each read uses
+two nonces. A turn uses four. At a window change 80 admissions can fall into one
+nonce lifetime, so 320 never cuts below the limit of 40 per minute. A lower value could
+also refuse the status read inside a turn that is already charged. These are pilot
+values for a mock, not production values.
 
 * Require independent review of the exact deployed SHA and unchanged bootstrap,
   signing-key custody, effective role memberships and ACLs, and trace, error and

@@ -148,5 +148,6 @@ test('role switch and flag switch close immediately', async () => {
 test('the page re-checks the gate on every request', () => {
   const src = read('js/werkstatt-ai.js');
   assert.match(src, /WP\.features\.werkstattAI !== true \|\| !roleCan\('werkstattai'\)\) return;/);
-  assert.match(src, /const current = \(\) =>[\s\S]*?roleCan\('werkstattai'\) === true;/);
+  assert.match(src, /const same = \(\) =>[\s\S]*?roleCan\('werkstattai'\) === true;\s+const current = \(\) => page\.isConnected && same\(\);/);
+  assert.match(src, /reattach = \(draw\) => \{\s+if \(!same\(\)/);
 });

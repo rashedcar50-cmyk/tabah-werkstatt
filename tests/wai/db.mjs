@@ -650,7 +650,7 @@ try {
   await reset();
   await testLimits({ sql, restricted, db, reserve, ctx, actor, people, rows, uuid });
   await reset();
-  await testInvariants({ sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people });
+  await testInvariants({ host, sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people });
   await reset();
   await testEntry({ invoke, secret }, actor, rows);
 } finally {

@@ -3,7 +3,7 @@ import { ledger } from '../../supabase/functions/werkstatt-ai/ledger.mjs';
 
 // 0030: review findings B1-B5 as effective behavior, not as single predicates.
 export async function testInvariants(
-  { sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people },
+  { host, sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people },
 ) {
   const tune = (admit, reserved, proof) =>
     sql`update werkstatt_ai_private.capacity set admit_cap=${admit},reserved_cap=${reserved},proof_cap=${proof},
@@ -313,6 +313,50 @@ export async function testInvariants(
     sql.begin('isolation level repeatable read', (tx) => tx`delete from werkstatt_ai_private.capacity`),
     (e) => e.code === '25000',
   );
+  // Real death of a worker process after dispatch: the charge stays, nothing is replayed.
+  await clear();
+  await tune(100000, 1, 10000);
+  const lost = ctx();
+  const child = new Deno.Command(Deno.execPath(), {
+    args: [
+      'run',
+      '--config',
+      'tests/wai/deno.json',
+      '--node-modules-dir=none',
+      '--no-lock',
+      '--allow-read',
+      '--allow-write=' + host,
+      '--allow-env',
+      '--allow-net=127.0.0.1,unix:' + host + '/.s.PGSQL.5432',
+      'tests/wai/crash.mjs',
+      host,
+      actor,
+      secret,
+      JSON.stringify({ company_id: 'a', request_id: lost.id, message: 'Hallo', lang: 'de' }),
+    ],
+    stdout: 'piped',
+    stderr: 'inherit',
+  }).spawn();
+  const reader = child.stdout.getReader();
+  const { value } = await reader.read();
+  assert.match(new TextDecoder().decode(value), /dispatched/);
+  child.kill('SIGKILL');
+  assert.equal((await child.status).signal, 'SIGKILL');
+  reader.releaseLock();
+  await child.stdout.cancel();
+  const orphan = async () =>
+    (await sql`select state,reserved,actual from werkstatt_ai_private.request where request_id=${lost.id}`)[0];
+  assert.deepEqual({ ...await orphan() }, { state: 'reserved', reserved: 2640, actual: null });
+  assert.equal((await db.access(lost)).state, 'reserved', 'status stays readable');
+  assert.ok(['DUPLICATE', 'CONFLICT'].includes((await reserve(lost)).code), 'no second dispatch');
+  assert.equal((await reserve(ctx('b', people[3]))).code, 'LIMIT', 'the orphan holds its shared slot');
+  await sql`update werkstatt_ai_private.request set created_at=clock_timestamp()-interval '16 minutes'`;
+  assert.equal((await maintain(1)).alarm, true, 'the operator is told');
+  await setup`select werkstatt_ai_private.quarantine_reserved('a',${actor},${lost.id},'incident-WAI-0002')`;
+  assert.deepEqual({ ...await orphan() }, { state: 'uncertain', reserved: 2640, actual: null });
+  assert.equal((await maintain(1)).alarm, false);
+  assert.equal((await reserve(ctx('b', people[3]))).state, 'new', 'slot free again');
+  console.log('worker process killed after dispatch: charge kept, no replay, alarm, quarantine, recovery OK');
   await clear();
   await tune(100000, 10000, 10000);
   console.log('lifecycle: removal waits for running calls, no write after it, lower ceiling needs a drain, bounded change OK');
