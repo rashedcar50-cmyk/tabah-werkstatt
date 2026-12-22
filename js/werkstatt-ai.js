@@ -184,20 +184,52 @@
       mini.hidden = mode !== 'mini';
       page.classList.toggle('wai-docked', mode === 'mini');
       page.classList.toggle('wai-open', mode === 'big');
+      stage.classList.remove('wai-full');
+      const kept = setting('maxiFrame');
+      if (mode === 'big' && kept && [kept.w, kept.x, kept.y].every(Number.isFinite)) place(kept);
     }
     portrait.onclick = mini.onclick = () => view('big');
-    // The large picture can be dragged anywhere on the screen, by finger or mouse.
-    big.onpointerdown = (e) => {
-      const r = stage.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-      const within = (v, max) => Math.max(0, Math.min(v, max)) + 'px';
-      big.setPointerCapture?.(e.pointerId);
-      big.onpointermove = (m) => {
-        stage.style.inset = 'auto';
-        stage.style.left = within(m.clientX - dx, W.innerWidth - r.width);
-        stage.style.top = within(m.clientY - dy, W.innerHeight - r.height);
-      };
-      big.onpointerup = big.onpointercancel = () => big.onpointermove = null;
+    // The large picture sits in a frame (owner 22.12.2026): moved by dragging the picture, resized at the corner,
+    // and a double tap or double click fills the screen and brings the frame back. Size and place are kept.
+    const grip = add(stage, 'div', '', 'wai-grip');
+    const fit = (v, min, max) => Math.max(min, Math.min(v, Math.max(min, max)));
+    const frame = () => {
+      const r = stage.getBoundingClientRect();
+      return { w: Math.round(r.width), x: Math.round(r.left), y: Math.round(r.top) };
     };
+    function place(f) {
+      stage.style.inset = 'auto';
+      stage.style.width = fit(f.w, 160, Math.min(W.innerWidth, W.innerHeight * 0.8)) + 'px';
+      const r = stage.getBoundingClientRect();
+      stage.style.left = fit(f.x, 0, W.innerWidth - r.width) + 'px';
+      stage.style.top = fit(f.y, 0, W.innerHeight - r.height) + 'px';
+    }
+    let lastTap = 0;
+    function track(el, move, end) {
+      el.onpointerdown = (e) => {
+        const from = frame(), x = e.clientX, y = e.clientY;
+        let moved = false;
+        el.setPointerCapture?.(e.pointerId);
+        el.onpointermove = (m) => {
+          const dx = m.clientX - x, dy = m.clientY - y;
+          if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+          if (moved && !stage.classList.contains('wai-full')) move(from, dx, dy);
+        };
+        el.onpointerup = el.onpointercancel = (up) => {
+          el.onpointermove = null;
+          if (moved && !stage.classList.contains('wai-full')) keep('maxiFrame', frame());
+          else end?.(up);
+        };
+      };
+    }
+    track(big, (f, dx, dy) => place({ w: f.w, x: f.x + dx, y: f.y + dy }), (up) => {
+      if (up.type !== 'pointerup') return;
+      if (up.timeStamp - lastTap < 400) {
+        lastTap = 0;
+        stage.classList.toggle('wai-full');
+      } else lastTap = up.timeStamp;
+    });
+    track(grip, (f, dx, dy) => place({ w: f.w + (Math.abs(dx) > Math.abs(dy) ? dx : dy), x: f.x, y: f.y }));
     shrink.onclick = () => view('mini');
     shut.onclick = () => view('');
     viewShut.onclick = () => viewer.hidden = true;

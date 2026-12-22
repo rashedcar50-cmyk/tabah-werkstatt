@@ -224,6 +224,40 @@ const fs = require('node:fs');
         const r = el.getBoundingClientRect();
         return [Math.round(r.left), Math.round(r.top)];
       }), [0, 0]);
+      // The frame grows and shrinks at its corner to any size inside the screen. Size and place are kept.
+      const size = () => page.locator('.wai-stage').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+      const pull = async (dx) => {
+        const g = await page.locator('.wai-grip').boundingBox();
+        await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(g.x + g.width / 2 + dx, g.y + g.height / 2, { steps: 3 });
+        await page.mouse.up();
+      };
+      const first = await size();
+      await pull(-120);
+      assert.equal(await size(), first - 120);
+      await pull(5000);
+      assert.ok(await page.locator('.wai-stage').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 300 && r.right <= innerWidth && r.bottom <= innerHeight;
+      }));
+      await pull(-5000);
+      assert.equal(await size(), 160);
+      assert.deepEqual(await page.evaluate(() => db.settings.maxiFrame), { w: 160, x: 0, y: 0 });
+      // Two taps fill the screen, two more bring the frame back.
+      const twice = async () => {
+        const b = await page.locator('.wai-big').boundingBox();
+        await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: 2 });
+      };
+      await twice();
+      assert.deepEqual(await page.locator('.wai-stage').evaluate((el) => {
+        const r = el.getBoundingClientRect(), b = el.querySelector('.wai-big').getBoundingClientRect();
+        return [r.left, r.top, r.width === innerWidth, r.height === innerHeight, b.width > 250 && b.bottom <= innerHeight];
+      }), [0, 0, true, true, true]);
+      await twice();
+      assert.equal(await size(), 160);
+      await pull(140);
+      assert.equal(await size(), 300);
       // No backdrop: the page behind the large picture stays visible and usable.
       assert.ok(await page.evaluate(() => {
         const s = document.querySelector('.wai-stage').getBoundingClientRect();

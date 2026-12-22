@@ -154,7 +154,7 @@
   z-index: 60;
   inset-inline-end: .75rem;
   bottom: calc(5.2rem + env(safe-area-inset-bottom));
-  width: min(78vw, 340px, 46vh);
+  width: min(92vw, 440px, 64vh);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -166,6 +166,32 @@
   border: 1px solid var(--line);
   border-radius: 1.2rem;
   box-shadow: 0 12px 32px #0b1a2855;
+}
+/* Double tap: the frame fills the screen. */
+#content .wai .wai-stage.wai-full {
+  inset: 0 !important;
+  width: auto !important;
+  justify-content: center;
+  border-radius: 0;
+  border: 0;
+}
+.wai-full .wai-big {
+  width: min(100%, calc(100vh - 11rem));
+  width: min(100%, calc(100dvh - 11rem));
+}
+.wai-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 2.2rem;
+  height: 2.2rem;
+  touch-action: none;
+  cursor: nwse-resize;
+  border-radius: 0 0 1.2rem 0;
+  background: linear-gradient(135deg, transparent 50%, var(--line) 50% 58%, transparent 58% 68%, var(--line) 68% 76%, transparent 76% 86%, var(--line) 86%);
+}
+.wai-full .wai-grip {
+  display: none;
 }
 .wai-stage > div:first-child {
   display: flex;
@@ -207,7 +233,7 @@
 }
 /* Room to scroll every control out from under the large picture. */
 #content .wai.wai-open {
-  padding-bottom: calc(min(78vw, 340px, 46vh) + 9rem);
+  padding-bottom: calc(min(92vw, 440px, 64vh) + 9rem);
 }
 #content .wai .wai-view {
   position: fixed;
