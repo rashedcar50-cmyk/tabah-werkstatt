@@ -89,7 +89,9 @@
     show(WP.maxiFace());
     const hint = add(page, 'small', '');
     // The server says whether a real model answers. Until then it is the simulation.
+    let isLive = false;
     function setMode(live) {
+      isLive = live;
       badge.textContent = T(live ? 'live' : 'mock');
       hint.textContent = T(live ? 'hintLive' : 'hintMock');
     }
@@ -574,6 +576,8 @@
       const intent = acts.parse(message, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
       const result = intent && acts.plan(intent, ctx);
       if (!result) return false;
+      // "My car has a fault" is no search. Without a hit the assistant answers, a number plate stays on the device.
+      if (isLive && intent.tool === 'vehicle_find' && acts.empty(result, lang) && !/\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}/u.test(message)) return false;
       flush();
       add(log, 'div', message, 'wai-q');
       input.value = '';
@@ -844,7 +848,7 @@
       voice.close();
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
       // No text, picture or callback stays behind on logout or workshop change.
-      page.onsubmit = page.onkeydown = file.onchange = null;
+      page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = null;
       for (const el of page.querySelectorAll('*')) {
         el.onclick = el.onpointerdown = el.onpointermove = el.onpointerup = el.onpointercancel = null;
         if ('value' in el) el.value = '';
@@ -970,7 +974,9 @@
     retry.onclick = () => run(canRetry ? 'send' : pending ? 'status' : 'usage');
     function submit() {
       if (!current() || controller || pending) return false;
-      const message = input.value.trim();
+      // Phones add line breaks and invisible direction marks (dictation, Arabic keyboards). They are not personal
+      // data and must not block the message (owner's iPhone, 23.12.2026).
+      const message = input.value.replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}+/gu, '').replace(/ {2,}/g, ' ').trim();
       if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
       if (!navigator.onLine) return false;
       if (
@@ -992,6 +998,13 @@
       run('send');
       return true;
     }
+    // Enter sends, Shift+Enter starts a new line. The phone keyboard shows "send" on the key.
+    input.enterKeyHint = 'send';
+    input.onkeydown = (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      if (!send.disabled) page.requestSubmit();
+    };
     page.onsubmit = (e) => {
       e.preventDefault();
       if (voice.mode() === 'dictate') voice.stop();
