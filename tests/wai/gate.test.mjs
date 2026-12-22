@@ -448,3 +448,58 @@ test('Maxi diagnosis in the action layer: answered on the device, saved only aft
   assert.equal(A.apply(card.action, ctx()).ok, true);
   assert.deepEqual([saved.length, saved[0].companyId, saved[0].repairId, saved[0].by, saved[0].codes, saved[0].source], [1, 'a', 'r1', 'Mechaniker 1', ['P0171', 'P0300'], 'OBD-II (SAE J2012)']);
 });
+
+// ---- Maxi packages and sources (stage 4) ----
+test('Maxi packages: prices, month, warnings at 70/90/100, renewal counts once and starts a new month', () => {
+  const P = load('../../js/maxi-plans.js');
+  assert.deepEqual(P.order.map((n) => [P.plans[n].net, P.gross(P.plans[n].net)]), [[14.99, 17.84], [24.99, 29.74], [54.99, 65.44]]);
+  assert.deepEqual(['2026-12-22', '2027-01-31', '2028-01-31', '2026-12-31'].map(P.nextMonth), ['2027-01-22', '2027-02-28', '2028-02-29', '2027-01-31']);
+  assert.deepEqual([0, 69, 70, 89, 90, 99, 100, 140].map(P.level), ['ok', 'ok', 'warn70', 'warn70', 'warn90', 'warn90', 'full', 'full']);
+  assert.throws(() => P.renew(null, 'gold', '2026-12-22', 'a'));
+  assert.throws(() => P.renew(null, 'text', '22.12.2026', 'a'));
+  assert.throws(() => P.renew(null, 'text', '2026-12-22', ''));
+  const first = P.renew(null, 'text', '2026-12-22', 'n1');
+  assert.deepEqual(first.invoice, { plan: 'text', net: 14.99, vat: 2.85, gross: 17.84, from: '2026-12-22', to: '2027-01-22' });
+  let s = first.state;
+  for (let i = 0; i < 5; i++) s = P.consume(s, 'messages', 100, '2026-12-23').state;
+  assert.deepEqual([P.usage(s, '2026-12-23').level, P.usage(s, '2026-12-23').meters.messages.used], ['full', 500]);
+  assert.deepEqual(P.consume(s, 'messages', 1, '2026-12-23').reason, 'full');
+  assert.equal(P.consume(s, 'messages', 1, '2026-12-23').state, s, 'a refused use changes nothing');
+  assert.equal(P.consume(first.state, 'images', 1, '2026-12-23').reason, 'notIncluded');
+  assert.equal(P.consume(first.state, 'messages', 1, '2027-01-22').reason, 'expired');
+  assert.equal(P.consume(first.state, 'messages', 1, '2027-01-21').ok, true);
+  assert.equal(P.consume(first.state, 'messages', -5, '2026-12-23').reason, 'input');
+  assert.deepEqual([P.suggest(first.state, '2026-12-23'), P.suggest(s, '2026-12-23'), P.suggest(first.state, '2026-12-23', 'live'), P.suggest(first.state, '2026-12-23', 'images')], [null, 'pro', 'live', 'pro']);
+  // The same renewal number again: no second month, no second invoice. A new number in the same month: allowed.
+  const again = P.renew(s, 'text', '2026-12-24', 'n1');
+  assert.deepEqual([again.repeated, again.invoice, again.state], [true, null, s]);
+  const second = P.renew(s, 'pro', '2026-12-24', 'n2');
+  assert.deepEqual([second.state.plan, second.state.from, second.state.to, second.state.used, second.invoice.gross], ['pro', '2026-12-24', '2027-01-24', {}, 29.74]);
+  assert.equal(P.renew(second.state, 'pro', '2026-12-25', 'n1').repeated, true, 'an old number stays used');
+  assert.equal(P.suggest(P.renew(null, 'live', '2026-12-22', 'x').state, '2026-12-22', 'live'), null);
+});
+test('Maxi sources: TecRMI stays off until it is switched on, then only the Teiltool server is asked', async () => {
+  const Q = load('../../js/maxi-quellen.js');
+  const sent = [];
+  const send = (url, init) => {
+    sent.push([url, init]);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ configured: false, modul: 'arbeitswerte' }) });
+  };
+  assert.deepEqual(Q.status().map((s) => [s.id, s.on]), [['obd', true], ['web', true], ['tecrmi', false]]);
+  assert.deepEqual(await Q.tecrmi('arbeitswerte', '123', 'de', 'tok', send), { configured: false });
+  assert.equal(sent.length, 0);
+  globalThis.WP.TECRMI_OPEN = true;
+  try {
+    for (const bad of [['geheim', '1', 'de', 'tok'], ['wartung', '1;2', 'de', 'tok'], ['wartung', '1', 'de', '']]) {
+      assert.deepEqual(await Q.tecrmi(...bad, send), { error: 'input' });
+    }
+    assert.equal(sent.length, 0);
+    assert.deepEqual(await Q.tecrmi('arbeitswerte', 123, 'ar', 'tok', send), { configured: false, modul: 'arbeitswerte' });
+    assert.equal(sent[0][0], 'https://teiltool-fahrzeugsuche.onrender.com/wp/tecrmi');
+    assert.deepEqual([sent[0][1].headers.Authorization, sent[0][1].body], ['Bearer tok', '{"modul":"arbeitswerte","typ":"123","sprache":"ar"}']);
+    assert.deepEqual(await Q.tecrmi('wartung', '1', 'de', 'tok', () => Promise.reject(Error('x'))), { error: 'network' });
+    assert.deepEqual(await Q.tecrmi('wartung', '1', 'de', 'tok', () => Promise.resolve({ ok: false, json: () => Promise.resolve({ error: 'limit' }) })), { error: 'limit' });
+  } finally {
+    delete globalThis.WP.TECRMI_OPEN;
+  }
+});

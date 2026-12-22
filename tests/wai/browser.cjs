@@ -133,6 +133,8 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/workshop-features.js' });
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
+      await page.addScriptTag({ path: 'js/maxi-plans.js' });
+      await page.addScriptTag({ path: 'js/maxi-quellen.js' });
       await page.addScriptTag({ path: 'js/maxi-diagnose.js' });
       await page.addScriptTag({ path: 'js/maxi-actions.js' });
       await page.addScriptTag({ path: 'js/werkstatt-ai.js' });
@@ -392,7 +394,7 @@ const fs = require('node:fs');
       // The practice copy remembers the new customer, the real data does not.
       await order('Kunde Erika Beispiel');
       await page.waitForFunction(() => document.querySelector('.wai-log').lastElementChild.textContent.includes('0176 5554443'));
-      await page.locator('.wai-mode button').click();
+      await page.locator('.wai-mode button').first().click();
       assert.equal(await page.evaluate(() => db.settings.maxiPractice), false);
       // Real mode: written once, into this workshop only, with an audit line.
       await order('Neuer Termin morgen 10:30 für HH-AB 123: Ölwechsel');
@@ -430,8 +432,21 @@ const fs = require('node:fs');
       await page.waitForFunction(() => !document.querySelector('.wai-log > button:disabled'));
       assert.equal(await page.evaluate(() => [calls.length, db.maxiDiagnosen.length].join()), [start[0], 1].join(), 'diagnosis never calls the server');
       await page.evaluate(() => delete WP.maxiOcr);
-      await page.locator('.wai-mode button').click();
+      await page.locator('.wai-mode button').first().click();
       assert.equal(await page.evaluate(() => db.settings.maxiPractice), true);
+      // ---- Packages: the rules in a simulation, nothing sent, nothing stored ----
+      await page.locator('.wai-mode button').nth(1).click();
+      assert.equal(await page.locator('.wai-plan').count(), 3);
+      assert.ok((await page.locator('.wai-plan').nth(1).innerText()).includes('24,99 €') && (await page.locator('.wai-plan').nth(1).innerText()).includes('29,74 €'));
+      await page.locator('.wai-plan button').first().click();
+      assert.ok((await page.locator('.wai-plan').last().innerText()).includes('2027-01-22'));
+      for (let i = 0; i < 6; i++) await page.locator('.wai-plan').last().locator('button').click();
+      assert.deepEqual(await page.locator('.wai-plan').last().evaluate((el) => [el.dataset.level, el.textContent.includes('500 / 500')]), ['full', true]);
+      await page.locator('.wai-plan button').first().click();
+      assert.deepEqual(await page.locator('.wai-plan').last().evaluate((el) => [el.dataset.level, el.textContent.includes('0 / 500')]), ['ok', true]);
+      assert.equal(await page.evaluate(() => calls.length), start[0]);
+      await page.locator('.wai-mode button').nth(1).click();
+      assert.equal(await page.locator('.wai-plans').isVisible(), false);
       // The chosen person is kept for the next visit of the page.
       await page.locator('.wai-face').nth(1).click();
       await page.evaluate(() => {

@@ -270,6 +270,28 @@
 }
 .wai-mode {
   display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.wai-plans,
+.wai-plan {
+  display: grid;
+  gap: .35rem;
+}
+.wai-plan {
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+#content .wai .wai-plan .btn {
+  justify-self: start;
+}
+.wai [data-level='warn70'] { border-color: #ca8a04; }
+.wai [data-level='warn90'] { border-color: #ea580c; }
+.wai [data-level='full'] { border-color: #dc2626; }
+.wai small[data-level='warn90'],
+.wai small[data-level='full'] {
+  font-weight: 700;
 }
 .wai-confirm {
   justify-self: start;
