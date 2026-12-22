@@ -104,8 +104,18 @@
       "pieces": "Stück",
       "pickup": "Abholung",
       "shipping": "Versand an die Lieferadresse",
-      "scanSchein": "🪪 Fahrzeugschein: Kunde und Fahrzeug anlegen",
-      "scheinDone": "Gespeichert:"
+      "scheinDone": "Gespeichert:",
+      "scheinHint": "Fahrzeugschein? Schreib oder sag: „Kunde und Fahrzeug anlegen“.",
+      "scheinNoFile": "Bitte zuerst ein Foto des Fahrzeugscheins anhängen (📎).",
+      "scheinReading": "Ich lese den Fahrzeugschein …",
+      "scheinFail": "Ich konnte den Fahrzeugschein nicht lesen. Bitte ein schärferes Foto senden.",
+      "scheinAsk": "Kunde und Fahrzeug so speichern?",
+      "scheinCheck": "Bitte die gelesenen Daten prüfen. Korrigieren geht danach beim Kunden und beim Fahrzeug.",
+      "newCustomer": "Neuer Kunde",
+      "knownCustomer": "Bekannter Kunde",
+      "newVehicle": "Neues Fahrzeug",
+      "knownVehicle": "Fahrzeug bekannt (gleiche FIN): wird aktualisiert",
+      "scheinPractice": "Probemodus: Es wurde nichts gespeichert."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -209,8 +219,18 @@
       "pieces": "قطعة",
       "pickup": "استلام",
       "shipping": "شحن لعنوان التوصيل",
-      "scanSchein": "🪪 ورقة التسجيل: سجّل زبون وسيارة",
-      "scheinDone": "انحفظ:"
+      "scheinDone": "انحفظ:",
+      "scheinHint": "ورقة تسجيل السيارة؟ اكتب أو قول: «سجّل الزبون والسيارة».",
+      "scheinNoFile": "ابعتلي أول صورة ورقة التسجيل (📎).",
+      "scheinReading": "عم اقرأ ورقة التسجيل …",
+      "scheinFail": "ما قدرت اقرأ ورقة التسجيل. ابعت صورة أوضح.",
+      "scheinAsk": "أحفظ الزبون والسيارة هيك؟",
+      "scheinCheck": "راجع البيانات المقروءة. التصحيح بعدين من صفحة الزبون والسيارة.",
+      "newCustomer": "زبون جديد",
+      "knownCustomer": "زبون موجود",
+      "newVehicle": "سيارة جديدة",
+      "knownVehicle": "السيارة موجودة (نفس رقم الهيكل): بتتحدّث",
+      "scheinPractice": "وضع التجربة: ما انحفظ شي."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -314,8 +334,18 @@
       "pieces": "pcs",
       "pickup": "Pick-up",
       "shipping": "Shipping to the delivery address",
-      "scanSchein": "🪪 Registration paper: create customer and vehicle",
-      "scheinDone": "Saved:"
+      "scheinDone": "Saved:",
+      "scheinHint": "A registration paper? Write or say: \"register customer and vehicle\".",
+      "scheinNoFile": "Please attach a photo of the registration paper first (📎).",
+      "scheinReading": "Reading the registration paper …",
+      "scheinFail": "I could not read the registration paper. Please send a sharper photo.",
+      "scheinAsk": "Save customer and vehicle like this?",
+      "scheinCheck": "Please check what was read. You can correct it afterwards in the customer and the vehicle.",
+      "newCustomer": "New customer",
+      "knownCustomer": "Known customer",
+      "newVehicle": "New vehicle",
+      "knownVehicle": "Vehicle known (same VIN): will be updated",
+      "scheinPractice": "Practice mode: nothing was saved."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -419,8 +449,18 @@
       "pieces": "adet",
       "pickup": "Teslim alma",
       "shipping": "Teslimat adresine kargo",
-      "scanSchein": "🪪 Ruhsat: müşteri ve araç oluştur",
-      "scheinDone": "Kaydedildi:"
+      "scheinDone": "Kaydedildi:",
+      "scheinHint": "Ruhsat mı? Yazın veya söyleyin: \"müşteri ve aracı kaydet\".",
+      "scheinNoFile": "Lütfen önce ruhsatın fotoğrafını ekleyin (📎).",
+      "scheinReading": "Ruhsatı okuyorum …",
+      "scheinFail": "Ruhsatı okuyamadım. Lütfen daha net bir fotoğraf gönderin.",
+      "scheinAsk": "Müşteri ve araç böyle kaydedilsin mi?",
+      "scheinCheck": "Lütfen okunan verileri kontrol edin. Düzeltme sonra müşteri ve araç sayfasında yapılır.",
+      "newCustomer": "Yeni müşteri",
+      "knownCustomer": "Kayıtlı müşteri",
+      "newVehicle": "Yeni araç",
+      "knownVehicle": "Araç kayıtlı (aynı şasi no): güncellenecek",
+      "scheinPractice": "Deneme modu: hiçbir şey kaydedilmedi."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -524,8 +564,18 @@
       "pieces": "kom",
       "pickup": "Preuzimanje",
       "shipping": "Dostava na adresu",
-      "scanSchein": "🪪 Saobraćajna: unesi kupca i vozilo",
-      "scheinDone": "Sačuvano:"
+      "scheinDone": "Sačuvano:",
+      "scheinHint": "Saobraćajna dozvola? Napišite ili recite: „unesi kupca i vozilo“.",
+      "scheinNoFile": "Prvo priložite fotografiju saobraćajne (📎).",
+      "scheinReading": "Čitam saobraćajnu …",
+      "scheinFail": "Nisam uspeo da pročitam saobraćajnu. Pošaljite oštriju fotografiju.",
+      "scheinAsk": "Sačuvati kupca i vozilo ovako?",
+      "scheinCheck": "Proverite pročitane podatke. Ispravke posle kod kupca i vozila.",
+      "newCustomer": "Novi kupac",
+      "knownCustomer": "Postojeći kupac",
+      "newVehicle": "Novo vozilo",
+      "knownVehicle": "Vozilo postoji (isti VIN): biće ažurirano",
+      "scheinPractice": "Probni režim: ništa nije sačuvano."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -629,8 +679,18 @@
       "pieces": "шт.",
       "pickup": "Самовывоз",
       "shipping": "Доставка по адресу",
-      "scanSchein": "🪪 Свидетельство: создать клиента и автомобиль",
-      "scheinDone": "Сохранено:"
+      "scheinDone": "Сохранено:",
+      "scheinHint": "Свидетельство о регистрации? Напишите или скажите: «зарегистрируй клиента и автомобиль».",
+      "scheinNoFile": "Сначала приложите фото свидетельства (📎).",
+      "scheinReading": "Читаю свидетельство …",
+      "scheinFail": "Не удалось прочитать свидетельство. Пришлите более чёткое фото.",
+      "scheinAsk": "Сохранить клиента и автомобиль так?",
+      "scheinCheck": "Проверьте прочитанные данные. Исправить можно потом в карточке клиента и автомобиля.",
+      "newCustomer": "Новый клиент",
+      "knownCustomer": "Существующий клиент",
+      "newVehicle": "Новый автомобиль",
+      "knownVehicle": "Автомобиль уже есть (тот же VIN): будет обновлён",
+      "scheinPractice": "Пробный режим: ничего не сохранено."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -734,8 +794,18 @@
       "pieces": "szt.",
       "pickup": "Odbiór",
       "shipping": "Wysyłka na adres dostawy",
-      "scanSchein": "🪪 Dowód rejestracyjny: dodaj klienta i pojazd",
-      "scheinDone": "Zapisano:"
+      "scheinDone": "Zapisano:",
+      "scheinHint": "Dowód rejestracyjny? Napisz lub powiedz: „dodaj klienta i pojazd”.",
+      "scheinNoFile": "Najpierw dołącz zdjęcie dowodu rejestracyjnego (📎).",
+      "scheinReading": "Czytam dowód rejestracyjny …",
+      "scheinFail": "Nie udało się odczytać dowodu. Wyślij ostrzejsze zdjęcie.",
+      "scheinAsk": "Zapisać klienta i pojazd w ten sposób?",
+      "scheinCheck": "Sprawdź odczytane dane. Poprawki później w kliencie i pojeździe.",
+      "newCustomer": "Nowy klient",
+      "knownCustomer": "Istniejący klient",
+      "newVehicle": "Nowy pojazd",
+      "knownVehicle": "Pojazd istnieje (ten sam VIN): zostanie zaktualizowany",
+      "scheinPractice": "Tryb próbny: nic nie zapisano."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -839,8 +909,18 @@
       "pieces": "uds.",
       "pickup": "Recogida",
       "shipping": "Envío a la dirección de entrega",
-      "scanSchein": "🪪 Permiso de circulación: crear cliente y vehículo",
-      "scheinDone": "Guardado:"
+      "scheinDone": "Guardado:",
+      "scheinHint": "¿Permiso de circulación? Escriba o diga: «registra cliente y vehículo».",
+      "scheinNoFile": "Primero adjunte una foto del permiso (📎).",
+      "scheinReading": "Leyendo el permiso …",
+      "scheinFail": "No pude leer el permiso. Envíe una foto más nítida.",
+      "scheinAsk": "¿Guardar cliente y vehículo así?",
+      "scheinCheck": "Compruebe los datos leídos. Puede corregirlos después en el cliente y el vehículo.",
+      "newCustomer": "Cliente nuevo",
+      "knownCustomer": "Cliente existente",
+      "newVehicle": "Vehículo nuevo",
+      "knownVehicle": "Vehículo existente (mismo VIN): se actualizará",
+      "scheinPractice": "Modo de prueba: no se ha guardado nada."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

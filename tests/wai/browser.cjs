@@ -136,6 +136,8 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/maxi-plans.js' });
       await page.addScriptTag({ path: 'js/teile-katalog.js' });
       await page.addScriptTag({ path: 'js/maxi-teile.js' });
+      await page.addScriptTag({ path: 'js/schein-engine.js' });
+      await page.addScriptTag({ path: 'js/maxi-schein.js' });
       await page.addScriptTag({ path: 'js/maxi-quellen.js' });
       await page.addScriptTag({ path: 'js/maxi-diagnose.js' });
       await page.addScriptTag({ path: 'js/maxi-actions.js' });
@@ -449,6 +451,42 @@ const fs = require('node:fs');
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plans').isVisible(), false);
+      // ---- Registration paper in the conversation: read, show, save only after the yes ----
+      {
+        await page.evaluate(() => {
+          globalThis.saves = [];
+          WP.maxiPaper = () => Promise.resolve(globalThis.paperAnswer);
+          WP.ScheinWizard = { executeSave: (x) => { globalThis.saves.push(x); return { customer: { name: x.form.owner_name }, vehicle: { id: 'vNew', plate: x.form.license_plate, make: x.form.brand, model: x.form.model } }; } };
+          globalThis.paperAnswer = { owner_name: 'Erika Beispiel', address: 'Musterweg 1, 21493 Schwarzenbek', license_plate: 'RZ-EB 77', vin: 'wvwzzz1kz6w000001', hsn: '0603', tsn: 'bjm', brand: 'VW', model: 'Golf' };
+        });
+        const say = async (text) => {
+          await input.fill(text);
+          await send.click();
+        };
+        await files.setInputFiles({ name: 'schein.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+        await say(lang === 'ar' ? 'سجّل الزبون والسيارة' : 'Kunde und Fahrzeug anlegen');
+        const paperCard = page.locator('.wai-confirm').last();
+        await paperCard.waitFor();
+        const shown = await paperCard.innerText();
+        assert.ok(shown.includes('Erika Beispiel') && shown.includes('RZ-EB 77') && shown.includes('WVWZZZ1KZ6W000001') && shown.includes('0603') && shown.includes('BJM'), shown);
+        await paperCard.locator('button').first().click();
+        assert.equal(await page.evaluate(() => saves.length), 0, 'practice mode saves nothing');
+        await page.locator('.wai-mode button').first().click();
+        await say(lang === 'ar' ? 'سجّل الزبون والسيارة' : 'Kunde und Fahrzeug anlegen');
+        await page.locator('.wai-confirm').last().locator('button').first().click();
+        await page.waitForFunction(() => saves.length === 1);
+        assert.deepEqual(await page.evaluate(() => [saves[0].vehicleDecision, saves[0].customerDecision, saves[0].form.tsn]), [{ mode: 'new' }, { mode: 'new' }, 'BJM']);
+        // A paper nobody can read: Maxi says so and saves nothing.
+        await files.setInputFiles({ name: 'leer.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+        await page.evaluate(() => { globalThis.paperAnswer = { owner_name: 'Nur Name' }; });
+        const cards = await page.locator('.wai-confirm').count();
+        await say(lang === 'ar' ? 'سجّل الزبون والسيارة' : 'Kunde und Fahrzeug anlegen');
+        await page.waitForTimeout(150);
+        assert.deepEqual([await page.locator('.wai-confirm').count(), await page.evaluate(() => saves.length)], [cards, 1]);
+        await page.locator('.wai-mode button').first().click();
+        await page.evaluate(() => { delete WP.maxiPaper; delete WP.ScheinWizard; });
+        assert.equal(await page.evaluate(() => calls.length), start[0], 'the paper never went to the AI function');
+      }
       // ---- Parts by chat: Teiltool only, one offer per brand, a card to confirm, then the order ----
       {
         const shopCalls = [];

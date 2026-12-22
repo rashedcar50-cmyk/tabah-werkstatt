@@ -550,3 +550,21 @@ test('Maxi parts: wish in three languages, vehicle by plate, one deliverable off
   assert.deepEqual([two.state, two.hits.length], ['pick', 2]);
   for (const [, url] of S.elsewhere({ make: 'VW', model: 'Golf', plate: 'HH-AB 123' }, { words: ['bremsscheibe'], axle: 'front' })) assert.ok(url.startsWith('https://') && !/HH|123/.test(url), url);
 });
+
+test('Maxi registration paper: asked for in three languages, vehicle known only by VIN, customer never by name alone', () => {
+  const P = load('../../js/maxi-schein.js');
+  for (const yes of ['Kunde und Fahrzeug anlegen', 'سجّل الزبون والسيارة', 'سجل سيارة جديدة', 'register customer and vehicle', 'Fahrzeugschein erfassen']) assert.equal(P.wants(yes), true, yes);
+  for (const no of ['Ich brauche Bremsen vorne', 'P0171', 'offene Rechnungen', 'Neuen Kunden anlegen: Max Muster', 'سجل زبون جديد']) assert.equal(P.wants(no), false, no);
+  const f = P.form({ holder: ' Erika Beispiel ', address: 'Musterweg 1, 21493 Schwarzenbek', plate: 'RZ-EB 77', vin: 'wvwzzz1kz6w000001', hsn: '0603', tsn: 'bjm', make: 'VW', model: 'Golf', seats: 5, raw: { x: 1 } });
+  assert.deepEqual([f.owner_name, f.license_plate, f.vin, f.tsn, f.brand, f.seats, f.raw], ['Erika Beispiel', 'RZ-EB 77', 'WVWZZZ1KZ6W000001', 'BJM', 'VW', '5', undefined]);
+  assert.deepEqual([P.usable(f), P.usable(P.form({ owner_name: 'Nur Name' })), P.usable(P.form({ plate: 'RZ-EB 77' }))], [true, false, true]);
+  globalThis.window = globalThis;
+  load('../../js/schein-engine.js');
+  const E = globalThis.WP.ScheinEngine;
+  const customers = [{ id: 'c1', name: 'Erika Beispiel', address: 'Andere Str. 9, 10115 Berlin' }, { id: 'c2', name: 'Erika Beispiel', address: 'Musterweg 1, 21493 Schwarzenbek' }, { id: 'c3', name: 'Otto Halter' }];
+  const fresh = P.decide(f, customers, [{ id: 'v1', customerId: 'c3', plate: 'RZ-EB 77', vin: 'XXXXXXXXXXXXXXXXX' }], E);
+  assert.deepEqual([fresh.vehicleDecision, fresh.customerDecision], [{ mode: 'new' }, { mode: 'existing', id: 'c2' }], 'the plate alone is no identity; name and address are');
+  const known = P.decide(f, customers, [{ id: 'v2', customerId: 'c3', vin: 'WVWZZZ1KZ6W000001' }], E);
+  assert.deepEqual([known.vehicleDecision, known.customerDecision], [{ mode: 'update', id: 'v2' }, { mode: 'existing', id: 'c3' }], 'a known vehicle stays with its customer');
+  assert.deepEqual(P.decide(f, [customers[0]], [], E).customerDecision, { mode: 'new' }, 'same name, other address: a new customer');
+});

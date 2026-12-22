@@ -606,19 +606,65 @@
     // Registration paper (owner 23.12.2026): the program's own scan wizard reads it, the user checks the fields,
     // then customer and vehicle are saved with the usual matching. The vehicle is remembered for the next wish.
     let lastVehicle = null, wanted = null;
+    let paper = null;
     function offerSchein(f) {
-      if (typeof W.openScheinWizard !== 'function') return;
-      const go = add(log, 'button', T('scanSchein'), 'btn ghost');
-      go.onclick = () => {
-        go.remove();
-        W.openScheinWizard({
-          file: f,
-          onDone(customer, vehicle) {
-            lastVehicle = vehicle?.id || null;
-            if (current()) note(T('scheinDone') + ' ' + [customer?.name, vehicle?.plate, vehicle?.make, vehicle?.model].filter(Boolean).join(' · '));
-          },
-        });
+      paper = f;
+      if (WP.OCR?.read || WP.maxiPaper) note(T('scheinHint'));
+    }
+    const readPaper = async (f) => WP.maxiPaper ? WP.maxiPaper(f) : WP.OCR.read(WP.pdfToImage ? await WP.pdfToImage(f) : f);
+    async function registerPaper() {
+      const wait = add(log, 'div', T('scheinReading'), 'wai-a'), papers = WP.MaxiSchein;
+      let f = null;
+      try {
+        f = papers.form(await readPaper(paper) || {});
+      } catch { /* not readable */ }
+      if (!current()) return;
+      wait.remove();
+      if (!f || !papers.usable(f)) {
+        note(T('scheinFail'));
+        return aloud(T('scheinFail'));
+      }
+      const d = papers.decide(f, live('customers'), live('vehicles'), WP.ScheinEngine);
+      const card = add(log, 'div', '', 'wai-confirm');
+      add(card, 'strong', T('scheinAsk'));
+      add(card, 'div', (d.customer ? T('knownCustomer') + ': ' + d.customer.name : T('newCustomer') + ': ' + (f.owner_name || '–')) + (f.address ? ' · ' + f.address : ''));
+      add(card, 'div', T(d.vehicle ? 'knownVehicle' : 'newVehicle'));
+      add(card, 'div', [f.license_plate, f.brand, f.model, f.first_registration].filter(Boolean).map(ltr).join(' · '));
+      add(card, 'div', ltr(['VIN ' + (f.vin || '–'), 'HSN/TSN ' + (f.hsn || '–') + '/' + (f.tsn || '–')].join(' · ')));
+      add(card, 'small', T('scheinCheck'));
+      const test = setting('maxiPractice') !== false;
+      add(card, 'small', T(test ? 'practiceOn' : 'practiceOff'));
+      const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+      const done = (text) => {
+        yes.remove();
+        no.remove();
+        if (current()) note(text);
       };
+      yes.onclick = async () => {
+        if (!current() || yes.disabled) return;
+        yes.disabled = true;
+        if (test) return done(T('scheinPractice'));
+        if (call('canEdit') !== true || roleCan('customers') !== true || roleCan('vehicles') !== true) return done(T('denied'));
+        const saved = await WP.ScheinWizard.executeSave({ form: f, vehicleDecision: d.vehicleDecision, customerDecision: d.customerDecision });
+        lastVehicle = saved.vehicle.id;
+        paper = null;
+        done(T('scheinDone') + ' ' + [saved.customer.name, saved.vehicle.plate, saved.vehicle.make, saved.vehicle.model].filter(Boolean).join(' · '));
+      };
+      no.onclick = () => done(T('cancelled'));
+      aloud(T('scheinAsk') + ' ' + T('confirmScreen'));
+    }
+    // "Register customer and vehicle", written or spoken. The program's own reader, the program's own save.
+    function paperFlow(message) {
+      if (!WP.MaxiSchein?.wants(message) || !(WP.OCR?.read || WP.maxiPaper)) return false;
+      if (!paper && !/schein|zulassung|registration\s+paper|ورق|استمار/i.test(message)) return false;
+      flush();
+      add(log, 'div', message, 'wai-q');
+      input.value = '';
+      if (!paper) {
+        note(T('scheinNoFile'));
+        aloud(T('scheinNoFile'));
+      } else registerPaper();
+      return true;
     }
     // ---- Parts by chat (js/maxi-teile.js): Teiltool only, the user picks, a card to confirm, then the order ----
     const shop = WP.MaxiParts;
@@ -925,7 +971,7 @@
     function submit() {
       if (!current() || controller || pending) return false;
       const message = input.value.trim();
-      if (message && (partsFlow(message) || command(message))) return true;
+      if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
       if (!navigator.onLine) return false;
       if (
         !message ||
