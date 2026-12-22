@@ -40,6 +40,39 @@ const fs = require('node:fs');
           user: { role: 'developer' },
         };
         globalThis.calls = [];
+        // The browser's speech services, replaced by stand-ins the test drives by hand.
+        globalThis.recs = [];
+        globalThis.spoken = [];
+        globalThis.SpeechRecognition = class {
+          constructor() {
+            globalThis.recs.push(this);
+          }
+          start() {
+            this.on = true;
+          }
+          abort() {
+            this.on = false;
+          }
+          static available() {
+            return Promise.resolve('unavailable');
+          }
+        };
+        globalThis.SpeechSynthesisUtterance = class {
+          constructor(text) {
+            this.text = text;
+          }
+        };
+        Object.defineProperty(globalThis, 'speechSynthesis', {
+          configurable: true,
+          value: {
+            cancel() {},
+            getVoices: () => [],
+            speak(line) {
+              globalThis.spoken.push(line.text);
+              globalThis.lastLine = line;
+            },
+          },
+        });
         const s = { user: { id: 'test' }, access_token: 'synthetic' };
         globalThis.features = { data: [], error: null };
         globalThis.supabaseClient = {
@@ -74,7 +107,7 @@ const fs = require('node:fs');
                 request_id: body.request_id,
                 mode: globalThis.mode ?? 'mock',
                 quota: { used: 1, limit: 10, percent: 10 },
-                answer: '<img src=x onerror=alert()>',
+                answer: globalThis.answerText ?? '<img src=x onerror=alert()>',
                 state: 'missing',
               };
               if (!body.action && globalThis.delay) await new Promise((resolve) => globalThis.finish = resolve);
@@ -164,6 +197,128 @@ const fs = require('node:fs');
       await redraw();
       assert.ok(await page.evaluate(() => document.querySelector('output').textContent.includes('<img')));
       assert.equal(await page.evaluate(() => calls.length), before, 'redraw sends nothing');
+      // ---- Picture, voice and files (owner 22.12.2026) ----
+      const state = (want) => page.waitForFunction((s) => document.querySelector('.wai').dataset.state === s, want);
+      const say = (text) =>
+        page.evaluate((text) => {
+          const r = globalThis.recs.at(-1);
+          r.onresult({ results: [Object.assign([{ transcript: text }], { isFinal: true })] });
+          r.onend();
+        }, text);
+      const voiceButton = (n) => page.locator('.wai-voice button').nth(n);
+      await page.evaluate(() => globalThis.delay = false);
+      // Large picture inside the screen, then small at the bottom while the conversation goes on.
+      await page.locator('.wai-portrait').click();
+      assert.ok(await page.locator('.wai-stage').isVisible());
+      assert.ok(await page.evaluate(() => {
+        const b = document.querySelector('.wai-big').getBoundingClientRect();
+        return b.width >= 250 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+      }));
+      await page.locator('.wai-stage button').first().click();
+      assert.ok(await page.locator('.wai-mini').isVisible());
+      assert.equal(await page.locator('.wai-stage').isVisible(), false);
+      await send.scrollIntoViewIfNeeded();
+      assert.ok(await page.evaluate(() => {
+        const m = document.querySelector('.wai-mini').getBoundingClientRect();
+        return [...document.querySelectorAll('.wai footer button, .wai textarea')].every((el) => {
+          const r = el.getBoundingClientRect();
+          return !r.width || m.right <= r.left || m.left >= r.right || m.bottom <= r.top || m.top >= r.bottom;
+        });
+      }), 'the small picture covers neither the text field nor the send button');
+      await page.evaluate(() => globalThis.answerText = 'Siehe https://example.invalid/a?b=1. Ende');
+      await input.fill('Test');
+      await send.click();
+      await page.waitForSelector('output a');
+      assert.deepEqual(
+        await page.locator('output a').evaluate((a) => [a.getAttribute('href'), a.target, a.rel, a.parentNode.textContent]),
+        ['https://example.invalid/a?b=1', '_blank', 'noopener noreferrer', 'Siehe https://example.invalid/a?b=1. Ende'],
+      );
+      await page.evaluate(() => globalThis.answerText = undefined);
+      await page.locator('.wai-mini').click();
+      assert.ok(await page.locator('.wai-stage').isVisible());
+      await page.locator('.wai-stage button').nth(1).click();
+      assert.equal(await page.locator('.wai-stage, .wai-mini').evaluateAll((l) => l.filter((el) => !el.hidden).length), 0);
+      // Dictation: asks once before the browser's speech service is used, then writes into the text field.
+      await voiceButton(0).click();
+      assert.equal(await page.evaluate(() => globalThis.recs.length), 0);
+      await page.locator('.wai-consent button').first().click();
+      await state('listening');
+      assert.equal(await page.evaluate(() => db.settings.maxiSpeechOk), true);
+      await page.evaluate(() =>
+        globalThis.recs[0].onresult({ results: [Object.assign([{ transcript: 'Bremse vorne' }], { isFinal: true })] })
+      );
+      assert.equal(await input.inputValue(), 'Bremse vorne');
+      await voiceButton(0).click();
+      await state('idle');
+      await input.fill('');
+      // Conversation: greeting, listening, question, spoken answer, listening again.
+      const sent = await page.evaluate(() => calls.length);
+      await voiceButton(1).click();
+      await state('speaking');
+      assert.equal(await page.evaluate(() => globalThis.spoken.length), 1);
+      await page.evaluate(() => globalThis.lastLine.onend());
+      await state('listening');
+      await say('Test');
+      await page.waitForFunction(() => globalThis.spoken.length === 2);
+      assert.deepEqual(await page.evaluate(() => [calls.at(-1).message, globalThis.spoken[1]]), ['Test', '<img src=x onerror=alert()>']);
+      // The picture grows and shrinks during the call without ending it.
+      await page.locator('.wai-portrait').click();
+      await page.locator('.wai-stage button').first().click();
+      await page.evaluate(() => globalThis.lastLine.onend());
+      await state('listening');
+      // Personal data is not sent. Maxi says so and listens again.
+      await say('a@example.invalid');
+      await page.waitForFunction(() => globalThis.spoken.length === 3);
+      assert.equal(await page.evaluate(() => calls.length), sent + 1);
+      await page.evaluate(() => globalThis.lastLine.onend());
+      await state('listening');
+      // Mute: no sound, microphone closed, the call stays. The choice is kept.
+      await voiceButton(2).click();
+      await state('idle');
+      assert.deepEqual(await page.evaluate(() => [globalThis.recs.at(-1).on, db.settings.maxiMuted]), [false, true]);
+      await voiceButton(2).click();
+      await state('listening');
+      // Interruption and reconnection.
+      await page.context().setOffline(true);
+      await state('lost');
+      assert.ok(await voiceButton(3).isVisible());
+      await page.context().setOffline(false);
+      await state('listening');
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await state('listening');
+      await voiceButton(1).click();
+      await state('idle');
+      assert.equal(await page.evaluate(() => globalThis.recs.at(-1).on), false);
+      // Pictures and documents open inside the page, other file types are refused.
+      const files = page.locator('.wai input[type=file]');
+      await files.setInputFiles({
+        name: 'tester.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+      });
+      await page.locator('.wai-pic').click();
+      assert.ok(await page.locator('.wai-view').isVisible());
+      await page.locator('.wai-view button').click();
+      assert.equal(await page.locator('.wai-view').isVisible(), false);
+      await files.setInputFiles({ name: 'bericht.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+      assert.match(await page.locator('.wai-doc').getAttribute('href'), /^blob:/);
+      await files.setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') });
+      assert.equal(await page.locator('.wai-pic, .wai-doc').count(), 2);
+      // The chosen person is kept for the next visit of the page.
+      await page.locator('.wai-face').nth(1).click();
+      await page.evaluate(() => {
+        document.querySelector('#company').dispatchEvent(new Event('change'));
+        WP.pages.werkstattai();
+      });
+      assert.deepEqual(
+        await page.evaluate(() => [db.settings.maxiFace, document.querySelector('.wai').dataset.face, WP.maxiFace()]),
+        ['mann', 'mann', 'mann'],
+      );
+      await page.evaluate(() => {
+        globalThis.recs.length = globalThis.spoken.length = 0;
+        globalThis.lastLine = null;
+      });
+      await page.waitForSelector('.wai textarea');
       // Another workshop or language never inherits the page.
       for (const change of ['company', 'language', 'same-text language']) {
         const old = await page.$('.wai');
