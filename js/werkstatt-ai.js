@@ -183,8 +183,21 @@
       stage.hidden = mode !== 'big';
       mini.hidden = mode !== 'mini';
       page.classList.toggle('wai-docked', mode === 'mini');
+      page.classList.toggle('wai-open', mode === 'big');
     }
     portrait.onclick = mini.onclick = () => view('big');
+    // The large picture can be dragged anywhere on the screen, by finger or mouse.
+    big.onpointerdown = (e) => {
+      const r = stage.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const within = (v, max) => Math.max(0, Math.min(v, max)) + 'px';
+      big.setPointerCapture?.(e.pointerId);
+      big.onpointermove = (m) => {
+        stage.style.inset = 'auto';
+        stage.style.left = within(m.clientX - dx, W.innerWidth - r.width);
+        stage.style.top = within(m.clientY - dy, W.innerHeight - r.height);
+      };
+      big.onpointerup = big.onpointercancel = () => big.onpointermove = null;
+    };
     shrink.onclick = () => view('mini');
     shut.onclick = () => view('');
     viewShut.onclick = () => viewer.hidden = true;
@@ -429,7 +442,7 @@
       // No text, picture or callback stays behind on logout or workshop change.
       page.onsubmit = page.onkeydown = file.onchange = null;
       for (const el of page.querySelectorAll('*')) {
-        el.onclick = null;
+        el.onclick = el.onpointerdown = el.onpointermove = el.onpointerup = el.onpointercancel = null;
         if ('value' in el) el.value = '';
         if (el.style.backgroundImage) el.style.backgroundImage = '';
         if (!el.children.length) el.textContent = '';
