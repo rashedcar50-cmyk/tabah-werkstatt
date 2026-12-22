@@ -1,7 +1,9 @@
-// Server-only mock tariff, tenths of a micro-USD per token. No cached discount.
+import { instructions } from './provider.mjs';
+// Server-only tariff, tenths of a micro-USD per token. No cached discount. The label still says mock because the
+// ledger function pins it, the numbers are the provider's list prices (checked 22.12.2026).
 const rates = new Map([['gpt-6-luna', [1, 5]], ['gpt-6.1-terra', [10, 50]], ['gpt-6.2-sol', [20, 100]]]);
 const tariff = 'mock-2026-12-20-v1';
-const maxInput = 8192, maxOutput = 1000;
+const maxInput = 8192, maxOutput = 1000, maxAnswer = 6000;
 const bytes = (s) => new TextEncoder().encode(s);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 class Failure extends Error {}
@@ -19,6 +21,10 @@ export function cost(model, input, output) {
   ) fail('UNAVAILABLE');
   const [i, o] = rates.get(model);
   return Math.ceil((i * input + o * output) / 10);
+}
+// Cache writes cost a quarter more than plain input. One live call always stays below the reserved two rounds.
+function liveCost(model, usage) {
+  return cost(model, Math.min(maxInput, Math.ceil(1.25 * usage?.input_tokens)), usage?.output_tokens);
 }
 const tool = {
   type: 'function',
@@ -55,16 +61,25 @@ function mock(body) {
     },
   };
 }
-async function fingerprint(key, ctx, message, lang) {
+async function fingerprint(key, ctx, message, lang, history) {
   const hmac = await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',
   ]);
   const digest = await crypto.subtle.sign(
     'HMAC',
     hmac,
-    bytes(JSON.stringify([ctx.company, ctx.user, ctx.id, message, lang])),
+    bytes(JSON.stringify([ctx.company, ctx.user, ctx.id, message, lang, ...(history?.length ? [history] : [])])),
   );
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+const personal =
+  /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu;
+// Earlier turns come from the page and are never stored here. They get the same checks as a new question.
+function turns(history) {
+  return Array.isArray(history) && history.length <= 6 && history.every((t) =>
+    exact(t, ['q', 'a']) && typeof t.q === 'string' && typeof t.a === 'string' && t.q.trim() && t.a.trim() &&
+    bytes(t.q).length <= 4000 && bytes(t.a).length <= maxAnswer && !personal.test(t.q.normalize('NFKC'))
+  );
 }
 function parse(b) {
   if (!b || typeof b.company_id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(b.company_id)) {
@@ -73,11 +88,11 @@ function parse(b) {
   if (exact(b, ['company_id', 'action']) && b.action === 'usage') return;
   if (typeof b.request_id !== 'string' || !uuid.test(b.request_id)) fail('BAD_REQUEST');
   if (exact(b, ['company_id', 'action', 'request_id']) && b.action === 'status') return;
+  const { history, ...rest } = b;
   if (
-    !exact(b, ['company_id', 'request_id', 'message', 'lang']) || !['de', 'ar'].includes(b.lang) ||
+    !exact(rest, ['company_id', 'request_id', 'message', 'lang']) || !['de', 'ar'].includes(b.lang) ||
     typeof b.message !== 'string' || !b.message.trim() || bytes(b.message).length > 4000 ||
-    /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu
-      .test(b.message.normalize('NFKC'))
+    personal.test(b.message.normalize('NFKC')) || (Object.hasOwn(b, 'history') && !turns(history))
   ) fail('BAD_REQUEST');
 }
 async function chat(deps, b, token, signal) {
@@ -99,7 +114,7 @@ async function chat(deps, b, token, signal) {
 }
 
 async function admitted(deps, b, user, signal) {
-  const { db, model, key, respond = mock } = deps;
+  const { db, model, key } = deps, mode = deps.live ? 'live' : 'mock';
   const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
   const admission = await db.admit(user, ctx);
   if (admission === 'DISABLED') fail('DISABLED');
@@ -112,12 +127,12 @@ async function admitted(deps, b, user, signal) {
     if (result.code) fail(result.code);
     return result;
   }
-  if (b.action) return { mode: 'mock', request_id: ctx.id, ...await access() };
+  if (b.action) return { mode, request_id: ctx.id, ...await access() };
   const lease = {
     model,
     tariff,
     amount: 2 * cost(model, maxInput, maxOutput),
-    fingerprint: await fingerprint(key, ctx, b.message, b.lang),
+    fingerprint: await fingerprint(key, ctx, b.message, b.lang, b.history),
   };
   signal.throwIfAborted();
   // A reservation may commit after the deadline. Enter the settling block
@@ -130,8 +145,21 @@ async function admitted(deps, b, user, signal) {
   const evidence = [];
   try {
     signal.throwIfAborted();
+    if (deps.live) {
+      const body = question(model, b);
+      unknown = true;
+      const response = await Promise.race([deps.live(body, signal), aborted(signal)]);
+      if (response?.refused) {
+        unknown = false;
+        fail('UNAVAILABLE');
+      }
+      spent = liveCost(model, response?.usage);
+      unknown = false;
+      answer = text(response);
+    }
+    const respond = deps.respond ?? mock;
     const input = [{ role: 'user', content: b.message }];
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; !deps.live && round < 2; round++) {
       const body = {
         model,
         store: false,
@@ -195,7 +223,39 @@ async function admitted(deps, b, user, signal) {
   }
   const { quota, state } = await access();
   if (state !== 'settled' || !answer) fail('UNAVAILABLE');
-  return { mode: 'mock', request_id: ctx.id, answer, evidence, quota };
+  return { mode, request_id: ctx.id, answer, evidence, quota };
+}
+// One question with as many earlier turns as fit. Bytes are an upper bound for tokens.
+function question(model, b) {
+  const past = [...(b.history ?? [])];
+  while (true) {
+    const body = {
+      model,
+      store: false,
+      instructions: instructions(b.lang),
+      input: [
+        ...past.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]),
+        { role: 'user', content: b.message },
+      ],
+      reasoning: { effort: 'none' },
+      max_output_tokens: maxOutput,
+    };
+    // The margin covers the 1.25 cache rate and the provider's own message markers.
+    if (bytes(JSON.stringify(body)).length <= maxInput * 0.75) return body;
+    if (!past.length) fail('BAD_REQUEST');
+    past.shift();
+  }
+}
+// An answer cut at the length limit is still shown, with a mark. It was paid for.
+function text(response) {
+  const cut = response.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens';
+  if ((response.status !== 'completed' && !cut) || !Array.isArray(response.output)) fail('UNAVAILABLE');
+  const parts = response.output.filter((item) => item?.type === 'message').flatMap((item) => item.content ?? []);
+  const out = parts.map((part) =>
+    part?.type === 'output_text' ? part.text : part?.type === 'refusal' ? part.refusal : ''
+  ).join('').trim();
+  if (!out || bytes(out).length > maxAnswer) fail('UNAVAILABLE');
+  return cut ? out + ' …' : out;
 }
 function aborted(signal) {
   return new Promise((_, reject) => {

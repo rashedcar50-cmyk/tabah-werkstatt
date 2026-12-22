@@ -3,14 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Datenschutz — BayMeister</title>
-<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;color:#1c212b;background:#f4f1ea;line-height:1.55}</style>
+<title>Datenschutz – Tabah Werkstatt</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;color:#1c212b;background:#f4f1ea;line-height:1.55}h2{margin-top:1.6em}</style>
 </head>
 <body>
-<h1>Datenschutz</h1>
-<p>BayMeister ist eine Werkstatt-App. Daten (Kunden, Fahrzeuge, Aufträge, Rechnungen) werden vorwiegend lokal im Browser gespeichert. Optional erfolgt eine Synchronisation mit Supabase, sofern konfiguriert.</p>
-<p>Es werden keine Werbenetzwerke eingebunden. Fahrzeugschein-Fotos können zur Texterkennung an eine Edge-Funktion gesendet werden, wenn diese aktiv ist.</p>
-<p>Verantwortlich: Autoteile und Autoservice Tabah UG, Hans-Koch-Ring 12, 21493 Schwarzenbek, teiltool.de@gmail.com</p>
+<h1>Datenschutz – Tabah Werkstatt</h1>
+<p>Stand: 22.12.2026</p>
+<h2>Verantwortlich</h2>
+<p>Autoteile und Autoservice Tabah UG (haftungsbeschränkt), Hans-Koch-Ring 12, 21493 Schwarzenbek, E-Mail teiltool.de@gmail.com.</p>
+<p>Für die Daten ihrer eigenen Kunden (Namen, Fahrzeuge, Aufträge, Rechnungen) ist jede Werkstatt selbst verantwortlich. Wir verarbeiten diese Daten in ihrem Auftrag.</p>
+<h2>Welche Daten die App verarbeitet</h2>
+<ul>
+<li><b>Konto:</b> Benutzername oder E-Mail, Rolle, Werkstatt, Anmeldezeitpunkte. Zweck: Anmeldung und Schutz des Kontos.</li>
+<li><b>Werkstattdaten:</b> Kunden, Fahrzeuge, Aufträge, Termine, Rechnungen, Kasse, Belege. Sie liegen im Browser des Geräts und, bei angemeldeten Werkstätten, in unserer Datenbank.</li>
+<li><b>Fotos und Dokumente:</b> nur wenn Sie sie aufnehmen oder hochladen.</li>
+<li><b>Mikrofon:</b> nur wenn Sie bei Maxi auf Aufnahme oder Gespräch tippen und es erlauben. Eine Aufnahme bleibt derzeit auf dem Gerät und verschwindet beim Verlassen der Seite. Sie wird nicht übertragen.</li>
+</ul>
+<h2>Maxi, die KI-Assistenz</h2>
+<ul>
+<li>Maxi ist eine künstliche Intelligenz, kein Mensch. Die Bilder sind mit KI erzeugt. Antworten können falsch sein.</li>
+<li>Ist Maxi mit einem Sprachmodell verbunden, zeigt die Seite «KI-Assistenz». Dann gehen Ihre Nachricht und die letzten Nachrichten dieses Gesprächs über unseren Server an OpenAI. Solange dort «Simulation» steht, geht nichts an OpenAI.</li>
+<li>Maxi bekommt keine Kundendaten, Fahrzeugdaten oder Rechnungen aus der App. Bitte geben Sie keine Namen, Kennzeichen, Fahrzeug-Identnummern oder Zahlungsdaten ein.</li>
+<li>Wir speichern den Text der Gespräche nicht. Gespeichert werden je Anfrage: Werkstatt, Benutzerkennung, Zeitpunkt, Modell, Kosten und ein Prüfwert ohne lesbaren Text.</li>
+<li>OpenAI verwendet Daten aus der Programmierschnittstelle nach eigenen Angaben nicht zum Training und bewahrt sie zur Missbrauchserkennung bis zu 30 Tage auf, in Ausnahmefällen länger.</li>
+<li><b>Antwort melden:</b> Wenn Sie eine Antwort melden, speichern wir Frage, Antwort, Grund, Werkstatt und Benutzerkennung, um den Fall zu prüfen. Meldungen, die älter als 180 Tage sind, werden bei der nächsten Meldung gelöscht.</li>
+<li>Die Vorlesestimme kommt vom Gerät oder Browser. Manche Browser erzeugen sie über einen Dienst ihres Herstellers.</li>
+</ul>
+<h2>Empfänger und Dienste</h2>
+<ul>
+<li><b>Supabase</b> (Datenbank, Anmeldung, Dateien, Serverfunktionen), Serverstandort London, Vereinigtes Königreich.</li>
+<li><b>GitHub Pages</b> liefert die Seiten der App aus und erhält dabei die IP-Adresse.</li>
+<li><b>jsDelivr und Cloudflare (cdnjs)</b> liefern Programmteile für PDF und Texterkennung, <b>Cloudflare Turnstile</b> schützt die Registrierung vor Missbrauch.</li>
+<li><b>OpenAI</b> liest Fotos von Belegen und Fahrzeugscheinen, wenn Sie die Erkennung benutzen, und beantwortet Nachrichten an Maxi wie oben beschrieben.</li>
+<li><b>Autosiastik (fahrzeugschein-scanner.de)</b> und, falls als Ersatz genutzt, <b>OCR.space</b> lesen Fahrzeugscheine.</li>
+<li><b>carchecktools.com</b> erhält die Fahrzeug-Identnummer, wenn Sie Fahrzeugdaten damit abfragen.</li>
+<li><b>Render</b> betreibt den Server für Teiltool-Katalog und Bestellungen.</li>
+<li><b>fiskaly</b> signiert Kassenvorgänge, wenn die Werkstatt diese Funktion nutzt.</li>
+<li><b>EU-Kommission (VIES)</b> prüft Umsatzsteuer-Identnummern.</li>
+</ul>
+<p>Einige Anbieter können Daten außerhalb der EU verarbeiten, vor allem in den USA. Es gibt keine Werbenetzwerke und keinen Verkauf von Daten.</p>
+<h2>Speicherdauer und Löschung</h2>
+<p>Rechnungen und Buchungsbelege müssen Werkstätten nach dem Gesetz mehrere Jahre aufbewahren. Andere Daten kann die Werkstatt löschen oder löschen lassen. Die Löschung eines Kontos können Sie jederzeit per E-Mail an teiltool.de@gmail.com verlangen.</p>
+<h2>Rechtsgrundlagen und Ihre Rechte</h2>
+<p>Wir verarbeiten Daten, um den Vertrag über die App zu erfüllen (Art. 6 Abs. 1 b DSGVO), wegen gesetzlicher Pflichten (c) und für Sicherheit und Missbrauchsschutz (f). Mikrofon und Kamera nutzt die App nur mit Ihrer Erlaubnis.</p>
+<p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch. Beschwerden nimmt das Unabhängige Landeszentrum für Datenschutz Schleswig-Holstein entgegen.</p>
 <p><a href="./index.html">Zurück zur App</a></p>
 </body>
 </html>

@@ -93,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 30);
+  assert.equal(files.length, 31);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -240,13 +240,19 @@ try {
     1,
   );
   console.log('0030 pinned policy set, refused extra policy, single expiry index, unchanged role links OK');
+  await setup.unsafe(await migration('0031_werkstatt_ai_report'));
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
+      has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
+    assert.deepEqual({ ...r }, { t: false, f: role === 'authenticated' });
+  }
   if (Deno.args[1] === 'clean') {
-    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity']) {
+    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity', 'report']) {
       const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0030 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0031 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -653,6 +659,29 @@ try {
   await testInvariants({ host, sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people });
   await reset();
   await testEntry({ invoke, secret }, actor, rows);
+  // 0031: reports from inside the app.
+  const report = (user, company = 'a', reason = 'wrong', question = 'Frage', answer = 'Antwort') =>
+    sql.begin(async (tx) => {
+      await tx`set local role authenticated`;
+      await tx`select set_config('request.jwt.claims',${JSON.stringify({ role: 'authenticated', sub: user })},true),
+        set_config('request.jwt.claim.sub',${user ?? ''},true)`;
+      return (await tx`select public.wai_report_v1(${company},${reason},${question},${answer}) as r`)[0].r;
+    });
+  const [reporter, second] = people;
+  assert.equal(await report(reporter), 'ok');
+  assert.equal(await report(uuid()), 'denied');
+  assert.equal(await report(reporter, 'zz'), 'denied');
+  for (const bad of [['a', 'spam'], ['a', 'wrong', 'x'.repeat(1001)], ['a', 'wrong', 'x', ''], ['a', 'wrong', 'x', 'y'.repeat(6001)]]) {
+    assert.equal(await report(reporter, ...bad), 'invalid');
+  }
+  await sql`update werkstatt_ai_private.report set created_at=now()-interval '181 days'`;
+  const burst = await Promise.all(Array.from({ length: 30 }, () => report(reporter)));
+  assert.equal(burst.filter((r) => r === 'ok').length, 20);
+  assert.equal(await report(second, 'b'), 'ok');
+  assert.equal((await sql`select count(*)::int as n from werkstatt_ai_private.report`)[0].n, 21);
+  await sql`update werkstatt_ai_private.budget set turn_cap=2000 where scope='a'`;
+  await assert.rejects(sql`update werkstatt_ai_private.budget set turn_cap=2001 where scope='a'`, (e) => e.code === '23514');
+  console.log('0031 reports: members only, checked fields, 20 per day also in parallel, 180 days, no table access OK');
 } finally {
   await restricted.end();
   await setup.end();
