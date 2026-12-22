@@ -280,7 +280,7 @@ test('Maxi commands: understood in German, Arabic and English, normal questions 
     ['show customer Max Müller', 'customer_find', { query: 'Max Müller' }],
   ];
   for (const [text, tool, args] of cases) assert.deepEqual(A.parse(text, rows, '2026-12-22'), { tool, args }, text);
-  for (const text of ['Wie wechsle ich Bremsbeläge?', 'مرحبا ماكسي', 'What does P0420 mean?', '', 'x'.repeat(1001)]) {
+  for (const text of ['Wie wechsle ich Bremsbeläge?', 'مرحبا ماكسي', 'What is a catalytic converter?', '', 'x'.repeat(1001)]) {
     assert.equal(A.parse(text, rows, '2026-12-22'), null, text);
   }
 });
@@ -360,4 +360,91 @@ test('Maxi commands: nothing is written before confirmation, rights are checked 
   assert.doesNotMatch(run('Bestand knapp').text, /Bremsbelag/);
   for (const lang of ['ar', 'en', 'tr']) assert.ok(run('offene Aufträge', ctx({ lang })).text.length > 10);
   assert.ok(run('Was kosten 2 Stunden Arbeit?', ctx({ lang: 'ar' })).text.includes('\u2066200,00 €\u2069'), 'amounts keep their order in Arabic');
+});
+
+// ---- Maxi as the mechanic's helper (stage 3) ----
+test('Maxi diagnosis: table is consistent, codes are read safely, nothing is invented', () => {
+  const D = load('../../js/maxi-diagnose.js');
+  const src = read('js/maxi-diagnose.js');
+  const keys = (name) => [...src.split('const ' + name + ' = {')[1].split('\n  };')[0].matchAll(/^ {4}(\w+): \[/gm)].map((m) => m[1]);
+  const causes = keys('C'), steps = keys('S'), families = keys('F');
+  assert.ok(causes.length > 40 && steps.length > 35 && families.length > 35);
+  for (const m of src.split('const F = {')[1].split('\n  };')[0].matchAll(/\['([\w ]+)', '([\w ]+)'\]/g)) {
+    for (const key of m[1].split(' ')) assert.ok(causes.includes(key), 'cause ' + key);
+    for (const key of m[2].split(' ')) assert.ok(steps.includes(key), 'step ' + key);
+  }
+  assert.ok(Object.keys(D.table).length >= 140);
+  for (const [code, row] of Object.entries(D.table)) {
+    assert.match(code, /^[PCBU][0-3][0-9A-F]{3}$/);
+    assert.ok(families.includes(row[0]), code + ' family');
+    assert.ok(row.length === 4 && row.slice(1).every((t) => typeof t === 'string' && t.length > 5), code);
+  }
+  assert.deepEqual(D.readCodes('p0171, P 0300; U0100 und P0171 nochmal'), ['P0171', 'P0300', 'U0100']);
+  for (const text of ['HH-AB 123', 'B-ZZ 999', 'Tel 0176 5554443', 'AP0171X', 'VIN WVWZZZ1KZAP012345', 'BOLD COOL CODE POLE UFOS', '']) assert.deepEqual(D.readCodes(text), [], text);
+  // Exactly what the text recognition returned for a sample scan-tool picture (22.12.2026): o for 0, LIFT for LTFT.
+  const ocr = 'OBD II - Stored DTC 3\n\nP0171 System Too Lean (Bank 1)\npo302 Cylinder 2 Misfire\n\nU0100 Lost Comm With ECM\n\nSTFT B1 +14.8 % LIFT B1+11.7 %\n\nECT91C RPM 780\n';
+  assert.deepEqual(D.readCodes(ocr), ['P0171', 'P0302', 'U0100']);
+  const seen = D.analyse({ codes: D.readCodes(ocr), text: ocr, lang: 'de' });
+  assert.deepEqual([seen.confidence, seen.notes.includes('lean'), seen.causes[0].key], ['medium', true, 'leak']);
+  assert.equal(D.analyse({ codes: ['P0128'], text: 'ECT91C', lang: 'de' }).confidence, 'low');
+  assert.equal(D.analyse({ codes: ['P0128'], text: 'ECT 58 C', lang: 'de' }).confidence, 'medium');
+  assert.equal(D.analyse({ codes: ['P0171'], text: 'STFT B1 +2 LTFT B1 +3', lang: 'de' }).confidence, 'low');
+  const run = (codes, text = '', vehicle = null, lang = 'de') => D.analyse({ codes, text, vehicle, lang });
+  // Lean readings move air leaks to the top and raise the confidence to medium, never higher.
+  const lean = run(['P0171', 'P0300'], 'STFT +18 LTFT +12');
+  assert.deepEqual([lean.causes[0].key, lean.confidence, lean.notes.includes('lean')], ['leak', 'medium', true]);
+  assert.equal(run(['P0171']).confidence, 'low');
+  // A catalyst code beside misfires is a consequence first.
+  const cat = run(['P0420', 'P0302']);
+  assert.ok(cat.notes.includes('catFirst') && cat.steps[1].key === 'others' && cat.causes[0].key !== 'cat');
+  assert.equal(run(['P0420']).causes[0].key, 'cat');
+  const one = run(['P0304']);
+  assert.deepEqual([one.causes[0].key, one.steps[1].key, one.notes], ['coil', 'swap', ['oneCyl']]);
+  assert.equal(run(['P0128'], 'Kühlmittel 62 Grad').confidence, 'medium');
+  assert.equal(run(['P0128'], 'Kühlmittel 92 Grad').confidence, 'low');
+  // Manufacturer-specific and unknown codes get no meaning, causes or steps.
+  const maker = run(['P1234', 'P0999', 'B1000']);
+  assert.deepEqual([maker.known.length, maker.causes.length, maker.steps.length, maker.unknown.map((u) => u.maker)], [0, 0, 0, [true, false, true]]);
+  const text = D.report(maker, 'de');
+  assert.ok(text.includes('Ich rate nicht') && text.includes('fehlt') && text.includes('TecRMI ist nicht verbunden'));
+  // Vehicle and engine: named when known, a warning when the engine is not identified. No plate or VIN in a link.
+  const car = { plate: 'HH-AB 123', vin: 'WVWZZZ1KZAP012345', make: 'VW', model: 'Golf', year: '2012' };
+  assert.ok(D.report(run(['P0171'], '', car), 'de').includes('Motor nicht eindeutig'));
+  assert.ok(!D.report(run(['P0171'], '', { ...car, hsn: '0603', tsn: 'ALV' }), 'de').includes('Motor nicht eindeutig'));
+  for (const url of D.links(run(['P0171'], '', car))) assert.ok(url.startsWith('https://') && !/HH|WVW|123/.test(url), url);
+  assert.ok(D.report(run(['P0171']), 'ar').includes('ما انذكرت سيارة'));
+  for (const lang of ['ar', 'en', 'tr']) assert.ok(D.report(run(['P0300', 'U0100'], '', car, lang), lang).length > 300);
+  assert.ok(!D.cardHtml('r1', [{ repairId: 'r1', codes: ['P0171'], meanings: ['<img src=x>'], by: '<b>', causes: [] }], 'de').includes('<img'));
+  assert.equal(D.cardHtml('r1', [{ repairId: 'r2', codes: ['P0171'] }], 'de'), '');
+});
+test('Maxi diagnosis in the action layer: answered on the device, saved only after confirmation', () => {
+  load('../../js/maxi-diagnose.js');
+  const A = load('../../js/maxi-actions.js');
+  const data = {
+    customers: [],
+    vehicles: [{ id: 'v1', plate: 'HH-AB 123', make: 'VW', model: 'Golf' }],
+    repairs: [{ id: 'r1', vehicleId: 'v1', status: 'diag', complaint: 'Ruckelt', date: '2026-12-20' }],
+  };
+  const saved = [];
+  const ctx = (over = {}) => ({
+    lang: 'de', practice: false, today: '2026-12-22', now: '2026-12-22T10:00:00.000Z', can: () => true, canEdit: false, companyId: 'a',
+    userName: 'Mechaniker 1', newId: (p) => p + 1, store: { rows: (n) => data[n] || [], diagnosis: (row) => saved.push(row) }, ...over,
+  });
+  const intent = A.parse('P0171 P0300 HH-AB 123 STFT +15 LTFT +10', data, '2026-12-22');
+  assert.deepEqual([intent.tool, intent.args.codes, intent.args.vehicleId], ['diagnose', ['P0171', 'P0300'], 'v1']);
+  assert.equal(A.parse('Fehlerspeicher auslesen, was nun?', data, '2026-12-22').tool, 'diagnose');
+  assert.equal(A.plan(A.parse('Diagnose bitte', data, '2026-12-22'), ctx()).type, 'ask');
+  assert.equal(A.parse('Auftrag HH-AB 123 Diagnose', data, '2026-12-22').tool, 'repair_status');
+  const answer = A.plan(intent, ctx());
+  assert.equal(answer.type, 'answer');
+  assert.ok(answer.text.includes('Falschluft') && answer.say.length < 400);
+  assert.equal(A.plan(A.parse('P0171', data, '2026-12-22'), ctx()).follow, undefined, 'no order without a vehicle');
+  const card = A.plan(answer.follow, ctx());
+  assert.equal(card.type, 'confirm');
+  assert.deepEqual(saved, []);
+  // A mechanic may save the note, someone without the orders section may not.
+  assert.equal(A.plan(answer.follow, ctx({ can: () => false })).type, 'denied');
+  assert.equal(A.apply(card.action, ctx({ can: () => false })).ok, false);
+  assert.equal(A.apply(card.action, ctx()).ok, true);
+  assert.deepEqual([saved.length, saved[0].companyId, saved[0].repairId, saved[0].by, saved[0].codes, saved[0].source], [1, 'a', 'r1', 'Mechaniker 1', ['P0171', 'P0300'], 'OBD-II (SAE J2012)']);
 });

@@ -411,6 +411,7 @@
         doc.rel = 'noopener';
       }
       note(T('attachNote'));
+      offerScan(f);
     };
     buttons();
     // ---- Commands (js/maxi-actions.js): planned and run on this device, written only after confirmation ----
@@ -427,6 +428,9 @@
       },
       invoice() {},
       catalogue() {},
+      diagnosis(row) {
+        sandbox.rows('maxiDiagnosen').push(row);
+      },
     };
     const sync = { customers: 'upsertCustomerCloud', appointments: 'upsertAppointmentCloud', repairs: 'upsertRepairCloud' };
     const real = {
@@ -445,6 +449,12 @@
       },
       catalogue(vid) {
         WP.Katalog?.open(vid);
+      },
+      // Kept with the order on this device. A database column for all devices needs the owner's go.
+      diagnosis(row) {
+        (db.maxiDiagnosen = db.maxiDiagnosen || []).push(row);
+        call('flushRows');
+        if (call('audit', 'maxi.diagnosis.save', row.codes.join(' ')) === undefined) call('save');
       },
     };
     function actionCtx() {
@@ -478,25 +488,25 @@
       practiceText();
     };
     practiceText();
-    // A recognised command never goes to the server. Reading answers at once, writing shows a card first.
-    function command(message) {
-      const ctx = actionCtx();
-      const intent = acts.parse(message, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
-      const result = intent && acts.plan(intent, ctx);
-      if (!result) return false;
-      flush();
-      add(log, 'div', message, 'wai-q');
-      input.value = '';
+    // Shows a result: an answer, or a card that must be confirmed. Returns what Maxi says during a call.
+    function present(result) {
       if (result.type !== 'confirm') {
         note(result.text);
-        aloud(result.text);
-        return true;
+        if (result.follow) {
+          const more = add(log, 'button', T('saveDiag'), 'btn ghost');
+          more.onclick = () => {
+            more.remove();
+            const next = current() && acts.plan(result.follow, actionCtx());
+            if (next) present(next);
+          };
+        }
+        return result.say || result.text;
       }
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', result.title);
       for (const line of result.lines) add(card, 'div', line);
       if (result.note) add(card, 'small', result.note);
-      add(card, 'small', T(ctx.practice ? 'practiceOn' : 'practiceOff') + ' · ' + T('localNote'));
+      add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + ' · ' + T('localNote'));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
       const finish = (text) => {
         yes.remove();
@@ -509,8 +519,42 @@
         finish(acts.apply(result.action, actionCtx()).text);
       };
       no.onclick = () => finish(T('cancelled'));
-      aloud(result.title + ' ' + T('confirmScreen'));
+      return result.title + ' ' + T('confirmScreen');
+    }
+    // A recognised command never goes to the server. Reading answers at once, writing shows a card first.
+    function command(message) {
+      const ctx = actionCtx();
+      const intent = acts.parse(message, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
+      const result = intent && acts.plan(intent, ctx);
+      if (!result) return false;
+      flush();
+      add(log, 'div', message, 'wai-q');
+      input.value = '';
+      aloud(present(result));
       return true;
+    }
+    // Trouble codes from a photo or report of the scan tool, read on this device (owner 22.12.2026).
+    async function fileText(f) {
+      if (f.type === 'text/plain') return f.text();
+      if (WP.maxiOcr) return WP.maxiOcr(f);
+      const picture = f.type === 'application/pdf' ? await WP.pdfToImage(f) : f;
+      await WP.loadOcr();
+      return (await W.Tesseract.recognize(picture, 'eng'))?.data?.text || '';
+    }
+    function offerScan(f) {
+      const scan = add(log, 'button', T('readCodes'), 'btn ghost');
+      scan.onclick = async () => {
+        scan.disabled = true;
+        scan.textContent = T('reading');
+        let text = '';
+        try {
+          text = await fileText(f);
+        } catch { /* nothing recognised */ }
+        if (!current()) return;
+        scan.remove();
+        const codes = WP.MaxiDiagnose.readCodes(text);
+        if (!codes.length || !command(codes.join(' '))) note(T('noCodes'));
+      };
     }
     let active = true, controller, pending, canRetry = false;
     const turns = []; // earlier turns of this page, memory only

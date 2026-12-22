@@ -67,7 +67,11 @@
       "practiceOn": "🧪 Probemodus: nichts wird gespeichert",
       "practiceOff": "✍ Echtbetrieb: Bestätigtes wird gespeichert",
       "localNote": "Wird auf diesem Gerät ausgeführt. Nichts davon geht an einen KI-Anbieter.",
-      "confirmScreen": "Bitte auf dem Bildschirm bestätigen."
+      "confirmScreen": "Bitte auf dem Bildschirm bestätigen.",
+      "readCodes": "🔎 Fehlercodes aus der Datei lesen",
+      "reading": "Lese die Datei auf diesem Gerät …",
+      "noCodes": "Keine Fehlercodes erkannt. Bitte die Codes eintippen.",
+      "saveDiag": "💾 Im Auftrag speichern"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -134,7 +138,11 @@
       "practiceOn": "🧪 وضع التجربة: ما بينحفظ شي",
       "practiceOff": "✍ وضع حقيقي: يلي بتأكده بينحفظ",
       "localNote": "بيتنفّذ على هالجهاز. ما بيروح شي منه لمزوّد ذكاء اصطناعي.",
-      "confirmScreen": "أكّد على الشاشة لو سمحت."
+      "confirmScreen": "أكّد على الشاشة لو سمحت.",
+      "readCodes": "🔎 اقرأ أكواد الأعطال من الملف",
+      "reading": "عم أقرأ الملف على هالجهاز …",
+      "noCodes": "ما قدرت أقرأ أكواد. اكتب الأكواد لو سمحت.",
+      "saveDiag": "💾 احفظ بأمر الإصلاح"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -201,7 +209,11 @@
       "practiceOn": "🧪 Practice mode: nothing is saved",
       "practiceOff": "✍ Real mode: confirmed actions are saved",
       "localNote": "Runs on this device. None of it goes to an AI provider.",
-      "confirmScreen": "Please confirm on the screen."
+      "confirmScreen": "Please confirm on the screen.",
+      "readCodes": "🔎 Read trouble codes from the file",
+      "reading": "Reading the file on this device …",
+      "noCodes": "No trouble codes recognised. Please type the codes.",
+      "saveDiag": "💾 Save in the repair order"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -268,7 +280,11 @@
       "practiceOn": "🧪 Deneme modu: hiçbir şey kaydedilmez",
       "practiceOff": "✍ Gerçek mod: onaylananlar kaydedilir",
       "localNote": "Bu cihazda çalışır. Hiçbiri bir yapay zekâ sağlayıcısına gitmez.",
-      "confirmScreen": "Lütfen ekranda onaylayın."
+      "confirmScreen": "Lütfen ekranda onaylayın.",
+      "readCodes": "🔎 Dosyadan arıza kodlarını oku",
+      "reading": "Dosya bu cihazda okunuyor …",
+      "noCodes": "Arıza kodu tanınmadı. Lütfen kodları yazın.",
+      "saveDiag": "💾 İş emrine kaydet"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -335,7 +351,11 @@
       "practiceOn": "🧪 Probni režim: ništa se ne čuva",
       "practiceOff": "✍ Stvarni režim: potvrđeno se čuva",
       "localNote": "Izvršava se na ovom uređaju. Ništa ne ide AI provajderu.",
-      "confirmScreen": "Potvrdite na ekranu."
+      "confirmScreen": "Potvrdite na ekranu.",
+      "readCodes": "🔎 Pročitaj kodove grešaka iz datoteke",
+      "reading": "Čitam datoteku na ovom uređaju …",
+      "noCodes": "Kodovi nisu prepoznati. Upišite kodove.",
+      "saveDiag": "💾 Sačuvaj u radnom nalogu"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -402,7 +422,11 @@
       "practiceOn": "🧪 Пробный режим: ничего не сохраняется",
       "practiceOff": "✍ Рабочий режим: подтверждённое сохраняется",
       "localNote": "Выполняется на этом устройстве. Ничего не передаётся ИИ-провайдеру.",
-      "confirmScreen": "Подтвердите на экране."
+      "confirmScreen": "Подтвердите на экране.",
+      "readCodes": "🔎 Прочитать коды ошибок из файла",
+      "reading": "Читаю файл на этом устройстве …",
+      "noCodes": "Коды не распознаны. Введите их вручную.",
+      "saveDiag": "💾 Сохранить в заказ-наряде"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -469,7 +493,11 @@
       "practiceOn": "🧪 Tryb próbny: nic się nie zapisuje",
       "practiceOff": "✍ Tryb rzeczywisty: potwierdzone jest zapisywane",
       "localNote": "Wykonywane na tym urządzeniu. Nic nie trafia do dostawcy AI.",
-      "confirmScreen": "Potwierdź na ekranie."
+      "confirmScreen": "Potwierdź na ekranie.",
+      "readCodes": "🔎 Odczytaj kody usterek z pliku",
+      "reading": "Odczytuję plik na tym urządzeniu …",
+      "noCodes": "Nie rozpoznano kodów. Wpisz je ręcznie.",
+      "saveDiag": "💾 Zapisz w zleceniu"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -536,7 +564,11 @@
       "practiceOn": "🧪 Modo de prueba: no se guarda nada",
       "practiceOff": "✍ Modo real: lo confirmado se guarda",
       "localNote": "Se ejecuta en este dispositivo. Nada va a un proveedor de IA.",
-      "confirmScreen": "Confirme en la pantalla."
+      "confirmScreen": "Confirme en la pantalla.",
+      "readCodes": "🔎 Leer códigos de avería del archivo",
+      "reading": "Leyendo el archivo en este dispositivo …",
+      "noCodes": "No se reconocieron códigos. Escríbalos, por favor.",
+      "saveDiag": "💾 Guardar en la orden"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

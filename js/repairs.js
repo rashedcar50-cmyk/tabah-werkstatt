@@ -102,6 +102,7 @@ function repairDesk(rid){
   <p><b>${t('complaint')}:</b> ${esc(dLabel(r.complaint||'-'))}<br><b>${t('work')}:</b> ${esc(dLabel(r.description||'-'))}<br>
   <b>${t('fuel')}:</b> ${esc(fuelLabel(r.fuel||'-'))} · <b>${t('tech')}:</b> ${esc(dLabel(r.tech||'-'))}</p>
   <p><b>${t('jobsList')}</b><br>${(r.jobs||[]).map(j=>'• '+esc((window.WP&&WP.InvoiceLifecycle)?WP.InvoiceLifecycle.formatJob(dLabel(j)):dLabel(j))).join('<br>')||'-'}</p>
+  ${(window.WP&&WP.MaxiDiagnose)?WP.MaxiDiagnose.cardHtml(r.id, companyRows('maxiDiagnosen'), db.settings.uiLang):''}
   ${(()=>{ const L=window.WP&&WP.InvoiceLifecycle; if(!L) return ''; const a=L.activeInvoiceForRepair(db.invoices, r.id);
     if(a) return `<p><b>${t('invoice')}:</b> ${esc(a.number)} · ${money(a.total)} · ${a.paid?t('paid'):t('payOpen')} <button class="btn small" onclick="previewInvoice('${a.id}')">${t('preview')||'Vorschau'}</button></p>`;
     return `<p><b>${t('invoice')}:</b> ${t('notBilledYet')}${r.noInvoiceReason?' · '+t('nirReason')+': '+t('nir'+r.noInvoiceReason.charAt(0).toUpperCase()+r.noInvoiceReason.slice(1)):''}</p>`; })()}
