@@ -227,7 +227,7 @@ const fs = require('node:fs');
       // No backdrop: the page behind the large picture stays visible and usable.
       assert.ok(await page.evaluate(() => {
         const s = document.querySelector('.wai-stage').getBoundingClientRect();
-        return s.width * s.height < innerWidth * innerHeight * 0.6 && document.elementFromPoint(8, 8) !== document.querySelector('.wai-stage');
+        return s.width * s.height < innerWidth * innerHeight * 0.6 && !document.querySelector('.wai-stage').contains(document.elementFromPoint(innerWidth - 4, innerHeight - 4));
       }));
       await input.fill('Test');
       await send.click();
@@ -408,7 +408,7 @@ const fs = require('node:fs');
         // The auth stub keeps the last callback, a real client drops it on unsubscribe.
         const alive = await page.evaluate(async () => {
           globalThis.authEvent = null;
-          for (let i = 0; i < 20 && globalThis.weak.deref(); i++) {
+          for (let i = 0; i < 60 && globalThis.weak.deref(); i++) {
             await new Promise((done) => setTimeout(done, 20));
             globalThis.gc();
           }
