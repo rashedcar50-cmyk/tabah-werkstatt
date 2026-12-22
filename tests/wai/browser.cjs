@@ -110,7 +110,7 @@ const fs = require('node:fs');
       await page.waitForFunction(() => document.querySelector('output').textContent.includes('<img'));
       assert.equal(await page.locator('output img').count(), 0);
       await page.context().setOffline(true);
-      await page.waitForFunction(() => document.querySelector('.wai button').disabled);
+      await page.waitForFunction(() => document.querySelector('.wai footer button').disabled);
       await page.context().setOffline(false);
       await page.evaluate(() => globalThis.delay = true);
       await input.fill('Test');

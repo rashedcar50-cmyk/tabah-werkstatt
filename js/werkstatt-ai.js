@@ -37,26 +37,23 @@
     add(header, 'span', tr('Simulation · 0 $', 'محاكاة · ٠ دولار'));
     // Maxi (owner 22.12.2026): the woman by default, the man on request. AI-generated portraits.
     const persona = add(page, 'div', '', 'wai-maxi');
-    const portrait = add(persona, 'img', '');
-    portrait.width = portrait.height = 96;
+    // a background picture, not <img>: a loading image keeps a closed page in memory for a while
+    const portrait = add(persona, 'div', '', 'wai-portrait');
+    portrait.setAttribute('role', 'img');
     const who = add(persona, 'div', '');
     add(who, 'strong', 'Maxi');
     const choice = add(who, 'div', '');
     const faces = [['frau', tr('Frau', 'امرأة')], ['mann', tr('Mann', 'رجل')]].map(([key, text]) => {
-      const pick = add(choice, 'label', '', 'wai-face');
-      const radio = add(pick, 'input', '');
-      radio.type = 'radio';
-      radio.name = 'maxi';
-      radio.value = '';
-      radio.addEventListener('change', () => show(key));
-      pick.append(text);
-      return [key, radio];
+      const pick = add(choice, 'button', text, 'wai-face');
+      pick.type = 'button';
+      pick.onclick = () => show(key);
+      return [key, pick];
     });
     function show(key) {
       face = key;
-      portrait.src = `img/maxi-${key}.jpg`;
-      portrait.alt = tr('Maxi (KI-erzeugtes Bild)', 'ماكسي (صورة مولَّدة بالذكاء الاصطناعي)');
-      for (const [k, radio] of faces) radio.checked = k === key;
+      portrait.dataset.face = key;
+      portrait.setAttribute('aria-label', tr('Maxi (KI-erzeugtes Bild)', 'ماكسي (صورة مولَّدة بالذكاء الاصطناعي)'));
+      for (const [k, pick] of faces) pick.setAttribute('aria-pressed', String(k === key));
       document.querySelector('#maxiBtn img')?.setAttribute('src', `img/maxi-${key}.jpg`);
     }
     show(face);
@@ -273,7 +270,8 @@
       for (const el of [stop, retry]) el.onclick = null;
       page.onsubmit = null;
       // no text stays behind on logout or workshop change
-      for (const el of persona.querySelectorAll('strong, label')) el.textContent = '';
+      for (const el of persona.querySelectorAll('strong, button')) el.textContent = '';
+      for (const [, pick] of faces) pick.onclick = null;
       persona.replaceChildren();
       page.replaceChildren();
       observer.disconnect();

@@ -100,9 +100,15 @@
   align-items: center;
   gap: 1rem;
 }
-.wai-maxi img {
+.wai-portrait[data-face='frau'] { background-image: url('../img/maxi-frau.jpg'); }
+.wai-portrait[data-face='mann'] { background-image: url('../img/maxi-mann.jpg'); }
+.wai-portrait {
+  width: 96px;
+  height: 96px;
+  flex: none;
+  box-sizing: border-box;
+  background-size: cover;
   border-radius: 50%;
-  object-fit: cover;
   border: 3px solid var(--line);
 }
 .wai-maxi strong {
@@ -114,26 +120,17 @@
   display: flex;
   gap: .5rem;
 }
-#content .wai label.wai-face {
-  display: flex;
-  align-items: center;
-  gap: .35rem;
+#content .wai button.wai-face {
   border: 1px solid var(--line);
   border-radius: 2rem;
-  padding: .35rem .8rem;
+  padding: .35rem 1rem;
+  color: inherit;
+  background: none;
   cursor: pointer;
 }
-#content .wai label.wai-face:has(:checked) {
+#content .wai button.wai-face[aria-pressed='true'] {
   border-color: var(--pri);
-  box-shadow: 0 0 0 1px var(--pri);
-}
-#content .wai-face input {
-  width: 1.1rem;
-  height: 1.1rem;
-  min-height: 0;
-  padding: 0;
-  margin: 0;
-  accent-color: var(--pri);
+  box-shadow: 0 0 0 2px var(--pri);
 }
 /* Maxi button next to the workshop name, on every page. */
 .maxi-btn {
