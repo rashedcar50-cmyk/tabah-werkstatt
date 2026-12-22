@@ -61,7 +61,13 @@
       "missing": "Kein Eintrag. Erneut senden möglich.",
       "settled": "Abgeschlossen. Antwort nicht gespeichert.",
       "month": "Monat · Nachrichten",
-      "load": "Auslastung"
+      "load": "Auslastung",
+      "confirm": "Bestätigen",
+      "cancelled": "Abgebrochen, nichts geändert.",
+      "practiceOn": "🧪 Probemodus: nichts wird gespeichert",
+      "practiceOff": "✍ Echtbetrieb: Bestätigtes wird gespeichert",
+      "localNote": "Wird auf diesem Gerät ausgeführt. Nichts davon geht an einen KI-Anbieter.",
+      "confirmScreen": "Bitte auf dem Bildschirm bestätigen."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -122,7 +128,13 @@
       "missing": "لا يوجد سجل. يمكن إعادة الإرسال.",
       "settled": "اكتمل الطلب ولم تُحفظ الإجابة.",
       "month": "رسائل الشهر",
-      "load": "الاستهلاك"
+      "load": "الاستهلاك",
+      "confirm": "تأكيد",
+      "cancelled": "أُلغي، ما تغيّر شي.",
+      "practiceOn": "🧪 وضع التجربة: ما بينحفظ شي",
+      "practiceOff": "✍ وضع حقيقي: يلي بتأكده بينحفظ",
+      "localNote": "بيتنفّذ على هالجهاز. ما بيروح شي منه لمزوّد ذكاء اصطناعي.",
+      "confirmScreen": "أكّد على الشاشة لو سمحت."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -183,7 +195,13 @@
       "missing": "No entry. You can send again.",
       "settled": "Finished. The answer was not stored.",
       "month": "Month · messages",
-      "load": "Usage"
+      "load": "Usage",
+      "confirm": "Confirm",
+      "cancelled": "Cancelled, nothing changed.",
+      "practiceOn": "🧪 Practice mode: nothing is saved",
+      "practiceOff": "✍ Real mode: confirmed actions are saved",
+      "localNote": "Runs on this device. None of it goes to an AI provider.",
+      "confirmScreen": "Please confirm on the screen."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -244,7 +262,13 @@
       "missing": "Kayıt yok. Yeniden gönderebilirsiniz.",
       "settled": "Tamamlandı. Yanıt saklanmadı.",
       "month": "Ay · mesajlar",
-      "load": "Kullanım"
+      "load": "Kullanım",
+      "confirm": "Onayla",
+      "cancelled": "İptal edildi, hiçbir şey değişmedi.",
+      "practiceOn": "🧪 Deneme modu: hiçbir şey kaydedilmez",
+      "practiceOff": "✍ Gerçek mod: onaylananlar kaydedilir",
+      "localNote": "Bu cihazda çalışır. Hiçbiri bir yapay zekâ sağlayıcısına gitmez.",
+      "confirmScreen": "Lütfen ekranda onaylayın."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -305,7 +329,13 @@
       "missing": "Nema zapisa. Možete ponovo poslati.",
       "settled": "Završeno. Odgovor nije sačuvan.",
       "month": "Mesec · poruke",
-      "load": "Potrošnja"
+      "load": "Potrošnja",
+      "confirm": "Potvrdi",
+      "cancelled": "Otkazano, ništa nije promenjeno.",
+      "practiceOn": "🧪 Probni režim: ništa se ne čuva",
+      "practiceOff": "✍ Stvarni režim: potvrđeno se čuva",
+      "localNote": "Izvršava se na ovom uređaju. Ništa ne ide AI provajderu.",
+      "confirmScreen": "Potvrdite na ekranu."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -366,7 +396,13 @@
       "missing": "Записи нет. Можно отправить снова.",
       "settled": "Завершено. Ответ не сохранён.",
       "month": "Месяц · сообщения",
-      "load": "Расход"
+      "load": "Расход",
+      "confirm": "Подтвердить",
+      "cancelled": "Отменено, ничего не изменено.",
+      "practiceOn": "🧪 Пробный режим: ничего не сохраняется",
+      "practiceOff": "✍ Рабочий режим: подтверждённое сохраняется",
+      "localNote": "Выполняется на этом устройстве. Ничего не передаётся ИИ-провайдеру.",
+      "confirmScreen": "Подтвердите на экране."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -427,7 +463,13 @@
       "missing": "Brak wpisu. Można wysłać ponownie.",
       "settled": "Zakończono. Odpowiedź nie została zapisana.",
       "month": "Miesiąc · wiadomości",
-      "load": "Zużycie"
+      "load": "Zużycie",
+      "confirm": "Potwierdź",
+      "cancelled": "Anulowano, nic nie zmieniono.",
+      "practiceOn": "🧪 Tryb próbny: nic się nie zapisuje",
+      "practiceOff": "✍ Tryb rzeczywisty: potwierdzone jest zapisywane",
+      "localNote": "Wykonywane na tym urządzeniu. Nic nie trafia do dostawcy AI.",
+      "confirmScreen": "Potwierdź na ekranie."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -488,7 +530,13 @@
       "missing": "Sin registro. Puede enviar de nuevo.",
       "settled": "Terminado. La respuesta no se guardó.",
       "month": "Mes · mensajes",
-      "load": "Consumo"
+      "load": "Consumo",
+      "confirm": "Confirmar",
+      "cancelled": "Cancelado, no se cambió nada.",
+      "practiceOn": "🧪 Modo de prueba: no se guarda nada",
+      "practiceOff": "✍ Modo real: lo confirmado se guarda",
+      "localNote": "Se ejecuta en este dispositivo. Nada va a un proveedor de IA.",
+      "confirmScreen": "Confirme en la pantalla."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

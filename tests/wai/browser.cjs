@@ -40,6 +40,20 @@ const fs = require('node:fs');
           user: { role: 'developer' },
         };
         globalThis.calls = [];
+        // Two workshops in one browser store, as in the app. Synthetic rows only.
+        Object.assign(globalThis.db, {
+          customers: [{ id: 'c1', companyId: 'a', name: 'Max Muster', phone: '0160 1112223' }, { id: 'c9', companyId: 'b', name: 'Fremd Kunde', phone: '0170 9998887' }],
+          vehicles: [{ id: 'v1', companyId: 'a', customerId: 'c1', plate: 'HH-AB 123', make: 'VW', model: 'Golf' }, { id: 'v9', companyId: 'b', customerId: 'c9', plate: 'B-ZZ 999', make: 'BMW', model: '3' }],
+          repairs: [{ id: 'r9', companyId: 'b', vehicleId: 'v9', status: 'working', complaint: 'Fremd' }],
+          appointments: [],
+        });
+        globalThis.audits = [];
+        globalThis.companyRows = (name) => (globalThis.db[name] || []).filter((x) => x.companyId === globalThis.session.company.id);
+        globalThis.canEdit = () => true;
+        globalThis.todayISO = () => '2026-12-22';
+        globalThis.id = (prefix) => prefix + '_' + crypto.randomUUID();
+        globalThis.audit = (action, detail) => globalThis.audits.push([action, detail]);
+        globalThis.save = () => {};
         // The browser's speech services, replaced by stand-ins the test drives by hand.
         globalThis.recs = [];
         globalThis.spoken = [];
@@ -119,6 +133,7 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/workshop-features.js' });
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
+      await page.addScriptTag({ path: 'js/maxi-actions.js' });
       await page.addScriptTag({ path: 'js/werkstatt-ai.js' });
       assert.equal(await page.evaluate(() => roleCan('werkstattai')), false);
       // Fail closed: a workshop with an owner section choice, then a failed read, never shows the page.
@@ -357,6 +372,45 @@ const fs = require('node:fs');
       assert.match(await page.locator('.wai-doc').getAttribute('href'), /^blob:/);
       await files.setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') });
       assert.equal(await page.locator('.wai-pic, .wai-doc').count(), 2);
+      // ---- Commands: on the device, a card before every write, practice mode first ----
+      const counts = () => page.evaluate(() => [calls.length, db.customers.length, db.appointments.length, audits.length]);
+      const order = async (text) => {
+        await input.fill(text);
+        await send.click();
+      };
+      const start = await counts();
+      await order('Neuer Kunde Erika Beispiel, Tel 0176 5554443');
+      await page.waitForSelector('.wai-confirm button');
+      assert.deepEqual(await counts(), start, 'a command with a phone number is neither sent nor written before confirmation');
+      await page.locator('.wai-confirm button').nth(1).click();
+      assert.equal(await page.locator('.wai-confirm button').count(), 0);
+      assert.deepEqual(await counts(), start, 'cancel writes nothing');
+      await order('Neuer Kunde Erika Beispiel, Tel 0176 5554443');
+      await page.locator('.wai-confirm button').first().click();
+      assert.deepEqual(await counts(), start, 'practice mode saves nothing');
+      // The practice copy remembers the new customer, the real data does not.
+      await order('Kunde Erika Beispiel');
+      await page.waitForFunction(() => document.querySelector('.wai-log').lastElementChild.textContent.includes('0176 5554443'));
+      await page.locator('.wai-mode button').click();
+      assert.equal(await page.evaluate(() => db.settings.maxiPractice), false);
+      // Real mode: written once, into this workshop only, with an audit line.
+      await order('Neuer Termin morgen 10:30 für HH-AB 123: Ölwechsel');
+      await page.locator('.wai-confirm button').first().click();
+      assert.deepEqual(await page.evaluate(() => [db.appointments.length, audits.at(-1)[0], calls.length]), [1, 'maxi.appointments.create', start[0]]);
+      assert.deepEqual(
+        await page.evaluate(() => (({ companyId, vehicleId, customerId, date, time, note, status }) => [companyId, vehicleId, customerId, date, time, note, status])(db.appointments[0])),
+        ['a', 'v1', 'c1', '2026-12-23', '10:30', 'Ölwechsel', 'confirmed'],
+      );
+      // The same slot again is refused, a vehicle or order of another workshop is unknown.
+      const cards = await page.locator('.wai-confirm').count();
+      await order('Neuer Termin morgen 10:30 für HH-AB 123');
+      await order('Neuer Termin morgen 11:00 für B-ZZ 999');
+      await order('offene Aufträge');
+      assert.equal(await page.locator('.wai-confirm').count(), cards);
+      assert.equal(await page.evaluate(() => db.appointments.length), 1);
+      assert.ok(!(await page.locator('.wai-log').innerText()).includes('Fremd'));
+      await page.locator('.wai-mode button').click();
+      assert.equal(await page.evaluate(() => db.settings.maxiPractice), true);
       // The chosen person is kept for the next visit of the page.
       await page.locator('.wai-face').nth(1).click();
       await page.evaluate(() => {

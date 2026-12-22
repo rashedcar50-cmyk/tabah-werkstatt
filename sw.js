@@ -1,6 +1,6 @@
 const CACHE='baymeister-v1.78.32';
 const PRECACHE=[
-  './js/maxi-text.js?v=1.78.32','./js/maxi-voice.js?v=1.78.32','./js/werkstatt-ai.js?v=1.78.32','./css/werkstatt-ai.css?v=1.78.32',
+  './js/maxi-text.js?v=1.78.32','./js/maxi-voice.js?v=1.78.32','./js/maxi-actions.js?v=1.78.32','./js/werkstatt-ai.js?v=1.78.32','./css/werkstatt-ai.css?v=1.78.32',
   './','./index.html','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png',
   './css/app.css?v=1.78.32','./i18n.js?v=1.78.32','./js/vendor/supabase-2.120.0.js','./supabase-config.js',
   './js/config.js?v=1.78.32','./js/diagnostics.js?v=1.78.32','./js/engine.js?v=1.78.32','./js/payments.js?v=1.78.32','./js/core.js?v=1.78.32','./js/autosiastik.js?v=1.78.32','./js/ocr.js?v=1.78.32','./js/cloud.js?v=1.78.32',

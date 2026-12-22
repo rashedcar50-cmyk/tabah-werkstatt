@@ -268,6 +268,25 @@
   color: inherit;
   text-decoration: underline;
 }
+.wai-mode {
+  display: flex;
+}
+.wai-confirm {
+  justify-self: start;
+  display: grid;
+  gap: .35rem;
+  max-width: 92%;
+  padding: .8rem 1rem;
+  border: 2px solid var(--pri);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+#content .wai .wai-confirm .btn {
+  justify-self: start;
+}
+.wai-a {
+  white-space: pre-wrap;
+}
 .wai-consent {
   display: flex;
   flex-wrap: wrap;
