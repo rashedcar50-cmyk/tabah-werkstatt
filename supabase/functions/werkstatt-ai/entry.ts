@@ -8,7 +8,9 @@ export function edge(env: (key: string) => string | undefined, send = fetch) {
   const live = env('WAI_MODE') === 'live';
   const secret = live ? env('WAI_OPENAI_KEY') || env('OPENAI_API_KEY') : undefined;
   const ready = live ? /^sk-[A-Za-z0-9_-]{20,}$/.test(secret ?? '') : env('WAI_MODE') === 'mock';
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil(work: Promise<unknown>): void } }).EdgeRuntime;
   return handler({
+    defer: (work: Promise<unknown>) => runtime?.waitUntil(work),
     enabled: ready && !!config,
     origin: env('WAI_ORIGIN'),
     key: env('WAI_FINGERPRINT_KEY'),

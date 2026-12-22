@@ -568,3 +568,21 @@ test('Maxi registration paper: asked for in three languages, vehicle known only 
   assert.deepEqual([known.vehicleDecision, known.customerDecision], [{ mode: 'update', id: 'v2' }, { mode: 'existing', id: 'c3' }], 'a known vehicle stays with its customer');
   assert.deepEqual(P.decide(f, [customers[0]], [], E).customerDecision, { mode: 'new' }, 'same name, other address: a new customer');
 });
+
+test('Maxi: a free question goes to the assistant, a short command stays a search in the records', () => {
+  load('../../js/maxi-diagnose.js');
+  const A = load('../../js/maxi-actions.js');
+  const rows = { vehicles: [{ id: 'v1', plate: 'HH-AB 123' }], customers: [{ id: 'c1', name: 'Max Muster' }] };
+  const tool = (text) => A.parse(text, rows, '2026-12-23')?.tool ?? null;
+  for (const free of [
+    'سيارة ديزل عم تطلع دخان أسود وقت التسارع والعزم ضعيف. شو أول ثلاث شغلات بفحصهن؟',
+    'Mein Auto ruckelt beim Beschleunigen, was soll ich zuerst prüfen?',
+    'Schreib mir bitte einen kurzen Text für einen Kunden: Die Bremsen vorne sind verschlissen.',
+    'Diagnose: Motor geht im Leerlauf aus und startet warm schlecht, was prüfen?',
+  ]) assert.equal(tool(free), null, free);
+  assert.equal(tool('Auto Golf'), 'vehicle_find');
+  assert.equal(tool('Kunde Muster'), 'customer_find');
+  assert.equal(tool('Zeig mir bitte alles was wir über das Fahrzeug HH-AB 123 haben'), 'vehicle_find');
+  assert.equal(tool('Zeig mir bitte alle Daten vom Kunden Max Muster an'), 'customer_find');
+  assert.equal(tool('Mein Auto hat P0171 und ruckelt beim Beschleunigen im dritten Gang'), 'diagnose');
+});

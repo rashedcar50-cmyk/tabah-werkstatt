@@ -455,3 +455,22 @@ test('provider: fixed address, no redirect, key only in the header', async () =>
     await assert.rejects(provider('k', () => new Response('x', { status }))({}, null), /UNAVAILABLE/);
   }
 });
+test('live: a timeout answers at once, the settlement is handed to the platform and finishes', async () => {
+  const deferred = [];
+  const f = fixture({
+    model: 'gpt-6.1-terra',
+    timeout: 30,
+    live: () => new Promise(() => {}),
+    defer: (work) => deferred.push(work),
+  });
+  const settle = f.db.settle;
+  f.db.settle = async (ctx, amount) => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return settle(ctx, amount);
+  };
+  assert.equal((await f.send()).status, 503);
+  assert.deepEqual(f.events.map((e) => e[0]), ['reserve']);
+  assert.equal(deferred.length, 1);
+  await deferred[0];
+  assert.deepEqual(f.events.at(-1), ['settle', null]);
+});

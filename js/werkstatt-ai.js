@@ -900,7 +900,7 @@
       const valid = () => current() && controller === ctl;
       const timer = setTimeout(() => {
         if (valid()) cancel();
-      }, 28000);
+      }, 65000);
       status.textContent = T('connecting');
       if (action === 'send') setState('thinking');
       controls();
