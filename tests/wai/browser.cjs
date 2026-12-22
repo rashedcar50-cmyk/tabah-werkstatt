@@ -62,7 +62,7 @@ const fs = require('node:fs');
               return { data: { subscription: { unsubscribe() {} } } };
             },
           },
-          rpc: async (name, args) => {
+          rpc: (name, args) => {
             globalThis.reports = [...(globalThis.reports ?? []), [name, args]];
             return { data: globalThis.reportResult ?? 'ok', error: null };
           },
