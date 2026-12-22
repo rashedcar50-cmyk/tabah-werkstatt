@@ -5,6 +5,7 @@
   // Defined here on purpose: a function created inside the page would keep it alive.
   const idle = () => {}, none = () => false;
   let dispose = idle, reattach = none;
+  let face = 'frau'; // chosen portrait, memory only
   WP.hook('beforeRender', () => {
     if (!reattach(false)) dispose();
   });
@@ -33,6 +34,30 @@
     const header = add(page, 'header', '');
     add(header, 'h1', 'Werkstatt AI');
     add(header, 'span', tr('Simulation · 0 $', 'محاكاة · ٠ دولار'));
+    // Maxi (owner 22.12.2026): the woman by default, the man on request. AI-generated portraits.
+    const persona = add(page, 'div', '', 'wai-maxi');
+    const portrait = add(persona, 'img', '');
+    portrait.width = portrait.height = 96;
+    const who = add(persona, 'div', '');
+    add(who, 'strong', 'Maxi');
+    const choice = add(who, 'div', '');
+    const faces = [['frau', tr('Frau', 'امرأة')], ['mann', tr('Mann', 'رجل')]].map(([key, text]) => {
+      const pick = add(choice, 'label', '', 'wai-face');
+      const radio = add(pick, 'input', '');
+      radio.type = 'radio';
+      radio.name = 'maxi';
+      radio.value = '';
+      radio.addEventListener('change', () => show(key));
+      pick.append(text);
+      return [key, radio];
+    });
+    function show(key) {
+      face = key;
+      portrait.src = `img/maxi-${key}.jpg`;
+      portrait.alt = tr('Maxi (KI-erzeugtes Bild)', 'ماكسي (صورة مولَّدة بالذكاء الاصطناعي)');
+      for (const [k, radio] of faces) radio.checked = k === key;
+    }
+    show(face);
     add(
       page,
       'small',
@@ -103,6 +128,9 @@
       for (const el of [answer, status, usage]) el.textContent = '';
       for (const el of [stop, retry]) el.onclick = null;
       page.onsubmit = null;
+      // no text stays behind on logout or workshop change
+      for (const el of persona.querySelectorAll('strong, label')) el.textContent = '';
+      persona.replaceChildren();
       page.replaceChildren();
       observer.disconnect();
       W.removeEventListener('offline', cancel);

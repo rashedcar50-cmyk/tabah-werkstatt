@@ -61,3 +61,43 @@
   font-size: .92rem;
   line-height: 1.5;
 }
+.wai-maxi {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.wai-maxi img {
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--line);
+}
+.wai-maxi strong {
+  display: block;
+  font-size: 1.25rem;
+  margin-bottom: .4rem;
+}
+.wai-maxi div div {
+  display: flex;
+  gap: .5rem;
+}
+#content .wai label.wai-face {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  padding: .35rem .8rem;
+  cursor: pointer;
+}
+#content .wai label.wai-face:has(:checked) {
+  border-color: var(--pri);
+  box-shadow: 0 0 0 1px var(--pri);
+}
+#content .wai-face input {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--pri);
+}
