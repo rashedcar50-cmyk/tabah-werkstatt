@@ -37,7 +37,7 @@ const fs = require('node:fs');
           authId: 'test',
           company: { id: 'a' },
           page: 'werkstattai',
-          user: { role: 'manager' },
+          user: { role: 'developer' },
         };
         globalThis.calls = [];
         const s = { user: { id: 'test' }, access_token: 'synthetic' };

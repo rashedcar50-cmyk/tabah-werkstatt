@@ -47,6 +47,7 @@ function world() {
 
 test('flag off: denied for every role, nothing read', async () => {
   const w = world();
+  w.ctx.WP.features.werkstattAI = false;
   for (const role of ['manager', 'developer', 'office', 'mechanic']) {
     w.ctx.session.user.role = role;
     assert.equal(w.can(), false);
@@ -58,10 +59,11 @@ test('flag off: denied for every role, nothing read', async () => {
 test('unconfigured workshop: hidden until its row was read, then allowed roles only', async () => {
   const w = world();
   w.ctx.WP.features.werkstattAI = true;
+  w.ctx.session.user.role = 'developer';
   assert.equal(w.can(), false, 'pending read fails closed');
   await w.settle();
   assert.deepEqual(w.reads, ['a']);
-  const expected = { manager: true, developer: true, office: true, mechanic: true, accountant: false, warehouse: false, x: false };
+  const expected = { manager: false, developer: true, office: false, mechanic: false, accountant: false, warehouse: false, x: false };
   for (const [role, ok] of Object.entries(expected)) {
     w.ctx.session.user.role = role;
     assert.equal(w.can(), ok, role);
@@ -111,6 +113,7 @@ test('failed read, missing client or missing workshop: denied', async () => {
 test('tenant switch: a confirmed workshop never opens another one', async () => {
   const w = world();
   w.ctx.WP.features.werkstattAI = true;
+  w.ctx.session.user.role = 'developer';
   w.rows.b = { data: [{ features: ['customers'] }], error: null };
   let release;
   w.rows.c = { data: [], error: null, hang: new Promise((r) => release = r) };
@@ -135,12 +138,13 @@ test('tenant switch: a confirmed workshop never opens another one', async () => 
 test('role switch and flag switch close immediately', async () => {
   const w = world();
   w.ctx.WP.features.werkstattAI = true;
+  w.ctx.session.user.role = 'developer';
   w.can();
   await w.settle();
   assert.equal(w.can(), true);
   w.ctx.session.user.role = 'accountant';
   assert.equal(w.can(), false);
-  w.ctx.session.user.role = 'manager';
+  w.ctx.session.user.role = 'developer';
   w.ctx.WP.features.werkstattAI = 'true';
   assert.equal(w.can(), false, 'only boolean true');
 });
