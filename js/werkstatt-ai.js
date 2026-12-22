@@ -97,6 +97,9 @@
     // Practice mode (default): commands run on a copy of the data and nothing is saved.
     const modeRow = add(page, 'div', '', 'wai-mode');
     const practice = add(modeRow, 'button', '', 'wai-face');
+    const plansButton = add(modeRow, 'button', T('plans'), 'wai-face');
+    const plansBox = add(page, 'div', '', 'wai-plans');
+    plansBox.hidden = true;
     const usage = add(page, 'small', '');
     // The conversation: earlier turns in the log, the running one below it. Memory only.
     const log = add(page, 'div', '', 'wai-log');
@@ -414,6 +417,48 @@
       offerScan(f);
     };
     buttons();
+    // ---- Packages (js/maxi-plans.js): the rules in a simulation, kept in memory. No purchase, nothing on the server ----
+    // In Arabic text amounts and dates keep their left-to-right order.
+    const ltr = (text) => lang === 'ar' ? '\u2066' + text + '\u2069' : text;
+    const packs = WP.MaxiPlans, money = (n) => ltr(n.toFixed(2).replace('.', ',') + ' €');
+    let pack = null;
+    function drawPlans() {
+      const today = call('todayISO') || new Date().toISOString().slice(0, 10);
+      plansBox.replaceChildren();
+      add(plansBox, 'small', T('planNote'));
+      for (const name of packs.order) {
+        const p = packs.plans[name], row = add(plansBox, 'div', '', 'wai-plan');
+        add(row, 'strong', 'Maxi ' + name[0].toUpperCase() + name.slice(1));
+        add(row, 'span', money(p.net) + ' ' + T('net') + ' · ' + money(packs.gross(p.net)) + ' ' + T('gross') + ' · ' + T('perMonth'));
+        add(row, 'span', [[p.messages, 'messages'], [p.dictation, 'dictation'], [p.images, 'images'], [p.live, 'liveMin']]
+          .filter(([n]) => n).map(([n, key]) => n + ' ' + T(key)).join(' · '));
+        add(row, 'button', T(pack && pack.plan === name ? 'renew' : 'choose'), 'btn ghost').onclick = () => {
+          const fresh = !pack;
+          pack = packs.renew(pack, name, today, crypto.randomUUID()).state;
+          drawPlans();
+          if (!fresh) add(plansBox, 'small', T('renewed'));
+        };
+      }
+      if (!pack) return;
+      const u = packs.usage(pack, today), state = add(plansBox, 'div', '', 'wai-plan');
+      state.dataset.level = u.level;
+      add(state, 'strong', 'Maxi ' + pack.plan[0].toUpperCase() + pack.plan.slice(1) + ' · ' + T('until') + ' ' + ltr(u.to));
+      for (const [meter, m] of Object.entries(u.meters)) {
+        add(state, 'span', m.used + ' / ' + m.limit + ' ' + T(meter === 'live' ? 'liveMin' : meter) + ' · ' + m.percent + ' %');
+      }
+      if (u.level !== 'ok') add(state, 'span', T(u.level === 'full' ? 'level100' : u.level === 'warn90' ? 'level90' : 'level70'));
+      const better = packs.suggest(pack, today);
+      if (better) add(state, 'span', T('upgrade') + ' Maxi ' + better[0].toUpperCase() + better.slice(1));
+      add(state, 'button', T('try100'), 'btn ghost').onclick = () => {
+        pack = packs.consume(pack, 'messages', 100, today).state;
+        drawPlans();
+      };
+    }
+    plansButton.onclick = () => {
+      plansBox.hidden = !plansBox.hidden;
+      plansButton.setAttribute('aria-pressed', String(!plansBox.hidden));
+      if (!plansBox.hidden) drawPlans();
+    };
     // ---- Commands (js/maxi-actions.js): planned and run on this device, written only after confirmation ----
     const acts = WP.MaxiActions, call = (name, ...a) => typeof W[name] === 'function' ? W[name](...a) : undefined;
     const live = (name) => call('companyRows', name) || [];
@@ -474,6 +519,7 @@
         newId: (prefix) => test ? 'maxi_' + crypto.randomUUID() : call('id', prefix),
         kdNr: () => test ? '' : call('nextKdNr') || '',
         orderNumber: () => test ? '' : call('nextAuftragNumber') || '',
+        tecrmi: WP.MaxiSources?.open() === true,
         issued: () => call('issuedInvoices') || live('invoices').filter((x) => x.number && x.lifecycle !== 'draft'),
       };
     }
@@ -704,8 +750,10 @@
         if (!['mock', 'live'].includes(data?.mode) || data.request_id !== body.request_id || !data.quota) throw Error();
         const q = data.quota;
         setMode(data.mode === 'live');
+        const filled = packs.level(q.percent);
+        usage.dataset.level = filled;
         usage.textContent = T('month') + ' ' + q.used + ' / ' + q.limit +
-          (q.percent >= 70 ? ' · ' + T('load') + ' ' + q.percent + '%' : '');
+          (filled === 'ok' ? '' : ' · ' + T(filled === 'full' ? 'level100' : filled === 'warn90' ? 'level90' : 'level70'));
         status.textContent = T('connected');
         if (action === 'send') {
           if (typeof data.answer !== 'string') throw Error();
