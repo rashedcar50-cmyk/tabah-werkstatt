@@ -122,6 +122,44 @@ const fs = require('node:fs');
       });
       await page.locator('.wai button').last().click();
       assert.equal(await page.evaluate(() => new Set(calls.slice(-3).map((c) => c.request_id)).size), 1);
+      // A background sync rebuilds the whole shell while an answer is on its way.
+      const redraw = () =>
+        page.evaluate(() => {
+          document.querySelector('#app').innerHTML = '<select id="company"></select><div id="content"></div>';
+          WP.run('beforeRender', globalThis.session);
+          WP.pages.werkstattai();
+        });
+      await page.evaluate(() => {
+        globalThis.delay = true;
+        globalThis.finish = null;
+      });
+      await input.fill('Test');
+      await send.click();
+      await page.waitForFunction(() => !!globalThis.finish);
+      const before = await page.evaluate(() => calls.length);
+      await redraw();
+      await page.evaluate(() => globalThis.finish());
+      await page.waitForFunction(() => document.querySelector('output')?.textContent.includes('<img'));
+      await redraw();
+      assert.ok(await page.evaluate(() => document.querySelector('output').textContent.includes('<img')));
+      assert.equal(await page.evaluate(() => calls.length), before, 'redraw sends nothing');
+      // Another workshop or language never inherits the page.
+      for (const change of ['company', 'language']) {
+        const old = await page.$('.wai');
+        await page.evaluate((change) => {
+          globalThis.keep = [session.company, db.settings.uiLang];
+          if (change === 'company') session.company = { id: 'b' };
+          else db.settings.uiLang = db.settings.uiLang === 'ar' ? 'de' : 'ar';
+        }, change);
+        await redraw();
+        assert.equal(await old.evaluate((el) => el.textContent), '', change);
+        await page.evaluate(async () => {
+          [session.company, db.settings.uiLang] = globalThis.keep;
+          await WP.Features.load();
+        });
+        await redraw();
+        await page.waitForSelector('.wai textarea');
+      }
       await page.evaluate(() => {
         globalThis.delay = true;
         globalThis.finish = null;

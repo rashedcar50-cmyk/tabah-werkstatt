@@ -2,9 +2,14 @@
 (function (W) {
   const WP = W.WP;
   if (!WP.registerPage) return;
-  let dispose = () => {};
-  WP.hook('beforeRender', () => dispose());
+  let dispose = () => {}, reattach = () => false;
+  WP.hook('beforeRender', () => {
+    if (!reattach(false)) dispose();
+  });
   WP.registerPage('werkstattai', () => {
+    // A background sync redraws the shell. The same user, workshop and language
+    // keep the running question and its answer instead of losing a counted turn.
+    if (reattach(true)) return;
     dispose();
     if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
     const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
@@ -50,10 +55,11 @@
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     let active = true, controller, pending, canRetry = false;
-    const current = () =>
-      active && page.isConnected && session === owner && owner.authId === uid &&
+    const same = () =>
+      active && session === owner && owner.authId === uid &&
       owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true &&
       roleCan('werkstattai') === true;
+    const current = () => page.isConnected && same();
     const offline = tr('Offline. Bitte Verbindung prüfen.', 'لا يوجد اتصال. تحقّق من الشبكة.');
     const unavailable = tr('Testdienst nicht verfügbar.', 'خدمة الاختبار غير متاحة.');
     const unclear = tr('Ergebnis offen. Erst Status prüfen.', 'النتيجة غير مؤكدة. تحقّق من الحالة أولاً.');
@@ -106,8 +112,19 @@
     W.addEventListener('offline', cancel);
     W.addEventListener('online', online);
     W.addEventListener('pagehide', close);
-    document.getElementById('company')?.addEventListener('change', close, true);
-    document.getElementById('logout')?.addEventListener('click', close, true);
+    function bind() {
+      document.getElementById('company')?.addEventListener('change', close, true);
+      document.getElementById('logout')?.addEventListener('click', close, true);
+    }
+    bind();
+    reattach = (draw) => {
+      if (!same() || (db.settings.uiLang === 'ar') !== ar) return false;
+      if (draw) {
+        document.getElementById('content').replaceChildren(page);
+        bind();
+      }
+      return true;
+    };
     subscription = sb?.auth.onAuthStateChange((event, s) => {
       if (event === 'SIGNED_OUT' || s?.user?.id !== uid) close();
     }).data.subscription;

@@ -61,6 +61,10 @@ Staging, echte Auth-Kette, restriktive DB-Identität, dauerhaftes Admin-Änderun
 
 Offen bleiben insbesondere der tatsächliche Start von index.ts im Supabase-Runtime mit Projektkonfiguration und HTTPS-RPC, echte Supabase-Auth und Schlüsselrotation, die Rollen und vollständigen Migrationen im isolierten Staging sowie ein Ende-zu-Ende-Test der gesamten PWA. Die Tests erteilen keine Freigabe für Pilotbetrieb oder Produktion.
 
+## Laufende Frage bei Hintergrund-Abgleich
+
+Der Abgleich nach einem Werkstattwechsel zeichnet die ganze Oberfläche neu. Vorher brach das eine laufende Frage ab, die Nachricht zählte trotzdem. Gefunden mit der echten PWA gegen WerkPilot-TEST, die synthetische Gegenstelle antwortet zu schnell. Jetzt bleibt die Seite für denselben Nutzer, dieselbe Werkstatt und dieselbe Sprache bestehen und wird neu eingehängt. Jeder Wechsel davon, Abmeldung oder entzogene Rolle leert sie wie bisher. Kein Inhalt wird gespeichert. Der Browser-Test baut die Oberfläche während der Antwort neu auf und schlägt ohne die Änderung fehl.
+
 ## P1-3-FIX · Bereichssperre und verwaiste Reservierungen
 
 **Bereichssperre.** `roleCan('werkstattai')` kehrte vorher vor der Prüfung `WP.Features.allowed` zurück. Jetzt gilt für jede Rolle, auch developer: Flag exakt `true`, Rolle manager/developer/office/mechanic und `WP.Features.aiAllowed()`. Das ist nur wahr, wenn die Zeile `workshop_features` genau dieser Werkstatt erfolgreich gelesen wurde und der Eigentümer keine Bereichsauswahl gespeichert hat. Laufendes oder fehlgeschlagenes Lesen, fehlender Client, Werkstattwechsel bis zum neuen Lesen und jede gespeicherte Auswahl (Werkstatt AI ist dort nicht ankreuzbar) verbergen die Seite. Die Seite prüft das vor jeder Anfrage erneut. Andere Bereiche verhalten sich unverändert. Die Server-Freigabe (Mitgliedschaft, wp_staff_can, pilot_mock-Freigabe, Budget) bleibt die eigentliche Sperre. Keine neue Berechtigung. Tests: `node --test tests/wai/gate.test.mjs` (7 Fälle; 5 schlagen mit dem Stand von c153350 fehl) und der Browser-Test mit Auswahl- und Fehlerfall.
