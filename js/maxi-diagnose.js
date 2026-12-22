@@ -402,7 +402,8 @@
   // Words for a free search the mechanic can open. Make, model and codes only: never a plate, VIN or name.
   function links(d) {
     const v = d.vehicle, q = [...d.known, ...d.unknown].map((x) => x.code).concat(v ? [v.make, v.model, v.year].filter(Boolean) : []).join(' ');
-    return q ? ['https://duckduckgo.com/?q=' + encodeURIComponent(q), 'https://www.google.com/search?q=' + encodeURIComponent(q)] : [];
+    // The mechanic opens them himself: web search and videos on testing and fitting. Codes and vehicle type only.
+    return q ? ['https://duckduckgo.com/?q=' + encodeURIComponent(q), 'https://www.google.com/search?q=' + encodeURIComponent(q), 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q)] : [];
   }
   function report(d, lang, opts = {}) {
     const p = pack(lang), v = d.vehicle, out = [];

@@ -134,6 +134,8 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
       await page.addScriptTag({ path: 'js/maxi-plans.js' });
+      await page.addScriptTag({ path: 'js/teile-katalog.js' });
+      await page.addScriptTag({ path: 'js/maxi-teile.js' });
       await page.addScriptTag({ path: 'js/maxi-quellen.js' });
       await page.addScriptTag({ path: 'js/maxi-diagnose.js' });
       await page.addScriptTag({ path: 'js/maxi-actions.js' });
@@ -447,6 +449,63 @@ const fs = require('node:fs');
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plans').isVisible(), false);
+      // ---- Parts by chat: Teiltool only, one offer per brand, a card to confirm, then the order ----
+      {
+        const shopCalls = [];
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+        await page.route('https://teiltool-fahrzeugsuche.onrender.com/**', (r) => {
+          const q = r.request(), path = new URL(q.url()).pathname;
+          if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+          shopCalls.push([path, q.postData()]);
+          const answers = {
+            '/fz/categories': { categories: [{ name: 'Bremsanlage', children: [{ id: 82, name: 'Bremsscheibe' }, { id: 402, name: 'Bremsbelagsatz, Scheibenbremse' }] }] },
+            '/fz/parts': { totalPages: 1, matches: new URL(q.url()).searchParams.get('category') === '82'
+              ? [{ productId: '1000001', brand: 'ATE', articleNo: '24.0125', name: 'Bremsscheibe', side: ['Vorderachse'] }, { productId: '1000002', brand: 'BOSCH', articleNo: '0986', name: 'Bremsscheibe', side: ['Vorderachse'] }, { productId: '1000003', brand: 'ATE', articleNo: '24.0999', name: 'Bremsscheibe', side: ['Hinterachse'] }]
+              : [{ productId: '1000004', brand: 'TRW', articleNo: 'GDB1', name: 'Bremsbelagsatz', side: ['Vorderachse'] }] },
+            '/wp/katalog/verfuegbarkeit': { artikel: [
+              { produkt: '1000001', variante: '5000001', paar: true, preis: { netto: '40.00', brutto: '47.60' }, werkstattpreis: { netto: '33.33', brutto: '39.66' }, verfuegbar: { stufen: [{ tage: 1, menge: 9 }] } },
+              { produkt: '1000002', variante: '5000002', paar: true, preis: { netto: '30.00', brutto: '35.70' }, werkstattpreis: null, verfuegbar: { stufen: [] } },
+              { produkt: '1000004', variante: '5000004', paar: false, preis: { netto: '25.00', brutto: '29.75' }, werkstattpreis: null, verfuegbar: { stufen: [{ tage: 3, menge: null }] } },
+            ] },
+            '/wp/katalog/konto': { konto: true, adresse: 'x' },
+            '/wp/katalog/bestellen': { ok: true, bestellung: '#TT-TEST-1' },
+          };
+          return r.fulfill({ status: answers[path] ? 200 : 404, headers: cors, contentType: 'application/json', body: JSON.stringify(answers[path] || {}) });
+        });
+        const ask = async (text) => {
+          await input.fill(text);
+          await send.click();
+        };
+        await ask(lang === 'ar' ? 'بدي فرامل أمامية' : 'Ich brauche Bremsen vorne');
+        assert.ok((await page.locator('.wai-a').last().innerText()).length > 5, 'asks for the vehicle');
+        assert.equal(shopCalls.length, 0);
+        await page.evaluate(() => { globalThis.db.vehicles[0].catalogVehicleId = '777'; });
+        await ask('HH-AB 123');
+        await page.locator('.wai-part').first().waitFor();
+        // Rear disc and the undeliverable brand are left out: one front disc (pair) and the pads remain.
+        assert.deepEqual(await page.locator('.wai-part strong').allInnerTexts(), ['TRW GDB1', 'ATE 24.0125']);
+        assert.ok((await page.locator('.wai-part').last().innerText()).includes('33,33'));
+        assert.equal(await page.evaluate(() => calls.length), start[0], 'nothing went to the AI function');
+        await page.locator('.wai-part').last().locator('button').click();
+        const card = page.locator('.wai-confirm').last();
+        assert.ok((await card.innerText()).includes('66,66') && (await card.innerText()).includes('79,32'));
+        await card.locator('button').first().click();
+        assert.equal(shopCalls.filter((c) => c[0] === '/wp/katalog/bestellen').length, 0, 'practice mode orders nothing');
+        // Real mode: the order goes out once, only after the tap on the card.
+        await page.locator('.wai-mode button').first().click();
+        await page.locator('.wai-part').last().locator('button').click();
+        assert.equal(shopCalls.filter((c) => c[0] === '/wp/katalog/bestellen').length, 0);
+        const real = page.locator('.wai-confirm').last();
+        await page.waitForFunction(() => ![...document.querySelectorAll('.wai-confirm')].pop().querySelector('button').disabled);
+        await real.locator('button').first().click();
+        await page.locator('.wai-a', { hasText: '#TT-TEST-1' }).waitFor();
+        const orders = shopCalls.filter((c) => c[0] === '/wp/katalog/bestellen');
+        assert.equal(orders.length, 1);
+        assert.deepEqual(JSON.parse(orders[0][1]), { lines: [{ variant: 5000001, qty: 2 }], lieferung: 'versand', notiz: 'Maxi · HH-AB 123' });
+        await page.locator('.wai-mode button').first().click();
+        await page.evaluate(() => { delete globalThis.db.vehicles[0].catalogVehicleId; });
+        await page.unroute('https://teiltool-fahrzeugsuche.onrender.com/**');
+      }
       // The chosen person is kept for the next visit of the page.
       await page.locator('.wai-face').nth(1).click();
       await page.evaluate(() => {

@@ -415,6 +415,7 @@
       }
       note(T('attachNote'));
       offerScan(f);
+      if (f.type !== 'text/plain') offerSchein(f);
     };
     buttons();
     // ---- Packages (js/maxi-plans.js): the rules in a simulation, kept in memory. No purchase, nothing on the server ----
@@ -601,6 +602,138 @@
         const codes = WP.MaxiDiagnose.readCodes(text);
         if (!codes.length || !command(codes.join(' '))) note(T('noCodes'));
       };
+    }
+    // Registration paper (owner 23.12.2026): the program's own scan wizard reads it, the user checks the fields,
+    // then customer and vehicle are saved with the usual matching. The vehicle is remembered for the next wish.
+    let lastVehicle = null, wanted = null;
+    function offerSchein(f) {
+      if (typeof W.openScheinWizard !== 'function') return;
+      const go = add(log, 'button', T('scanSchein'), 'btn ghost');
+      go.onclick = () => {
+        go.remove();
+        W.openScheinWizard({
+          file: f,
+          onDone(customer, vehicle) {
+            lastVehicle = vehicle?.id || null;
+            if (current()) note(T('scheinDone') + ' ' + [customer?.name, vehicle?.plate, vehicle?.make, vehicle?.model].filter(Boolean).join(' · '));
+          },
+        });
+      };
+    }
+    // ---- Parts by chat (js/maxi-teile.js): Teiltool only, the user picks, a card to confirm, then the order ----
+    const shop = WP.MaxiParts;
+    async function shopCall(path, opt) {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+      try {
+        const r = await fetch('https://teiltool-fahrzeugsuche.onrender.com' + path, { ...opt, signal: ctl.signal });
+        return { ok: r.ok, status: r.status, data: await r.json().catch(() => null) };
+      } catch {
+        return { ok: false, status: 0, data: null };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const bearer = async () => (await W.supabaseClient?.auth.getSession())?.data?.session?.access_token || '';
+    function orderCard(item, vehicle, token) {
+      const total = shop.sum(item), card = add(log, 'div', '', 'wai-confirm');
+      add(card, 'strong', T('partsOrder'));
+      add(card, 'div', [item.brand, item.no, item.name, item.side].filter(Boolean).join(' · '));
+      add(card, 'div', item.qty + ' ' + T('pieces') + ' · ' + money(total.net) + ' ' + T('net') + ' · ' + money(total.gross) + ' ' + T('gross'));
+      const where = add(card, 'div', '');
+      add(card, 'small', T('partsExtra'));
+      const test = setting('maxiPractice') !== false;
+      add(card, 'small', T(test ? 'practiceOn' : 'practiceOff'));
+      const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+      let delivery = 'abholung';
+      yes.disabled = !test;
+      // The account decides: shipping when it has a delivery address, else pick-up.
+      if (!test) {
+        shopCall('/wp/katalog/konto', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: '{}' }).then((r) => {
+          if (!card.isConnected) return;
+          delivery = r.ok && r.data?.adresse ? 'versand' : 'abholung';
+          where.textContent = T(delivery === 'versand' ? 'shipping' : 'pickup');
+          yes.disabled = false;
+        });
+      }
+      const done = (text) => {
+        yes.remove();
+        no.remove();
+        if (current()) note(text);
+      };
+      yes.onclick = async () => {
+        if (!current() || yes.disabled) return;
+        yes.disabled = true;
+        if (test) return done(T('partsPractice'));
+        const r = await shopCall('/wp/katalog/bestellen', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify(shop.orderBody(item, delivery, 'Maxi · ' + (vehicle.plate || ''))),
+        });
+        if (r.ok && r.data?.ok) {
+          call('audit', 'maxi.parts.order', String(r.data.bestellung || ''));
+          return done(T('partsOrdered') + ' ' + ltr(String(r.data.bestellung || '')));
+        }
+        done(r.data?.message && [400, 409, 422].includes(r.status) ? r.data.message : T('partsError'));
+      };
+      no.onclick = () => done(T('cancelled'));
+    }
+    async function findParts(vehicle, want) {
+      const wait = add(log, 'div', T('partsSearching'), 'wai-a'), token = await bearer();
+      const K = WP.Katalog || {};
+      const r = await shop.offer(vehicle, want, { call: shopCall, token, leaves: K.leaves, findLeaves: K.findLeaves, oneSide: K.oneSide, status: K.status });
+      if (!current()) return;
+      wait.remove();
+      if (r.state === 'pick') {
+        note(T('partsPick'));
+        for (const hit of r.hits) {
+          add(log, 'button', [hit.make, hit.model, hit.engine, hit.kw ? Math.round(hit.kw) + ' kW' : ''].filter(Boolean).join(' · '), 'btn ghost').onclick = () => {
+            if (current()) findParts({ ...vehicle, catalogVehicleId: String(hit.vehicleId) }, want);
+          };
+        }
+        return;
+      }
+      if (r.state === 'none') {
+        note(T('partsNone'));
+        for (const [name, url] of shop.elsewhere(vehicle, want)) {
+          const a = add(log, 'a', '🔎 ' + name, 'wai-doc');
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+        }
+        return aloud(T('partsNone'));
+      }
+      if (r.state !== 'ok') return note(T(r.state === 'noKey' ? 'partsNoKey' : 'partsError'));
+      note(T('partsFound'));
+      for (const item of r.items) {
+        const row = add(log, 'div', '', 'wai-part');
+        add(row, 'strong', item.brand + ' ' + item.no);
+        add(row, 'span', [item.category, item.side, item.pair ? '2 ' + T('pieces') : ''].filter(Boolean).join(' · '));
+        add(row, 'span', money(item.net) + ' ' + T('net') + ' · ' + (K.statusText ? K.statusText(item.status).text : ''));
+        add(row, 'button', T('choose'), 'btn ghost').onclick = () => {
+          if (current()) orderCard(item, vehicle, token);
+        };
+      }
+      aloud(T('partsFound'));
+    }
+    // A wish for a part: the vehicle comes from the plate in the message, else from the paper just scanned.
+    function partsFlow(message) {
+      if (!shop || !WP.Katalog || roleCan('ttKatalog') !== true) return false;
+      const want = shop.wish(message) || (wanted && shop.vehicleIn(message, live('vehicles')) ? wanted : null);
+      if (!want) return false;
+      const vehicle = shop.vehicleIn(message, live('vehicles')) || live('vehicles').find((v) => v.id === lastVehicle);
+      flush();
+      add(log, 'div', message, 'wai-q');
+      input.value = '';
+      if (!vehicle) {
+        wanted = want;
+        note(T('partsWhich'));
+        aloud(T('partsWhich'));
+        return true;
+      }
+      wanted = null;
+      lastVehicle = vehicle.id;
+      findParts(vehicle, want);
+      return true;
     }
     let active = true, controller, pending, canRetry = false;
     const turns = []; // earlier turns of this page, memory only
@@ -792,7 +925,7 @@
     function submit() {
       if (!current() || controller || pending) return false;
       const message = input.value.trim();
-      if (message && command(message)) return true;
+      if (message && (partsFlow(message) || command(message))) return true;
       if (!navigator.onLine) return false;
       if (
         !message ||

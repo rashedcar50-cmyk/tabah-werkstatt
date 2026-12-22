@@ -503,3 +503,50 @@ test('Maxi sources: TecRMI stays off until it is switched on, then only the Teil
     delete globalThis.WP.TECRMI_OPEN;
   }
 });
+
+// ---- Parts by chat (stage 5) ----
+test('Maxi parts: wish in three languages, vehicle by plate, one deliverable offer per brand, order body', async () => {
+  const S = load('../../js/maxi-teile.js'), K = load('../../js/teile-katalog.js');
+  assert.deepEqual(S.wish('Ich brauche Bremsen vorne'), { words: ['bremsscheibe', 'bremsbelagsatz'], axle: 'front' });
+  assert.deepEqual(S.wish('بدي اطلب فرامل امامية'), { words: ['bremsscheibe', 'bremsbelagsatz'], axle: 'front' });
+  assert.deepEqual(S.wish('I need rear brake pads'), { words: ['bremsbelagsatz'], axle: 'rear' });
+  assert.deepEqual(S.wish('بدي فلتر زيت'), { words: ['ölfilter'], axle: '' });
+  assert.equal(S.wish('Die Bremsen quietschen'), null, 'a complaint is not an order');
+  assert.equal(S.wish('Ich brauche einen Termin'), null);
+  const cars = [{ id: 'v1', plate: 'HH-AB 123' }, { id: 'v2', plate: 'HH-AB 1234' }, { id: 'v3', plate: 'B' }];
+  assert.equal(S.vehicleIn('Bremsen für hh ab1234 bitte', cars).id, 'v2');
+  assert.equal(S.vehicleIn('Bremsen bitte', cars), null);
+  assert.deepEqual([S.sideOk('Vorderachse', 'front'), S.sideOk('Hinterachse', 'front'), S.sideOk('', 'front'), S.sideOk('Hinterachse', '')], [true, false, true, true]);
+  const asked = [];
+  const call = (path, opt) => {
+    asked.push(path);
+    const data = path.startsWith('/fz/kba') ? { vehicles: [{ vehicleId: 9 }] }
+      : path.startsWith('/fz/categories') ? { categories: [{ name: 'Bremse', children: [{ id: 82, name: 'Bremsscheibe' }, { id: 83, name: 'Bremsscheibe, Feststellbremse' }] }] }
+      : path.startsWith('/fz/parts') ? { matches: [
+        { productId: '1000001', brand: 'ATE', articleNo: 'A1', side: ['Vorderachse'] }, { productId: '1000002', brand: 'ATE', articleNo: 'A2', side: ['Vorderachse'] },
+        { productId: '1000003', brand: 'Zimmermann', articleNo: 'Z1', side: ['Vorderachse links'] }, { productId: '1000004', brand: 'Brembo', articleNo: 'B1', side: ['Hinterachse'] },
+        { productId: '1000005', brand: 'Bosch', articleNo: 'X', side: [] }] }
+      : { artikel: [
+        { produkt: '1000001', variante: '5000001', paar: true, preis: { netto: '50', brutto: '59.5' }, werkstattpreis: { netto: '40', brutto: '47.6' }, verfuegbar: { stufen: [{ tage: 1, menge: 4 }] } },
+        { produkt: '1000002', variante: '5000002', paar: true, preis: { netto: '30', brutto: '35.7' }, verfuegbar: { stufen: [{ tage: 1, menge: 1 }] } },
+        { produkt: '1000003', variante: '5000003', paar: true, preis: { netto: '45', brutto: '53.55' }, pfand: '5', verfuegbar: { stufen: [{ tage: 4, menge: null }] } },
+        { produkt: '1000005', variante: 'x', paar: false, preis: { netto: '1', brutto: '1.19' }, verfuegbar: { stufen: [{ tage: 1, menge: 5 }] } }] };
+    if (path === '/wp/katalog/verfuegbarkeit') assert.deepEqual([opt.headers.Authorization, JSON.parse(opt.body).produkte], ['Bearer tok', ['1000001', '1000002', '1000003', '1000005']]);
+    return Promise.resolve({ ok: true, status: 200, data });
+  };
+  const io = { call, token: 'tok', leaves: K.leaves, findLeaves: K.findLeaves, oneSide: K.oneSide, status: K.status };
+  const r = await S.offer({ hsn: '0603', tsn: 'bjm' }, { words: ['bremsscheibe'], axle: 'front' }, io);
+  assert.equal(asked[0], '/fz/kba?hsn=0603&tsn=BJM');
+  assert.equal(asked[2], '/fz/parts?vehicle=9&category=82&page=1', 'the plain category, not the parking brake');
+  // ATE: the cheaper disc has one piece only, a pair is needed, so the dearer deliverable one is offered.
+  assert.deepEqual(r.items.map((i) => [i.brand, i.no, i.net, i.qty, i.status.code]), [['ATE', 'A1', 40, 2, 'morgen'], ['Zimmermann', 'Z1', 45, 1, 'spaeter']]);
+  assert.deepEqual(S.sum(r.items[0]), { net: 80, gross: 95.2 });
+  assert.deepEqual(S.orderBody(r.items[0], 'versand', 'Maxi'), { lines: [{ variant: 5000001, qty: 2 }], lieferung: 'versand', notiz: 'Maxi' });
+  assert.equal(S.orderBody(r.items[0], 'irgendwas', '').lieferung, 'abholung');
+  assert.deepEqual([(await S.offer(null, {}, io)).state, (await S.offer({ hsn: '12', tsn: '' }, {}, io)).state], ['noVehicle', 'noKey']);
+  assert.equal((await S.offer({ catalogVehicleId: '9' }, { words: ['auspuff'], axle: '' }, io)).state, 'none');
+  assert.equal((await S.offer({ catalogVehicleId: '9' }, { words: ['bremsscheibe'], axle: '' }, { ...io, call: () => Promise.resolve({ ok: false, status: 429, data: null }) })).state, 'error');
+  const two = await S.offer({ hsn: '0603', tsn: 'BJM' }, { words: ['bremsscheibe'] }, { ...io, call: () => Promise.resolve({ ok: true, data: { vehicles: [{ vehicleId: 1 }, { vehicleId: 2 }] } }) });
+  assert.deepEqual([two.state, two.hits.length], ['pick', 2]);
+  for (const [, url] of S.elsewhere({ make: 'VW', model: 'Golf', plate: 'HH-AB 123' }, { words: ['bremsscheibe'], axle: 'front' })) assert.ok(url.startsWith('https://') && !/HH|123/.test(url), url);
+});

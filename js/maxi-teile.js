@@ -1,0 +1,114 @@
+// Parts by chat (owner 23.12.2026): "I need front brakes" -> the fitting parts of the workshop's vehicle from the
+// Teiltool catalogue only, one offer per brand with the workshop price -> the user picks -> a card to confirm ->
+// order on account. Uses the same server routes as the catalogue page (js/teile-katalog.js); nothing is ordered
+// without the user's tap on the card. Not found: Maxi says so and asks where else to look.
+(function (W) {
+  const WP = W.WP = W.WP || {};
+  // What the user asks for -> words of the catalogue's (German) category names. First hit wins per entry.
+  const PARTS = [
+    [/brems\w*scheibe|brake\s*dis[ck]|ديس?ك|[اأ]قراص|قرص/i, ['bremsscheibe']],
+    [/brems\w*bel[aä]g|brems\w*kl[oö]tz|brake\s*pad|فحمات|كولي[هة]|بليت/i, ['bremsbelagsatz']],
+    [/brems|brake|فرامل|بريك|مكابح/i, ['bremsscheibe', 'bremsbelagsatz']],
+    [/[öo]lfilter|oil\s*filter|فلتر\s*(?:ال)?زيت/i, ['ölfilter']],
+    [/innenraum|pollen|cabin\s*filter|فلتر\s*(?:ال)?مكيف/i, ['innenraum']],
+    [/luftfilter|air\s*filter|فلتر\s*(?:ال)?هوا/i, ['luftfilter']],
+    [/kraftstofffilter|fuel\s*filter|فلتر\s*(?:ال)?(?:مازوت|بنزين|ديزل|وقود)/i, ['kraftstofffilter']],
+    [/z[üu]ndkerze|spark\s*plug|بواجي|بوجي/i, ['zündkerze']],
+    [/gl[üu]hkerze|glow\s*plug|شمعات\s*(?:ال)?تسخين/i, ['glühkerze']],
+    [/wischer|wiper|مساحات/i, ['wischblatt']],
+    [/sto(?:ß|ss)d[äa]mpfer|shock\s*absorber|مساعد/i, ['stoßdämpfer']],
+    [/kupplung|clutch|دبرياج|كلتش/i, ['kupplungssatz']],
+    [/batterie|battery|بطاري/i, ['starterbatterie']],
+    [/zahnriemen|timing\s*belt|قشاط\s*(?:ال)?(?:تايمن|توقيت|كاتينا)/i, ['zahnriemensatz']],
+    [/wasserpumpe|water\s*pump|طرمب[ةه]\s*(?:ال)?مي|مضخ[ةه]\s*(?:ال)?م[اي]/i, ['wasserpumpe']],
+    [/radlager|wheel\s*bearing|رولمان|بيل[ةه]/i, ['radlagersatz']],
+    [/querlenker|control\s*arm|مقص/i, ['lenker, radaufhängung']],
+    [/spurstange|tie\s*rod|ذراع\s*(?:ال)?توجيه/i, ['spurstangenkopf']],
+  ];
+  const FRONT = /vorn|vorder|front|[اأ]مامي|قدام|[اأ]مام/i, REAR = /hinten|hinter|rear|خلفي|ورا|خلف/i;
+  const WANT = /brauch|bestell|such|find|order|need|want|search|بدي|اطلب|أطلب|دور|ابحث|أريد|اريد|لازمني/i;
+  function wish(raw) {
+    const text = String(raw || '');
+    if (!WANT.test(text)) return null;
+    const hit = PARTS.find(([re]) => re.test(text));
+    if (!hit) return null;
+    return { words: hit[1], axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '' };
+  }
+  // The workshop's vehicle named in the message by its plate (spaces and dashes do not matter).
+  const flat = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
+  function vehicleIn(raw, vehicles) {
+    const text = flat(raw);
+    return (vehicles || []).filter((v) => flat(v.plate).length >= 4 && text.includes(flat(v.plate)))
+      .sort((a, b) => flat(b.plate).length - flat(a.plate).length)[0] || null;
+  }
+  const sideOk = (side, axle) => {
+    const s = String(side || '').toLowerCase(), front = /vorderachse|vorne/.test(s), rear = /hinterachse|hinten/.test(s);
+    return !axle || (!front && !rear) || (axle === 'front' ? front : rear);
+  };
+  // One offer per brand and category: the cheapest that can be delivered. Deliverable first, then by price.
+  function choose(rows) {
+    const best = new Map();
+    for (const r of rows) {
+      const key = r.category + '|' + String(r.brand).toLowerCase(), old = best.get(key);
+      if (!old || (r.available && !old.available) || (r.available === old.available && r.net < old.net)) best.set(key, r);
+    }
+    return [...best.values()].sort((a, b) => a.category.localeCompare(b.category) || b.available - a.available || a.net - b.net);
+  }
+  // io: call(path, options) -> {ok, status, data}; token; status(avail, qty) and helpers of the catalogue page.
+  async function offer(vehicle, want, io) {
+    if (!vehicle) return { state: 'noVehicle' };
+    let id = /^\d{1,9}$/.test(String(vehicle.catalogVehicleId || '')) ? String(vehicle.catalogVehicleId) : '';
+    if (!id) {
+      const hsn = String(vehicle.hsn || '').trim(), tsn = String(vehicle.tsn || '').trim().toUpperCase().slice(0, 3);
+      if (!/^\d{4}$/.test(hsn) || !/^[A-Z0-9]{3}$/.test(tsn)) return { state: 'noKey' };
+      const r = await io.call('/fz/kba?hsn=' + hsn + '&tsn=' + tsn);
+      if (!r.ok) return { state: 'error', status: r.status };
+      const hits = ((r.data && r.data.vehicles) || []).filter((v) => v && v.vehicleId);
+      if (!hits.length) return { state: 'noKey' };
+      if (hits.length > 1) return { state: 'pick', hits: hits.slice(0, 15) };
+      id = String(hits[0].vehicleId);
+    }
+    const cats = await io.call('/fz/categories?vehicle=' + id);
+    if (!cats.ok || !cats.data) return { state: 'error', status: cats.status };
+    const leaves = io.leaves(cats.data.categories || []), rows = [];
+    for (const word of want.words) {
+      const cat = io.findLeaves(leaves, word).sort((a, b) => a.name.length - b.name.length)[0];
+      if (!cat) continue;
+      const parts = await io.call('/fz/parts?vehicle=' + id + '&category=' + cat.id + '&page=1');
+      if (!parts.ok || !parts.data) return { state: 'error', status: parts.status };
+      const found = (parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId)) && sideOk((m.side || []).join(' '), want.axle)).slice(0, 30);
+      if (!found.length) continue;
+      const av = await io.call('/wp/katalog/verfuegbarkeit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + io.token },
+        body: JSON.stringify({ produkte: found.map((m) => String(m.productId)) }),
+      });
+      if (!av.ok || !av.data || !Array.isArray(av.data.artikel)) return { state: 'error', status: av.status };
+      const by = new Map(av.data.artikel.map((a) => [String(a.produkt), a]));
+      for (const m of found) {
+        const a = by.get(String(m.productId)), price = a && (a.werkstattpreis || a.preis);
+        if (!a || !price || !/^\d{6,20}$/.test(String(a.variante))) continue;
+        const pair = !!a.paar && !io.oneSide(m), qty = pair ? 2 : 1, st = io.status(a.verfuegbar, qty);
+        rows.push({
+          category: cat.name, variant: String(a.variante), brand: String(m.brand || a.marke || ''), no: String(m.articleNo || ''),
+          name: String(m.name || a.titel || ''), side: (m.side || []).join(', '), net: Number(price.netto), gross: Number(price.brutto),
+          deposit: a.pfand ? Number(a.pfand) : 0, qty, pair, status: st, available: st.code === 'morgen' || st.code === 'spaeter' ? 1 : 0,
+        });
+      }
+    }
+    const list = choose(rows.filter((r) => Number.isFinite(r.net) && r.available));
+    return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 12) } : { state: 'none' };
+  }
+  const sum = (item) => ({ net: Math.round(item.net * item.qty * 100) / 100, gross: Math.round(item.gross * item.qty * 100) / 100 });
+  const orderBody = (item, delivery, note) => ({
+    lines: [{ variant: Number(item.variant), qty: item.qty }], lieferung: delivery === 'versand' ? 'versand' : 'abholung',
+    notiz: String(note || '').slice(0, 300),
+  });
+  // Where else to look when our supplier has nothing: searches the user opens himself. Vehicle and part only.
+  function elsewhere(vehicle, want) {
+    const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
+    return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
+  }
+  WP.MaxiParts = { wish, vehicleIn, sideOk, choose, offer, sum, orderBody, elsewhere };
+  if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
+})(typeof window !== 'undefined' ? window : globalThis);
