@@ -509,13 +509,15 @@ function render(force){
  const uid=session&&session.user&&session.user.email;
  const cid=session&&session.company&&session.company.id;
  const shell=$('#app')&&$('#app').querySelector('.shell');
- if(!force && shell && $('#content') && WP._uiLang===lang && WP._uid===uid && WP._cid===cid){
+ // The menu depends on permissions that arrive after the first paint (workshop_features): rebuild it when they change.
+ const navSig=nav().filter(([k])=>roleCan(k)).map(([k])=>k).join();
+ if(!force && shell && $('#content') && WP._uiLang===lang && WP._uid===uid && WP._cid===cid && WP._navSig===navSig){
   markActivePage();
   page();
   mountDevDock();
   return;
  }
- WP._uiLang=lang; WP._uid=uid; WP._cid=cid;
+ WP._uiLang=lang; WP._uid=uid; WP._cid=cid; WP._navSig=navSig;
  const allowed=nav().filter(([k])=>roleCan(k));
  $('#app').innerHTML=`<div class="shell henry-skin wp26">
  <div class="henry-top"><span class="ver">v${esc((location.search.match(/[?&]v=([^&]*)/)||[])[1]||'')}</span> ${t('loggedInAs')}: ${esc(session.user.name||'')} · ${esc(companyLabel(session.company))}
