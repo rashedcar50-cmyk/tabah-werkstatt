@@ -100,16 +100,142 @@
   align-items: center;
   gap: 1rem;
 }
-.wai-portrait[data-face='frau'] { background-image: url('../img/maxi-frau.jpg'); }
-.wai-portrait[data-face='mann'] { background-image: url('../img/maxi-mann.jpg'); }
-.wai-portrait {
+.wai[data-face='frau'] :is(.wai-portrait, .wai-mini) { background-image: url('../img/maxi-frau.jpg'); }
+.wai[data-face='mann'] :is(.wai-portrait, .wai-mini) { background-image: url('../img/maxi-mann.jpg'); }
+.wai[data-face='frau'] .wai-stage:not([hidden]) .wai-big { background-image: url('../img/maxi-frau-gross.jpg'); }
+.wai[data-face='mann'] .wai-stage:not([hidden]) .wai-big { background-image: url('../img/maxi-mann-gross.jpg'); }
+#content .wai :is(.wai-portrait, .wai-mini) {
   width: 96px;
   height: 96px;
+  min-height: 0;
   flex: none;
+  padding: 0;
   box-sizing: border-box;
+  background-color: var(--panel);
   background-size: cover;
   border-radius: 50%;
   border: 3px solid var(--line);
+  cursor: pointer;
+}
+/* What Maxi is doing: a calm ring, no moving face. */
+.wai[data-state='listening'] :is(.wai-portrait, .wai-mini, .wai-big) {
+  border-color: #16a34a;
+  animation: wai-pulse 1.4s ease-in-out infinite;
+  --ring: #16a34a66;
+}
+.wai[data-state='thinking'] :is(.wai-portrait, .wai-mini, .wai-big) {
+  border-color: var(--pri);
+  border-style: dashed;
+}
+.wai[data-state='speaking'] :is(.wai-portrait, .wai-mini, .wai-big) {
+  border-color: #2563eb;
+  animation: wai-pulse .7s ease-in-out infinite;
+  --ring: #2563eb66;
+}
+.wai[data-state='lost'] :is(.wai-portrait, .wai-mini, .wai-big) {
+  border-color: #dc2626;
+  filter: grayscale(.6);
+}
+@keyframes wai-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--ring); }
+  50% { box-shadow: 0 0 0 10px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wai :is(.wai-portrait, .wai-mini, .wai-big) { animation: none !important; box-shadow: 0 0 0 4px var(--ring, transparent); }
+}
+.wai-state {
+  display: block;
+  min-height: 1.2em;
+  font-size: .9rem;
+}
+#content .wai .wai-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .8rem;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: #0b1a28ee;
+  color: #fff;
+}
+.wai-stage > div:first-child {
+  display: flex;
+  gap: .6rem;
+  align-self: flex-end;
+}
+#content .wai :is(.wai-stage, .wai-view) .btn {
+  color: #fff;
+  border-color: #ffffff88;
+  background: #ffffff14;
+}
+.wai-big {
+  width: min(88vw, 62vh);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  background-size: cover;
+  background-color: #1e293b;
+  border-radius: 1.2rem;
+  border: 4px solid #ffffff55;
+}
+#content .wai .wai-mini {
+  position: fixed;
+  z-index: 30;
+  width: 68px;
+  height: 68px;
+  inset-inline-end: 1rem;
+  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  box-shadow: 0 6px 18px #0b1a2855;
+}
+#content .wai.wai-docked {
+  padding-bottom: 6rem;
+}
+#content .wai .wai-view {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  gap: .8rem;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: #0b1a28f2;
+}
+.wai-view > div {
+  width: 100%;
+  background: center / contain no-repeat;
+}
+#content .wai .wai-pic {
+  justify-self: end;
+  width: 9rem;
+  height: 9rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--bg) center / cover no-repeat;
+  cursor: pointer;
+}
+.wai-doc {
+  justify-self: end;
+  overflow-wrap: anywhere;
+}
+.wai a {
+  color: inherit;
+  text-decoration: underline;
+}
+.wai-consent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  border: 1px solid var(--pri);
+  border-radius: 1rem;
+  padding: .8rem;
+}
+.wai-consent p {
+  flex-basis: 100%;
 }
 .wai-maxi strong {
   display: block;

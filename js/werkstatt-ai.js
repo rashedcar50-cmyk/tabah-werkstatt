@@ -1,12 +1,25 @@
-// Memory only. No chat history, backup, analytics or provider settings.
+// The conversation lives in memory only: no chat history, backup or analytics. Saved on this device are only the
+// chosen person, mute and the consent for speech recognition (owner 22.12.2026).
 (function (W) {
   const WP = W.WP;
   if (!WP.registerPage) return;
   // Defined here on purpose: a function created inside the page would keep it alive.
   const idle = () => {}, none = () => false;
   let dispose = idle, reattach = none;
-  let face = 'frau'; // chosen portrait, memory only
-  WP.maxiFace = () => face; // for the Maxi button in the top bar
+  function setting(key) {
+    try {
+      return db.settings[key];
+    } catch {
+      return undefined;
+    }
+  }
+  function keep(key, value) {
+    try {
+      db.settings[key] = value;
+      if (typeof save === 'function') save();
+    } catch { /* stays for this page only */ }
+  }
+  WP.maxiFace = () => setting('maxiFace') === 'mann' ? 'mann' : 'frau'; // also for the button in the top bar
   WP.hook('beforeRender', () => {
     if (!reattach(false)) dispose();
   });
@@ -17,59 +30,68 @@
     dispose();
     if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
     const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
-    const ui = db.settings.uiLang, ar = ui === 'ar', lang = ar ? 'ar' : 'de';
-    const tr = (de, arabic) => ar ? arabic : de;
+    const ui = db.settings.uiLang, lang = WP.MaxiText[ui] ? ui : 'de';
+    const T = (key) => WP.MaxiText[lang][key] || WP.MaxiText.de[key];
+    const speech = WP.MaxiVoice;
     const root = document.getElementById('content');
     const page = document.createElement('form');
     page.className = 'wai';
-    page.dir = ar ? 'rtl' : 'ltr';
+    page.dir = lang === 'ar' ? 'rtl' : 'ltr';
     page.lang = lang;
+    page.dataset.state = 'idle';
     root.replaceChildren(page);
     function add(parent, tag, text, cls) {
       const el = document.createElement(tag);
       if (cls) el.className = cls;
       el.textContent = text;
+      if (tag === 'button') el.type = 'button';
       parent.append(el);
       return el;
+    }
+    // Text with links the user can open. Only https, always in a new tab.
+    function fill(el, text) {
+      el.replaceChildren();
+      for (const part of String(text).split(/(https:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]])/)) {
+        if (!part) continue;
+        if (part.startsWith('https://')) {
+          const link = add(el, 'a', part);
+          link.href = part;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        } else el.append(part);
+      }
     }
     const header = add(page, 'header', '');
     add(header, 'h1', 'Werkstatt AI');
     const badge = add(header, 'span', '');
-    // Maxi (owner 22.12.2026): the woman by default, the man on request. AI-generated portraits.
+    // Maxi (owner 22.12.2026): the woman by default, the man on request. AI-generated portraits, shown as
+    // background pictures: a loading <img> keeps a closed page in memory for a while.
     const persona = add(page, 'div', '', 'wai-maxi');
-    // a background picture, not <img>: a loading image keeps a closed page in memory for a while
-    const portrait = add(persona, 'div', '', 'wai-portrait');
-    portrait.setAttribute('role', 'img');
+    const portrait = add(persona, 'button', '', 'wai-portrait');
+    portrait.setAttribute('aria-label', T('picture'));
     const who = add(persona, 'div', '');
     add(who, 'strong', 'Maxi');
+    const stateText = add(who, 'span', '', 'wai-state');
     const choice = add(who, 'div', '');
-    const faces = [['frau', tr('Frau', 'امرأة')], ['mann', tr('Mann', 'رجل')]].map(([key, text]) => {
+    const faces = [['frau', T('woman')], ['mann', T('man')]].map(([key, text]) => {
       const pick = add(choice, 'button', text, 'wai-face');
-      pick.type = 'button';
-      pick.onclick = () => show(key);
+      pick.onclick = () => {
+        keep('maxiFace', key);
+        show(key);
+      };
       return [key, pick];
     });
     function show(key) {
-      face = key;
-      portrait.dataset.face = key;
-      portrait.setAttribute('aria-label', tr('Maxi (KI-erzeugtes Bild)', 'ماكسي (صورة مولَّدة بالذكاء الاصطناعي)'));
+      page.dataset.face = key;
       for (const [k, pick] of faces) pick.setAttribute('aria-pressed', String(k === key));
       document.querySelector('#maxiBtn img')?.setAttribute('src', `img/maxi-${key}.jpg`);
     }
-    show(face);
+    show(WP.maxiFace());
     const hint = add(page, 'small', '');
     // The server says whether a real model answers. Until then it is the simulation.
     function setMode(live) {
-      badge.textContent = live ? tr('KI-Assistenz', 'مساعد ذكاء اصطناعي') : tr('Simulation · 0 $', 'محاكاة · ٠ دولار');
-      hint.textContent = live
-        ? tr(
-          'Maxi ist eine KI und kann sich irren. Ihre Nachricht geht an OpenAI. Keine Namen, Kennzeichen, FIN oder Zahlungsdaten eingeben. Kein Zugriff auf Werkstattdaten.',
-          'ماكسي ذكاء اصطناعي وممكن يغلط. رسالتك تُرسل إلى OpenAI. لا تُدخل أسماء أو لوحات أو رقم الهيكل أو بيانات دفع. لا يصل ماكسي إلى بيانات الورشة.',
-        )
-        : tr(
-          'Nur Testfragen. Keine Namen, Fahrzeug- oder Zahlungsdaten eingeben. Keine Live-Daten oder Buchungen.',
-          'للأسئلة التجريبية فقط. لا تُدخل أسماء أو بيانات سيارات أو دفع. لا توجد بيانات حية أو معاملات.',
-        );
+      badge.textContent = T(live ? 'live' : 'mock');
+      hint.textContent = T(live ? 'hintLive' : 'hintMock');
     }
     setMode(false);
     const usage = add(page, 'small', '');
@@ -81,21 +103,12 @@
     const flag = add(page, 'div', '', 'wai-flag');
     // Report an answer without leaving the app (Google Play: AI-generated content).
     function reportable(box, q, a) {
-      const open = add(box, 'button', tr('⚑ Antwort melden', '⚑ إبلاغ عن الرد'));
-      open.type = 'button';
+      const open = add(box, 'button', T('report'));
       open.onclick = () => {
         box.replaceChildren();
-        add(box, 'span', tr('Frage und Antwort werden an Teiltool gesendet. Grund:', 'يُرسل السؤال والرد إلى Teiltool. السبب:'));
-        for (
-          const [reason, text] of [
-            ['offensive', tr('Anstößig', 'مسيء')],
-            ['wrong', tr('Falsch oder gefährlich', 'خطأ أو خطير')],
-            ['other', tr('Anderes', 'سبب آخر')],
-            ['', tr('Abbrechen', 'إلغاء')],
-          ]
-        ) {
-          const pick = add(box, 'button', text);
-          pick.type = 'button';
+        add(box, 'span', T('reportWhy'));
+        for (const reason of ['offensive', 'wrong', 'other', '']) {
+          const pick = add(box, 'button', T(reason || 'cancel'));
           pick.onclick = async () => {
             box.replaceChildren();
             if (!reason) {
@@ -114,62 +127,82 @@
             } catch { /* shown below */ }
             if (!current() || !box.isConnected) return;
             if (!ok) reportable(box, q, a);
-            add(box, 'span', ok
-              ? tr('Danke, die Meldung ist angekommen.', 'شكراً، وصل البلاغ.')
-              : tr('Meldung nicht gesendet. Bitte erneut versuchen.', 'لم يُرسل البلاغ. حاول مجدداً.'));
+            add(box, 'span', T(ok ? 'reportOk' : 'reportNo'));
           };
         }
       };
     }
-    const label = add(page, 'label', tr('Nachricht an Maxi', 'رسالة إلى ماكسي'));
+    const consent = add(page, 'div', '', 'wai-consent');
+    consent.hidden = true;
+    const label = add(page, 'label', T('label'));
     const input = add(label, 'textarea', '');
     input.maxLength = 1000;
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.placeholder = tr('Beispiel: Text für einen Termin', 'مثال لطلب موعد');
+    input.placeholder = T('example');
     const actions = add(page, 'footer', '');
-    const send = add(actions, 'button', tr('Senden', 'إرسال'), 'btn primary');
-    const stop = add(actions, 'button', tr('Stoppen', 'إيقاف'), 'btn ghost');
-    const retry = add(actions, 'button', tr('Status prüfen', 'تحقق من الحالة'), 'btn ghost');
-    stop.type = retry.type = 'button';
-    // Voice: recorded in the browser and only played back here. Nothing is uploaded or stored.
+    const send = add(actions, 'button', T('send'), 'btn primary');
+    send.type = 'submit';
+    const stop = add(actions, 'button', T('stop'), 'btn ghost');
+    const retry = add(actions, 'button', T('check'), 'btn ghost');
+    // Speech and files. Recognition and the voice come from the browser, no paid service.
     const voiceRow = add(page, 'div', '', 'wai-voice');
-    const mic = add(voiceRow, 'button', '', 'btn ghost');
-    mic.type = 'button';
-    const micText = (on) => {
-      mic.textContent = on ? tr('⏹ Aufnahme beenden', '⏹ إنهاء التسجيل') : tr('🎤 Sprachnachricht', '🎤 تسجيل صوتي');
-    };
-    micText(false);
-    // Voice conversation and mute (owner 22.12.2026). Maxi can speak through the browser's own voice; she
-    // cannot listen until the AI is connected. Mute silences her and the open microphone.
+    const dictate = add(voiceRow, 'button', '', 'btn ghost');
     const talk = add(voiceRow, 'button', '', 'btn ghost');
     const mute = add(voiceRow, 'button', '', 'btn ghost');
-    talk.type = mute.type = 'button';
-    let live, muted = false;
-    const talkText = () => {
-      talk.textContent = live ? tr('⏹ Gespräch beenden', '⏹ إنهاء المحادثة') : tr('💬 Gespräch', '💬 محادثة صوتية');
-      mic.disabled = !!live;
-    };
-    const muteText = () => {
-      mute.textContent = muted ? tr('🔊 Ton an', '🔊 تشغيل الصوت') : tr('🔇 Stumm', '🔇 كتم الصوت');
-      mute.setAttribute('aria-pressed', String(muted));
-      for (const track of live?.getTracks() || []) track.enabled = !muted;
-    };
-    function speak(text) {
-      if (muted || !W.speechSynthesis) return;
-      W.speechSynthesis.cancel();
-      const line = new W.SpeechSynthesisUtterance(text);
-      line.lang = ar ? 'ar-SA' : 'de-DE';
-      W.speechSynthesis.speak(line);
+    const reconnect = add(voiceRow, 'button', T('reconnect'), 'btn ghost');
+    reconnect.hidden = true;
+    const clip = add(voiceRow, 'button', T('attach'), 'btn ghost');
+    const file = add(voiceRow, 'input', '');
+    file.type = 'file';
+    file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain';
+    file.hidden = true;
+    const status = add(page, 'p', '');
+    status.setAttribute('role', 'status');
+    // The large picture, its small form at the bottom of the screen, and a viewer for pictures of the conversation.
+    const stage = add(page, 'div', '', 'wai-stage');
+    stage.hidden = true;
+    const bar = add(stage, 'div', '');
+    const shrink = add(bar, 'button', '▁ ' + T('shrink'), 'btn ghost');
+    const shut = add(bar, 'button', '✕ ' + T('close'), 'btn ghost');
+    const big = add(stage, 'div', '', 'wai-big');
+    big.setAttribute('role', 'img');
+    big.setAttribute('aria-label', T('picture'));
+    add(stage, 'strong', 'Maxi · ' + T('live'));
+    const stageState = add(stage, 'div', '', 'wai-state');
+    stageState.setAttribute('aria-live', 'polite');
+    const mini = add(page, 'button', '', 'wai-mini');
+    mini.hidden = true;
+    mini.setAttribute('aria-label', T('picture'));
+    const viewer = add(page, 'div', '', 'wai-view');
+    viewer.hidden = true;
+    const viewed = add(viewer, 'div', '');
+    viewed.setAttribute('role', 'img');
+    const viewShut = add(viewer, 'button', '✕ ' + T('close'), 'btn ghost');
+    function view(mode) {
+      stage.hidden = mode !== 'big';
+      mini.hidden = mode !== 'mini';
+      page.classList.toggle('wai-docked', mode === 'mini');
     }
-    function hangUp() {
-      if (live) stopTracks(live);
-      live = null;
-      W.speechSynthesis?.cancel();
+    portrait.onclick = mini.onclick = () => view('big');
+    shrink.onclick = () => view('mini');
+    shut.onclick = () => view('');
+    viewShut.onclick = () => viewer.hidden = true;
+    page.onkeydown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (!viewer.hidden) viewer.hidden = true;
+      else if (!stage.hidden) view('');
+    };
+    function setState(s) {
+      page.dataset.state = s;
+      stateText.textContent = stageState.textContent = s === 'idle' ? '' : T(s);
+      reconnect.hidden = s !== 'lost';
     }
-    let recorder, micTimer, waiting = false;
+    let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
-    const note = (text) => add(log, 'div', text, 'wai-a');
+    function note(text) {
+      fill(add(log, 'div', '', 'wai-a'), text);
+    }
     // Keeps the order of the conversation: the finished turn moves up into the log.
     function flush() {
       if (question.textContent) add(log, 'div', question.textContent, 'wai-q');
@@ -181,43 +214,74 @@
       question.textContent = answer.textContent = '';
       question.hidden = true;
     }
+    const voice = speech.create({
+      lang,
+      face: WP.maxiFace,
+      onState: setState,
+      onMode: buttons,
+      onDictation(text) {
+        input.value = ((base ? base + ' ' : '') + text).slice(0, 1000);
+      },
+      onUtterance(text) {
+        input.value = text.slice(0, 1000);
+        if (!submit()) voice.speak(status.textContent);
+      },
+      onProblem(code) {
+        note(T(code === 'start' || code === 'language-not-supported' ? 'noSpeech' : 'noMic'));
+      },
+    });
+    voice.mute(muted);
+    function buttons() {
+      const mode = voice.mode();
+      dictate.textContent = recorder
+        ? T('recordEnd')
+        : mode === 'dictate'
+        ? T('dictateEnd')
+        : T(speech.supported() ? 'dictate' : 'record');
+      talk.textContent = T(mode === 'talk' ? 'talkEnd' : 'talk');
+      mute.textContent = T(muted ? 'unmute' : 'mute');
+      mute.setAttribute('aria-pressed', String(muted));
+      dictate.disabled = mode === 'talk';
+      talk.disabled = mode === 'dictate' || !!recorder;
+    }
+    // Most browsers recognise speech at their maker. The user agrees once, unless the device does it itself.
+    async function begin(kind) {
+      if (!current()) return;
+      if (setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
+        if (!current()) return;
+        consent.replaceChildren();
+        consent.hidden = false;
+        add(consent, 'p', T('consent'));
+        add(consent, 'button', T('agree'), 'btn primary').onclick = () => {
+          keep('maxiSpeechOk', true);
+          consent.hidden = true;
+          consent.replaceChildren();
+          begin(kind);
+        };
+        add(consent, 'button', T('cancel'), 'btn ghost').onclick = () => {
+          consent.hidden = true;
+          consent.replaceChildren();
+        };
+        return;
+      }
+      if (!current()) return;
+      base = input.value.trim();
+      if (kind === 'talk') {
+        if (!pending) flush();
+        note(T('hello'));
+      }
+      await voice.start(kind, kind === 'talk' ? T('hello') : '');
+    }
     function stopTracks(stream) {
       for (const track of stream.getTracks()) track.stop();
     }
-    async function converse() {
-      if (live) {
-        hangUp();
-        talkText();
-        return;
-      }
-      if (waiting || recorder || !current()) return;
-      waiting = true;
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!current()) {
-          stopTracks(stream);
-          return;
-        }
-        live = stream;
-        talkText();
-        muteText();
-        const hello = tr('Hallo, ich bin Maxi. Zuhören kann ich erst, wenn die KI verbunden ist.',
-          'مرحبا، أنا ماكسي. بقدر اسمعك بعد ما ينربط الذكاء الاصطناعي.');
-        if (!pending) flush();
-        note(hello);
-        speak(hello);
-      } catch {
-        if (current()) note(tr('Mikrofon nicht verfügbar. Bitte im Browser erlauben.', 'المايك غير متاح. اسمح باستخدامه من المتصفح.'));
-      } finally {
-        waiting = false;
-      }
-    }
+    // Without speech recognition (some browsers): a recording that stays on the device.
     async function record() {
       if (recorder) {
         recorder.stop();
         return;
       }
-      if (waiting || live || !current()) return;
+      if (waiting || !current()) return;
       waiting = true;
       let stream;
       try {
@@ -235,37 +299,72 @@
           const type = recorder?.mimeType;
           recorder = null;
           if (!current()) return;
-          micText(false);
+          buttons();
           if (!pending) flush();
           const audio = add(log, 'audio', '', 'wai-q');
           audio.controls = true;
           audio.src = URL.createObjectURL(new Blob(chunks, { type }));
           urls.push(audio.src);
-          note(tr('Sprache kann ich noch nicht verstehen: Die KI ist noch nicht verbunden. Die Aufnahme bleibt nur auf diesem Gerät.',
-            'لسا ما بقدر أفهم الصوت: الذكاء الاصطناعي لسا مو مربوط. التسجيل بيبقى على هالجهاز بس.'));
+          note(T('recorded'));
         };
         recorder.start();
-        micText(true);
+        buttons();
         micTimer = setTimeout(() => recorder?.stop(), 60000);
       } catch {
         if (stream) stopTracks(stream);
         recorder = null;
-        if (current()) note(tr('Mikrofon nicht verfügbar. Bitte im Browser erlauben.', 'المايك غير متاح. اسمح باستخدامه من المتصفح.'));
+        if (current()) note(T('noMic'));
       } finally {
         waiting = false;
       }
     }
-    mic.onclick = record;
-    talk.onclick = converse;
+    dictate.onclick = () => {
+      if (!speech.supported()) record();
+      else if (voice.mode() === 'dictate') voice.stop();
+      else begin('dictate');
+    };
+    talk.onclick = () => {
+      if (!speech.supported()) note(T('noSpeech'));
+      else if (voice.mode() === 'talk') voice.stop();
+      else begin('talk');
+    };
     mute.onclick = () => {
       muted = !muted;
-      if (muted) W.speechSynthesis?.cancel();
-      muteText();
+      keep('maxiMuted', muted);
+      voice.mute(muted);
+      buttons();
     };
-    talkText();
-    muteText();
-    const status = add(page, 'p', '');
-    status.setAttribute('role', 'status');
+    reconnect.onclick = () => voice.reconnect();
+    // Pictures and documents of the conversation. They stay on this device and open inside the page.
+    clip.onclick = () => file.click();
+    file.onchange = () => {
+      const f = file.files[0];
+      file.value = '';
+      if (!f || !current()) return;
+      if (f.size > 15e6 || !file.accept.split(',').includes(f.type)) {
+        note(T('attachBad'));
+        return;
+      }
+      if (!pending) flush();
+      const url = URL.createObjectURL(f);
+      urls.push(url);
+      if (f.type.startsWith('image/')) {
+        const pic = add(log, 'button', '', 'wai-pic');
+        pic.style.backgroundImage = `url("${url}")`;
+        pic.setAttribute('aria-label', f.name);
+        pic.onclick = () => {
+          viewed.style.backgroundImage = pic.style.backgroundImage;
+          viewer.hidden = false;
+        };
+      } else {
+        const doc = add(log, 'a', '📄 ' + f.name, 'wai-doc');
+        doc.href = url;
+        doc.target = '_blank';
+        doc.rel = 'noopener';
+      }
+      note(T('attachNote'));
+    };
+    buttons();
     let active = true, controller, pending, canRetry = false;
     const turns = []; // earlier turns of this page, memory only
     const same = () =>
@@ -273,33 +372,41 @@
       owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true &&
       roleCan('werkstattai') === true;
     const current = () => page.isConnected && same();
-    const offline = tr('Offline. Bitte Verbindung prüfen.', 'لا يوجد اتصال. تحقّق من الشبكة.');
-    const unavailable = tr('Testdienst nicht verfügbar.', 'خدمة الاختبار غير متاحة.');
-    const unclear = tr('Ergebnis offen. Erst Status prüfen.', 'النتيجة غير مؤكدة. تحقّق من الحالة أولاً.');
-    const invalid = tr('Testfrage ohne persönliche Daten eingeben.', 'أدخل سؤالاً تجريبياً بلا بيانات شخصية.');
-    const errors = {
-      400: invalid,
-      401: tr('Bitte erneut anmelden.', 'سجّل الدخول مجدداً.'),
-      403: tr('Kein Zugriff.', 'لا تملك صلاحية الوصول.'),
-      429: tr('Limit erreicht.', 'تم بلوغ الحد.'),
+    const offline = T('offline'), unavailable = T('unavailable'), unclear = T('unclear'), invalid = T('invalid');
+    const errors = { 400: invalid, 401: T('relogin'), 403: T('denied'), 429: T('limit') };
+    // During a conversation Maxi says the result, then listens again.
+    const aloud = (text) => {
+      if (voice.mode() === 'talk') voice.speak(text);
     };
     function controls() {
       stop.hidden = !controller;
-      retry.textContent = canRetry
-        ? tr('Erneut senden', 'إعادة الإرسال')
-        : tr('Status prüfen', 'تحقق من الحالة');
+      retry.textContent = T(canRetry ? 'resend' : 'check');
       retry.hidden = !!controller || (!pending && status.textContent !== unavailable);
       send.disabled = !!controller || !!pending || !navigator.onLine;
       input.disabled = !!pending;
     }
     function cancel() {
+      const running = !!controller;
       controller?.abort();
       controller = null;
       status.textContent = navigator.onLine ? (pending ? unclear : unavailable) : offline;
       controls();
+      if (running) aloud(status.textContent);
+      if (voice.mode() !== 'talk') setState('idle');
     }
+    const dropped = () => {
+      cancel();
+      voice.interrupted();
+    };
     const online = () => {
-      if (current()) run('usage');
+      if (!current()) return;
+      run('usage');
+      voice.reconnect();
+    };
+    // A phone stops the microphone when the app goes to the background.
+    const visible = () => {
+      if (document.hidden) voice.interrupted();
+      else voice.reconnect();
     };
     const observer = new MutationObserver(() => {
       if (!page.isConnected) close();
@@ -310,7 +417,6 @@
       controller?.abort();
       controller = null;
       pending = null;
-      input.value = '';
       turns.length = 0;
       clearTimeout(micTimer);
       if (recorder) {
@@ -318,20 +424,22 @@
         recorder.ondataavailable = recorder.onstop = null;
         recorder = null;
       }
-      hangUp();
+      voice.close();
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
-      for (const el of [answer, status, usage, question, flag, badge, hint, mic, talk, mute, ...log.children]) el.textContent = '';
-      log.replaceChildren();
-      for (const el of page.querySelectorAll('button')) el.onclick = null;
-      page.onsubmit = null;
-      // no text stays behind on logout or workshop change
-      for (const el of persona.querySelectorAll('strong, button')) el.textContent = '';
-      for (const el of [flag, log, persona]) el.replaceChildren();
+      // No text, picture or callback stays behind on logout or workshop change.
+      page.onsubmit = page.onkeydown = file.onchange = null;
+      for (const el of page.querySelectorAll('*')) {
+        el.onclick = null;
+        if ('value' in el) el.value = '';
+        if (el.style.backgroundImage) el.style.backgroundImage = '';
+        if (!el.children.length) el.textContent = '';
+      }
       page.replaceChildren();
       observer.disconnect();
-      W.removeEventListener('offline', cancel);
+      W.removeEventListener('offline', dropped);
       W.removeEventListener('online', online);
       W.removeEventListener('pagehide', close);
+      document.removeEventListener('visibilitychange', visible);
       document.getElementById('company')?.removeEventListener('change', close, true);
       document.getElementById('logout')?.removeEventListener('click', close, true);
       subscription?.unsubscribe();
@@ -342,16 +450,16 @@
     }
     let subscription;
     dispose = close;
-    W.addEventListener('offline', cancel);
+    W.addEventListener('offline', dropped);
     W.addEventListener('online', online);
     W.addEventListener('pagehide', close);
+    document.addEventListener('visibilitychange', visible);
     function bind() {
       document.getElementById('company')?.addEventListener('change', close, true);
       document.getElementById('logout')?.addEventListener('click', close, true);
     }
     bind();
-    // Any change of the app language closes the page, also between two languages
-    // that both show it in German.
+    // Any change of the app language closes the page.
     const attach = (draw) => {
       if (!same() || db.settings.uiLang !== ui) return false;
       if (draw) {
@@ -376,8 +484,10 @@
       const timer = setTimeout(() => {
         if (valid()) cancel();
       }, 28000);
-      status.textContent = tr('Verbindung …', 'جارٍ الاتصال…');
+      status.textContent = T('connecting');
+      if (action === 'send') setState('thinking');
       controls();
+      let say = '';
       try {
         const auth = (await sb.auth.getSession()).data.session;
         if (!valid()) return;
@@ -396,19 +506,19 @@
         if (error) {
           const code = error.context?.status;
           if (action === 'send' && [400, 401, 403, 429].includes(code)) pending = null;
-          status.textContent = errors[code] || (pending ? unclear : unavailable);
+          say = status.textContent = errors[code] || (pending ? unclear : unavailable);
           return;
         }
         if (!['mock', 'live'].includes(data?.mode) || data.request_id !== body.request_id || !data.quota) throw Error();
         const q = data.quota;
         setMode(data.mode === 'live');
-        usage.textContent = tr('Monat · Nachrichten', 'رسائل الشهر') + ' ' + q.used + ' / ' + q.limit +
-          (q.percent >= 70 ? ' · ' + tr('Auslastung', 'الاستهلاك') + ' ' + q.percent + '%' : '');
-        status.textContent = tr('Verbunden', 'متصل');
+        usage.textContent = T('month') + ' ' + q.used + ' / ' + q.limit +
+          (q.percent >= 70 ? ' · ' + T('load') + ' ' + q.percent + '%' : '');
+        status.textContent = T('connected');
         if (action === 'send') {
           if (typeof data.answer !== 'string') throw Error();
-          answer.textContent = data.answer;
-          speak(data.answer);
+          fill(answer, data.answer);
+          say = data.answer;
           reportable(flag, pending.message, data.answer);
           if (data.mode === 'live') turns.push({ q: pending.message, a: data.answer });
           input.value = '';
@@ -416,31 +526,31 @@
         } else if (action === 'status') {
           if (data.state === 'missing') {
             canRetry = true;
-            status.textContent = tr('Kein Eintrag. Erneut senden möglich.', 'لا يوجد سجل. يمكن إعادة الإرسال.');
+            status.textContent = T('missing');
           } else if (data.state === 'settled') {
             pending = null;
             input.value = '';
-            status.textContent = tr(
-              'Abgeschlossen. Antwort nicht gespeichert.',
-              'اكتمل الطلب ولم تُحفظ الإجابة.',
-            );
+            status.textContent = T('settled');
           } else status.textContent = unclear;
         } else if (pending) status.textContent = unclear;
       } catch {
-        if (valid()) status.textContent = pending ? unclear : unavailable;
+        if (valid()) say = status.textContent = pending ? unclear : unavailable;
       } finally {
         clearTimeout(timer);
         if (valid()) {
           controller = null;
           controls();
+          if (action === 'send') {
+            if (voice.mode() === 'talk') voice.speak(say);
+            else setState('idle');
+          }
         }
       }
     }
     stop.onclick = cancel;
     retry.onclick = () => run(canRetry ? 'send' : pending ? 'status' : 'usage');
-    page.onsubmit = (e) => {
-      e.preventDefault();
-      if (!current() || controller || pending || !navigator.onLine) return;
+    function submit() {
+      if (!current() || controller || pending || !navigator.onLine) return false;
       const message = input.value.trim();
       if (
         !message ||
@@ -448,7 +558,7 @@
           .test(message.normalize('NFKC'))
       ) {
         status.textContent = invalid;
-        return;
+        return false;
       }
       // The server accepts six earlier turns and a small request. The oldest go first.
       while (turns.length > 6 || new TextEncoder().encode(JSON.stringify([message, turns])).length > 5000) {
@@ -459,6 +569,12 @@
       question.textContent = message;
       question.hidden = false;
       run('send');
+      return true;
+    }
+    page.onsubmit = (e) => {
+      e.preventDefault();
+      if (voice.mode() === 'dictate') voice.stop();
+      submit();
     };
     run('usage');
   });

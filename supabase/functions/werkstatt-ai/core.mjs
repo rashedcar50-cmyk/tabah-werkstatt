@@ -26,13 +26,14 @@ export function cost(model, input, output) {
 function liveCost(model, usage) {
   return cost(model, Math.min(maxInput, Math.ceil(1.25 * usage?.input_tokens)), usage?.output_tokens);
 }
+const langs = ['de', 'ar', 'en', 'tr', 'sr', 'ru', 'pl', 'es'];
 const tool = {
   type: 'function',
   name: 'general_chat',
   strict: true,
   parameters: {
     type: 'object',
-    properties: { language: { type: 'string', enum: ['de', 'ar'] } },
+    properties: { language: { type: 'string', enum: langs } },
     required: ['language'],
     additionalProperties: false,
   },
@@ -40,6 +41,17 @@ const tool = {
 const help = {
   de: 'Testmodus. Ich kann die Bedienung erklären. Kundendaten, Teile und Buchungen sind nicht verbunden.',
   ar: 'وضع تجريبي. يمكنني شرح طريقة الاستخدام. لا أتصل ببيانات العملاء أو القطع أو المعاملات المالية.',
+  en: 'Test mode. I can explain how to use the program. Customer data, parts and bookings are not connected.',
+};
+const sample = {
+  de: 'Mustertext · Guten Tag, wann passt Ihnen ein Werkstatttermin? Es wurde kein Termin gebucht.',
+  ar: 'نص تجريبي · مرحباً، متى يناسبك موعد في الورشة؟ لم يُحجز أي موعد.',
+  en: 'Sample text · Hello, when would a workshop appointment suit you? No appointment was booked.',
+};
+const words = {
+  de: 'Sprachbeispiel · Werkstatt = ورشة · Ersatzteil = قطعة غيار',
+  ar: 'مثال للترجمة · ورشة = Werkstatt · قطعة غيار = Ersatzteil',
+  en: 'Language example · workshop = Werkstatt · spare part = Ersatzteil',
 };
 // Deterministic Responses-shaped simulation. No transport, API key or live branch.
 function mock(body) {
@@ -90,7 +102,7 @@ function parse(b) {
   if (exact(b, ['company_id', 'action', 'request_id']) && b.action === 'status') return;
   const { history, ...rest } = b;
   if (
-    !exact(rest, ['company_id', 'request_id', 'message', 'lang']) || !['de', 'ar'].includes(b.lang) ||
+    !exact(rest, ['company_id', 'request_id', 'message', 'lang']) || !langs.includes(b.lang) ||
     typeof b.message !== 'string' || !b.message.trim() || bytes(b.message).length > 4000 ||
     personal.test(b.message.normalize('NFKC')) || (Object.hasOwn(b, 'history') && !turns(history))
   ) fail('BAD_REQUEST');
@@ -201,19 +213,14 @@ async function admitted(deps, b, user, signal) {
       }
       if (
         !exact(args, ['language']) || args.language !== b.lang ||
-        !/^\s*\{\s*"language"\s*:\s*"(?:de|ar)"\s*\}\s*$/.test(item.arguments)
+        !/^\s*\{\s*"language"\s*:\s*"[a-z]{2}"\s*\}\s*$/.test(item.arguments)
       ) fail('DENIED');
       if ((await access()).state !== 'reserved') fail('DENIED');
-      const data = { help: help[args.language] };
-      if (/termin|موعد/iu.test(b.message)) {
-        data.help = args.language === 'de'
-          ? 'Mustertext · Guten Tag, wann passt Ihnen ein Werkstatttermin? Es wurde kein Termin gebucht.'
-          : 'نص تجريبي · مرحباً، متى يناسبك موعد في الورشة؟ لم يُحجز أي موعد.';
-      } else if (/übersetz|ترجم/iu.test(b.message)) {
-        data.help = args.language === 'de'
-          ? 'Sprachbeispiel · Werkstatt = ورشة · Ersatzteil = قطعة غيار'
-          : 'مثال للترجمة · ورشة = Werkstatt · قطعة غيار = Ersatzteil';
-      }
+      // The simulation has its fixed texts in three languages, the others get English.
+      const text = help[args.language] ? args.language : 'en';
+      const data = { help: help[text] };
+      if (/termin|موعد|appointment|randevu/iu.test(b.message)) data.help = sample[text];
+      else if (/übersetz|ترجم|translat/iu.test(b.message)) data.help = words[text];
       evidence.push({ tool: tool.name, source: 'mock' });
       input.push(item, { type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(data) });
     }
