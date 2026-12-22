@@ -3,6 +3,12 @@
 -- capacity, a reservation ceiling across periods, no writes while disabled and an
 -- operator routine for retention. No capacity row, key or schedule is created.
 begin;
+-- Every 0029 call that already read the limits or stored a nonce finishes first.
+-- A 0029 call that waits here continues with its old body after the commit. It
+-- then fails as a whole, because it cannot name the new mandatory slot.
+set local lock_timeout='5s';
+lock table werkstatt_ai_private.throttle,werkstatt_ai_private.capacity,werkstatt_ai_private.proof
+  in access exclusive mode;
 -- 0027 used FOR ALL. Together with the DELETE grants that also covered an actor's
 -- own live nonces and active throttle row. Deletion now has only the age rules.
 drop policy consume on werkstatt_ai_private.proof;
@@ -21,23 +27,51 @@ create policy rate_count on werkstatt_ai_private.throttle for update to wai_rpc_
 create policy stale_lock on werkstatt_ai_private.throttle for update to wai_rpc_owner
   using(current_user='wai_rpc_owner' and werkstatt_ai_private.request_actor() is not null
     and started<=clock_timestamp()-interval '1 day') with check(false);
--- Slot of a live nonce below the ceiling. Null for settlements.
-alter table werkstatt_ai_private.proof add column slot integer check(slot>0);
+-- Slot of a live nonce below the ceiling, 0 for settlements. No default: a writer
+-- that does not know the ceiling must fail. Nonces from 0029 keep their replay
+-- protection and take slots, so they count against the ceiling from the start.
+alter table werkstatt_ai_private.proof add column slot integer check(slot>=0);
+update werkstatt_ai_private.proof p set slot=case when p.expires>clock_timestamp() then q.i else 0 end
+  from (select actor,nonce,row_number() over(partition by actor order by expires desc,nonce) i
+    from werkstatt_ai_private.proof) q where q.actor=p.actor and q.nonce=p.nonce;
+alter table werkstatt_ai_private.proof alter column slot set not null;
 -- Duplicate of the index from 0027.
 drop index werkstatt_ai_private.proof_expires;
 
--- A change of the limits waits for running reservations and orders later ones.
+-- Every call except settlement reads the capacity row first and keeps that table
+-- lock until it ends. A change of the limits takes the exclusive lock, so it waits
+-- for all of them, and calls that start later see the committed change. It gives
+-- up after 1.5 seconds, before waiting callers reach their own timeout.
 -- Counting admissions does not fire this.
 create function werkstatt_ai_private.capacity_guard() returns trigger
-language plpgsql security invoker set search_path=pg_catalog as $$
+language plpgsql security invoker set search_path=pg_catalog set lock_timeout='1500ms' as $$
 begin
-  perform pg_advisory_xact_lock(1463896393,30);
+  if current_setting('transaction_isolation')<>'read committed' then
+    raise exception 'limits change needs read committed' using errcode='25000';
+  end if;
+  lock table werkstatt_ai_private.capacity in access exclusive mode;
   return null;
 end $$;
 revoke all on function werkstatt_ai_private.capacity_guard() from public,anon,authenticated,service_role;
 create trigger capacity_change before insert or delete or truncate
   or update of singleton,admit_cap,reserved_cap,proof_cap
   on werkstatt_ai_private.capacity for each statement execute function werkstatt_ai_private.capacity_guard();
+-- A lower nonce ceiling is accepted only when no live nonce sits above it. Remove
+-- the row, wait for the 20 seconds a nonce can live, then insert the new limits.
+create function werkstatt_ai_private.capacity_fit() returns trigger
+language plpgsql security invoker set search_path=pg_catalog as $$
+begin
+  if exists(select from werkstatt_ai_private.proof where slot>new.proof_cap and expires>clock_timestamp()) then
+    raise exception 'live nonces above proof_cap, drain first' using errcode='55000';
+  end if;
+  return null;
+end $$;
+revoke all on function werkstatt_ai_private.capacity_fit() from public,anon,authenticated,service_role;
+create trigger capacity_fits after insert or update of proof_cap
+  on werkstatt_ai_private.capacity for each row execute function werkstatt_ai_private.capacity_fit();
+-- Same check for the 0029 nonces that just took slots. Stops the upgrade if they
+-- do not fit: stop callers and repeat after 20 seconds.
+update werkstatt_ai_private.capacity set proof_cap=proof_cap;
 
 -- Operator retention, independent of traffic. Never touches live nonces, the
 -- one-minute margin, throttle rows younger than a day or the ledger.
@@ -123,15 +157,16 @@ begin
       where actor=u and company_id=c and request_id=rid and state='reserved'
       returning state into prior;
     if prior is not null then
-      insert into werkstatt_ai_private.proof values(u,n,expiry) on conflict do nothing;
+      insert into werkstatt_ai_private.proof values(u,n,expiry,0) on conflict do nothing;
       if not found then raise exception 'replay'; end if;
     elsif exists(select from werkstatt_ai_private.proof where actor=u and nonce=n) then return bad;
     end if;
     if expiry<=clock_timestamp() then raise exception 'expired'; end if;
     return jsonb_strip_nulls(jsonb_build_object('state',prior));
   end if;
-  -- Without the capacity row nothing below runs and nothing is written.
-  perform 1 from werkstatt_ai_private.capacity where singleton;
+  -- Without the capacity row nothing below runs and nothing is written. The table
+  -- lock of this read stays until commit, so the limits cannot change meanwhile.
+  select * into k from werkstatt_ai_private.capacity where singleton;
   if not found then return disabled; end if;
   -- Do not allocate a new proof row for every excess authenticated poll.
   if op='admit' and exists(select from werkstatt_ai_private.throttle where actor=u
@@ -142,9 +177,7 @@ begin
   -- kept until commit and checked again under it, so parallel calls cannot exceed
   -- the ceiling. Nobody waits: a slot in use is skipped. The search is bounded to
   -- 128 slots beyond the visible ones, more parallel calls of one actor get LIMIT.
-  select * into k from werkstatt_ai_private.capacity where singleton;
-  if not found then return disabled; end if;
-  used := array(select slot from werkstatt_ai_private.proof where actor=u and slot is not null and expires>clock_timestamp());
+  used := array(select slot from werkstatt_ai_private.proof where actor=u and slot>0 and expires>clock_timestamp());
   for s in select i from generate_series(1,least(k.proof_cap,cardinality(used)+128)) i where i<>all(used)
   loop
     if pg_try_advisory_xact_lock(hashtextextended(u::text||':'||s,30)) then
@@ -223,10 +256,8 @@ begin
     if counts.recent>=10 or counts.busy>=2 or counts.active>=8 then return limited; end if;
     if pass=1 then
       -- The ceiling spans accounting periods, the budget rows do not. This lock
-      -- orders all reservations and every change of the capacity row.
+      -- orders all reservations.
       perform pg_advisory_xact_lock(1463896393,30);
-      select * into k from werkstatt_ai_private.capacity where singleton;
-      if not found then return disabled; end if;
       select * into g from werkstatt_ai_private.budget where period=period_start and scope='' and enabled for update;
       if not found then return disabled; end if;
       select * into t from werkstatt_ai_private.budget where period=g.period and scope=c and enabled for update;
@@ -292,6 +323,9 @@ begin
     or (select count(*) from pg_class where relnamespace='werkstatt_ai_private'::regnamespace and relkind='r')<>7
     or has_function_privilege(owner_id,'werkstatt_ai_private.maintain(integer)','execute')
     or has_function_privilege(owner_id,'werkstatt_ai_private.capacity_guard()','execute')
+    or has_function_privilege(owner_id,'werkstatt_ai_private.capacity_fit()','execute')
+    or (select count(*) from pg_trigger where tgrelid='werkstatt_ai_private.capacity'::regclass
+      and not tgisinternal and tgenabled='O')<>2
   then raise exception 'Unexpected WAI definer privileges'; end if;
   -- Permissive policies are combined with OR. Pin the complete set, not single rules.
   if (select array_agg(tablename||'.'||policyname||'.'||cmd order by (tablename||'.'||policyname) collate "C")
@@ -340,6 +374,7 @@ begin
       or has_function_privilege(app,helper,'execute')
       or has_function_privilege(app,'werkstatt_ai_private.maintain(integer)','execute')
       or has_function_privilege(app,'werkstatt_ai_private.capacity_guard()','execute')
+      or has_function_privilege(app,'werkstatt_ai_private.capacity_fit()','execute')
       or has_function_privilege(app,endpoint,'execute')<>(app='authenticated')
     then raise exception 'Unexpected WAI API privileges'; end if;
   end loop;

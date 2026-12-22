@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const GiB = 2 ** 30;
 const pins = '2292b9000975deef99cb18f94c4186a29df371c422a9cb4b88dcad31b292c7a7';
-const chain = '158a0965c23ce5598b7511d02eeba4ccbd0b339746f6d9fa3116e75ecca8287d';
+const chain = 'cbdd6cf7ca741d7901b18140c04eb33b91419c9467e6355aec9a01ae903647a1';
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const folders = ['tests/wai/stage-b', 'supabase/migrations', 'supabase/functions/werkstatt-ai'];
 

@@ -133,10 +133,12 @@ own reserved row once. Revocation prevents new work while accounting remains pos
   seconds over all actors and workers, `reserved_cap` bounds open reservations
   over all workshops and accounting periods, `proof_cap` bounds live nonces per
   actor without settlements. The RPC enforces them in the transaction. Since 0030
-  one transaction lock orders reservations and every change of the limits, then
-  the global and tenant budget rows follow. The capacity row lock orders
-  admissions only. A lowered ceiling applies to every reservation that takes the
-  lock after the change commits, existing reservations stay.
+  one transaction lock orders reservations, then the global and tenant budget
+  rows follow. The capacity row lock orders admissions only. Every operation
+  except settlement holds a shared lock on the capacity table from its first read
+  until it ends. A change of the limits takes the exclusive lock, so it commits
+  only after all running calls and applies to every later one. Existing
+  reservations stay and count.
   A full shared window or ceiling returns LIMIT. There is no default row and no
   automatic tuning. Choose the three numbers from measured Auth, REST pool and
   SQL headroom. These limits act after the gateway, the JWT check and the MAC.
@@ -145,8 +147,12 @@ own reserved row once. Revocation prevents new work while accounting remains pos
 * Disabled contract: without the capacity row every valid operation except
   settlement returns DISABLED (HTTP 503) before any write. No nonce, throttle or
   ledger row is stored and nothing is swept. Invalid proofs still return invalid.
-  Settlement of an existing reservation stays open and stores that one charge
-  and its nonce.
+  The boundary is the commit that removes the row. Calls that read the limits
+  before it finish normally and may write, and the removal waits for them. After
+  that commit exactly one write remains possible: the settlement of an existing
+  own reservation. It changes `state`, `actual` and `finished_at` of that ledger
+  row once and stores one nonce with slot 0. A settlement without a transition
+  writes nothing. Operator commands are outside this contract.
 * Settlement never waits for the capacity row, a nonce slot or the reservation
   lock and is not counted against `proof_cap`. It stores a nonce only for a real
   transition of the actor's own reserved row, so its rows are bounded by that
@@ -158,22 +164,48 @@ own reserved row once. Revocation prevents new work while accounting remains pos
   combine with OR. Verified calls sweep at most 200 rows per table, one sweeper at
   a time, skipping throttle rows in use.
 
-### Retention without traffic · proposed, not approved
+### Changing or removing the limits
+
+1. Stop: `delete from werkstatt_ai_private.capacity`. It waits at most 1.5
+   seconds for running calls, otherwise it fails with 55P03 and changes nothing.
+   Repeat it. Keep the transaction short, because new calls wait behind it and
+   give up after two seconds.
+2. Drain: a nonce lives at most 20 seconds. Open reservations settle or need
+   `quarantine_reserved`. `maintain` reports them as `reserved`.
+3. Start: insert the new row. A `proof_cap` below the slot of a live nonce is
+   refused with 55000, in place as well. Raising a limit needs no drain.
+
+Upgrade from 0029: 0030 takes exclusive locks on the three tables, waits at most
+five seconds and otherwise rolls back. Live nonces keep their replay protection
+and take slots. If they exceed `proof_cap` the migration refuses, stop callers and
+repeat after 20 seconds. A 0029 call still waiting at that moment fails as a whole
+without a write. If it was a settlement, its reservation stays open with the full
+charge until it is settled again or quarantined.
+
+### Retention without traffic
 
 Sweeping by callers gives no deadline. `werkstatt_ai_private.maintain(batch)` does
-the same cleanup without callers, 1 to 10000 rows per table and call, waits at most
-five seconds and never changes the ledger. Only the migration administrator can run
-it. No schedule is created by a migration.
+the same cleanup without callers, 1 to 10000 rows per table and call, and never
+changes the ledger. `lock_timeout` limits each single wait for a lock to five
+seconds. It does not limit the total runtime. The caller sets that with
+`statement_timeout` before the call, for example 60 seconds. Only the migration
+administrator can run it. No schedule is created by a migration.
 
-| Item | Proposed value |
+| Item | Value |
 | --- | --- |
 | Deadline | Expired nonces gone within 24 hours, throttle rows within 48 hours after their window started |
 | Run | Every 15 minutes with batch 10000, repeated while `proof_due` or `throttle_due` is above 0 |
 | Alarm | `alarm` is true: a row past its deadline, a reservation open for 15 minutes, or open reservations at the ceiling. A missing run for one hour is an alarm too |
 | Reaction | Stuck reservation: `quarantine_reserved` with an incident reference. Growing tables: remove the capacity row, which stops all new writes |
-| Owner | The workshop platform operator. Name, schedule and alarm channel must be set before release |
+| Owner | Claude, delegated by the platform owner on 2026-12-22 for limits, cleanup and alarms. Claude acts only when a session runs, so the schedule in the database and an external check of `alarm` must both exist before release. The platform owner receives every alarm |
+| Status | Schedule and alarm check are not installed yet. They belong to the release, not to this mock |
 
 Storage is bounded only while that run and the ingress limits are in place.
+
+Pilot limits for the isolated TEST, to be confirmed there: `admit_cap` 120 (three
+actors at their full 40 per minute), `reserved_cap` 8 (the limit of one workshop),
+`proof_cap` 64 (40 admissions per minute with four nonces each and 20 seconds
+lifetime need about 54). They are no production values.
 
 * Require independent review of the exact deployed SHA and unchanged bootstrap,
   signing-key custody, effective role memberships and ACLs, and trace, error and

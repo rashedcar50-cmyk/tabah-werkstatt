@@ -181,7 +181,54 @@ try {
     assert.equal((await setup`select to_regprocedure('werkstatt_ai_private.maintain(integer)') as f`)[0].f, null);
     await setup`drop policy extra on werkstatt_ai_private.proof`;
   }
-  await setup.unsafe(invariants);
+  if (forward) {
+    // Live 0029 state: nonces, a finished call that holds its locks and one that still waits.
+    await sql`insert into werkstatt_ai_private.signer(material) values(decode(${secret},'hex'))`;
+    await sql`insert into werkstatt_ai_private.capacity(admit_cap,reserved_cap,proof_cap) values(100,100,8)`;
+    await sql`insert into werkstatt_ai_private.proof
+      select ${actor},gen_random_uuid(),clock_timestamp()+interval '20 seconds' from generate_series(1,9)`;
+    await assert.rejects(setup.unsafe(invariants), /live nonces above proof_cap/);
+    await setup`rollback`;
+    await sql`truncate werkstatt_ai_private.proof`;
+    await sql`insert into werkstatt_ai_private.proof
+      select ${actor},gen_random_uuid(),clock_timestamp()+a::interval
+      from unnest(array['20 seconds','20 seconds','20 seconds','-1 second','-2 minutes']) a`;
+    let packet;
+    await ledger(actor, secret, (p) => {
+      packet = p;
+      return { code: 'DENIED' };
+    }).access({ company: 'a', user: actor });
+    let release, entered;
+    const gate = new Promise((done) => release = done);
+    const inside = new Promise((done) => entered = done);
+    const holder = sql.begin(async (tx) => {
+      await tx`set local role authenticated`;
+      await tx`select set_config('request.jwt.claims',${JSON.stringify({ role: 'authenticated', sub: actor })},true)`;
+      const [r] = await tx`select public.wai_mock_v1(${packet.p_body},${packet.p_mac}) as result`;
+      entered();
+      await gate;
+      return r.result;
+    });
+    await inside;
+    const change = setup.unsafe(invariants).execute();
+    await new Promise((done) => setTimeout(done, 300));
+    const old = assert.rejects(
+      ledger(actor, secret, (p) => invoke(actor, p)).access({ company: 'a', user: actor }),
+      (e) => e.code === '23502',
+    );
+    await new Promise((done) => setTimeout(done, 300));
+    release();
+    assert.deepEqual(await holder, { code: 'DENIED' });
+    await change;
+    await old;
+    const slots = await sql`select slot,expires>clock_timestamp() as live from werkstatt_ai_private.proof order by slot`;
+    assert.deepEqual(slots.map((x) => x.slot), [0, 1, 2, 3, 4], 'the old call swept the two-minute row');
+    assert.ok(slots.every((x) => x.live === x.slot > 0));
+    assert.deepEqual(await invoke(actor, packet), { error: 'invalid' }, '0029 nonce stays protected');
+    await sql`delete from werkstatt_ai_private.capacity`;
+    await sql`truncate werkstatt_ai_private.proof,werkstatt_ai_private.signer`;
+    console.log('0030 on live 0029 state: waits, live nonces take slots, a waiting old call fails whole, replay kept OK');
+  } else await setup.unsafe(invariants);
   assert.deepEqual(
     (await sql`select member::regrole::text as member,admin_option,inherit_option,set_option from pg_auth_members
       where member='wai_rpc_owner'::regrole or roleid='wai_rpc_owner'::regrole`).map((row) => ({ ...row })),

@@ -19,7 +19,7 @@ export async function testInvariants(
   for (const who of [actor, other]) {
     for (const age of ['-10 seconds', '1 second', '50 seconds', '2 minutes']) {
       await sql`insert into werkstatt_ai_private.proof
-        values(${who},gen_random_uuid(),clock_timestamp()-${age}::interval)`;
+        values(${who},gen_random_uuid(),clock_timestamp()-${age}::interval,0)`;
     }
   }
   assert.equal((await restricted`delete from werkstatt_ai_private.proof returning 1`).length, 2);
@@ -30,7 +30,7 @@ export async function testInvariants(
     (e) => e.code === '42501',
   );
   await assert.rejects(
-    restricted`insert into werkstatt_ai_private.proof values(${other},gen_random_uuid(),clock_timestamp())`,
+    restricted`insert into werkstatt_ai_private.proof values(${other},gen_random_uuid(),clock_timestamp(),1)`,
     (e) => e.code === '42501',
   );
   for (const [age, left] of [['0 seconds', 2], ['2 hours', 2], ['23 hours', 2], ['25 hours', 0]]) {
@@ -96,9 +96,9 @@ export async function testInvariants(
   await clear();
   await tune(100000, 10000, 10000);
   await sql`insert into werkstatt_ai_private.proof
-    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '25 hours' from generate_series(1,700)`;
+    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '25 hours',0 from generate_series(1,700)`;
   await sql`insert into werkstatt_ai_private.proof
-    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-a::interval
+    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-a::interval,0
     from unnest(array['30 seconds','-10 seconds']) a`;
   await sql`insert into werkstatt_ai_private.throttle(actor,hits,started)
     select gen_random_uuid(),3,clock_timestamp()-interval '49 hours' from generate_series(1,600)`;
@@ -200,7 +200,7 @@ export async function testInvariants(
   await clear();
   await sql`insert into werkstatt_ai_private.throttle(actor,hits) values(${other},40)`;
   await sql`insert into werkstatt_ai_private.proof
-    values(gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '2 minutes')`;
+    values(gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '2 minutes',0)`;
   assert.equal(await db.admit(actor), 'DISABLED');
   assert.equal(await db.admit(other), 'DISABLED', 'not a rate limit answer');
   assert.deepEqual(await db.access({ company: 'a', user: actor }), { code: 'DISABLED' });
@@ -216,4 +216,104 @@ export async function testInvariants(
   await tune(100000, 10000, 10000);
   await clear();
   console.log('B4 5/100 across two periods in three rounds, changed and removed limits; B5 disabled without writes, settlement open OK');
+
+  // Lifecycle: changes of the limits against calls that already run.
+  const signed = async (work) => {
+    let p;
+    await work(ledger(actor, secret, (x) => {
+      p = x;
+      return { state: 'captured', accepted: true };
+    })).catch(() => {});
+    return p;
+  };
+  const state = async () => [await count('proof'), await count('throttle'), await count('request')];
+  const restore = () => sql`insert into werkstatt_ai_private.capacity ${sql(kept)}`;
+  await tune(100000, 10000, 64);
+  const pending = ctx();
+  await reserve(pending);
+  // The removal waits for a running call. Calls that come later queue behind it and end closed.
+  let release;
+  const gate = new Promise((done) => release = done);
+  let entered;
+  const inside = new Promise((done) => entered = done);
+  const first = await signed((l) => l.access({ company: 'a', user: actor }));
+  const running = sql.begin(async (tx) => {
+    await tx`set local role authenticated`;
+    await tx`select set_config('request.jwt.claims',${JSON.stringify({ role: 'authenticated', sub: actor })},true)`;
+    const [r] = await tx`select public.wai_mock_v1(${first.p_body},${first.p_mac}) as result`;
+    entered();
+    await gate;
+    return r.result;
+  });
+  await inside;
+  let removed = false;
+  const removal = sql`delete from werkstatt_ai_private.capacity`.then(() => removed = true);
+  await new Promise((done) => setTimeout(done, 250));
+  assert.equal(removed, false, 'removal waits for the running call');
+  const queued = [db.admit(actor), db.access({ company: 'a', user: actor }), db.access(pending), reserve(ctx())];
+  assert.equal(await db.settle(pending, 6), 'settled', 'settlement does not wait for the change');
+  await new Promise((done) => setTimeout(done, 100));
+  release();
+  assert.ok((await running).quota);
+  await removal;
+  const boundary = await state();
+  assert.deepEqual(await Promise.all(queued), [
+    'DISABLED',
+    { code: 'DISABLED' },
+    { code: 'DISABLED' },
+    { code: 'DISABLED' },
+  ]);
+  // Two ordinary nonces (reservation, running call) and one settlement nonce, nothing after the commit.
+  assert.deepEqual(boundary, [3, 0, 1]);
+  assert.deepEqual(await state(), boundary);
+  assert.equal(await count('proof', 'slot=0'), 1);
+  // Waves against the removal: after its commit no table changes, except by settlement.
+  for (let round = 0; round < 5; round++) {
+    await clear();
+    await restore();
+    const wave = people.slice(0, 60).map((p, i) =>
+      i % 3 ? db.access({ company: 'a', user: p }) : i % 2 ? reserve(ctx('b', p)) : db.admit(p)
+    );
+    await new Promise((done) => setTimeout(done, round * 15));
+    await sql`delete from werkstatt_ai_private.capacity`;
+    const after = await state();
+    const [row] = await sql`select actor,company_id,request_id from werkstatt_ai_private.request limit 1`;
+    await Promise.all(wave);
+    assert.deepEqual(await state(), after, 'no write after the removal committed');
+    if (row) {
+      const work = { company: row.company_id, user: row.actor, id: row.request_id };
+      assert.equal(await db.settle(work, 1), 'settled');
+      assert.deepEqual(await state(), [after[0] + 1, after[1], after[2]], 'one settlement nonce only');
+    }
+  }
+  // A lower nonce ceiling is refused while live nonces sit above it, in place and by replacement.
+  await clear();
+  await restore();
+  await tune(100000, 10000, 64);
+  for (let i = 0; i < 20; i++) assert.ok((await db.access({ company: 'a', user: actor })).quota);
+  await assert.rejects(tune(100000, 10000, 8), (e) => e.code === '55000');
+  assert.equal((await sql`select proof_cap from werkstatt_ai_private.capacity`)[0].proof_cap, 64);
+  await sql`delete from werkstatt_ai_private.capacity`;
+  await assert.rejects(
+    sql`insert into werkstatt_ai_private.capacity(admit_cap,reserved_cap,proof_cap) values(9,9,8)`,
+    (e) => e.code === '55000',
+  );
+  await sql`update werkstatt_ai_private.proof set expires=clock_timestamp()-interval '1 second' where slot>5`;
+  await sql`insert into werkstatt_ai_private.capacity(admit_cap,reserved_cap,proof_cap) values(9,9,8)`;
+  const lowered = await Promise.all(Array.from({ length: 30 }, () => db.access({ company: 'a', user: actor })));
+  assert.equal(lowered.filter((r) => r.quota).length, 3, '5 live and 3 new under a ceiling of 8');
+  assert.equal(await count('proof', 'expires>clock_timestamp()'), 8);
+  // A change that cannot get its lock gives up and leaves the limits as they were.
+  await sql.begin(async (tx) => {
+    await tx`select 1 from werkstatt_ai_private.capacity`;
+    await assert.rejects(sql`delete from werkstatt_ai_private.capacity`, (e) => e.code === '55P03');
+  });
+  assert.equal(await count('capacity'), 1);
+  await assert.rejects(
+    sql.begin('isolation level repeatable read', (tx) => tx`delete from werkstatt_ai_private.capacity`),
+    (e) => e.code === '25000',
+  );
+  await clear();
+  await tune(100000, 10000, 10000);
+  console.log('lifecycle: removal waits for running calls, no write after it, lower ceiling needs a drain, bounded change OK');
 }

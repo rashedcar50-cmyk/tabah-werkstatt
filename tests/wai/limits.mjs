@@ -67,11 +67,11 @@ export async function testLimits({ sql, restricted, db, reserve, ctx, actor, peo
   await sql`truncate werkstatt_ai_private.throttle,werkstatt_ai_private.proof,werkstatt_ai_private.request`;
   await tune(100000, 10000, 10000);
   await sql`insert into werkstatt_ai_private.proof
-    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '2 minutes' from generate_series(1,450)`;
+    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '2 minutes',0 from generate_series(1,450)`;
   await sql`insert into werkstatt_ai_private.proof
-    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '20 seconds' from generate_series(1,4)`;
+    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()-interval '20 seconds',0 from generate_series(1,4)`;
   await sql`insert into werkstatt_ai_private.proof
-    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()+interval '10 seconds' from generate_series(1,3)`;
+    select gen_random_uuid(),gen_random_uuid(),clock_timestamp()+interval '10 seconds',1 from generate_series(1,3)`;
   await sql`insert into werkstatt_ai_private.throttle(actor,hits,started)
     select gen_random_uuid(),40,clock_timestamp()-interval '2 days' from generate_series(1,300)`;
   const fresh = uuid();
