@@ -359,4 +359,5 @@ test('Maxi commands: nothing is written before confirmation, rights are checked 
   assert.match(run('Bestand knapp').text, /Ölfilter/);
   assert.doesNotMatch(run('Bestand knapp').text, /Bremsbelag/);
   for (const lang of ['ar', 'en', 'tr']) assert.ok(run('offene Aufträge', ctx({ lang })).text.length > 10);
+  assert.ok(run('Was kosten 2 Stunden Arbeit?', ctx({ lang: 'ar' })).text.includes('\u2066200,00 €\u2069'), 'amounts keep their order in Arabic');
 });

@@ -168,7 +168,11 @@
     if (date && Number.isNaN(Date.parse(date + 'T00:00:00Z'))) date = null;
     return { date, time };
   }
-  const after = (raw) => raw.includes(':') ? raw.slice(raw.search(/:(?!\d\d)/) + 1).trim() : '';
+  // The free text after a colon ("…: oil change"). The colon of a time (10:30) does not count.
+  function after(raw) {
+    const at = raw.search(/:(?!\d\d)/);
+    return at < 0 ? '' : raw.slice(at + 1).trim();
+  }
   // rows = the workshop's own customers, vehicles and repairs, used to recognise names and plates.
   function parse(raw, rows, today) {
     raw = String(raw || '').trim();
@@ -239,7 +243,7 @@
   const within = (date, from, to) => String(date || '').slice(0, 10) >= from && String(date || '').slice(0, 10) <= to;
   const allowed = (tool, ctx) => !!tools[tool] && ctx.can(tools[tool].section) === true && (!tools[tool].write || ctx.canEdit === true);
   // ---- plan: reads only. Returns an answer, a question back, or a card the user must confirm. ----
-  function plan(intent, ctx) {
+  function planRaw(intent, ctx) {
     const p = pack(ctx.lang), a = intent.args || {}, tool = intent.tool, rows = (n) => ctx.store.rows(n);
     const say = (s) => ({ type: 'answer', text: s }), ask = (s) => ({ type: 'ask', text: s });
     if (!allowed(tool, ctx)) return { type: 'denied', text: p.denied };
@@ -338,7 +342,7 @@
     return null;
   }
   // ---- apply: only after the user's confirmation. Checks the rights again, then writes through the store. ----
-  function apply(action, ctx) {
+  function applyRaw(action, ctx) {
     const p = pack(ctx.lang), a = action.args, tool = action.tool, rows = (n) => ctx.store.rows(n);
     if (!allowed(tool, ctx)) return { ok: false, text: p.denied };
     const vehicle = a.vehicleId ? rows('vehicles').find((v) => v.id === a.vehicleId) : null;
@@ -386,6 +390,15 @@
     }
     return { ok: false, text: p.denied };
   }
+  // In Arabic text amounts, dates and plates keep their left-to-right order (10:30, 2026-12-23, 250,00 €).
+  const isolate = (t) => String(t).replace(/\d[\d.]*,\d\d €|\b20\d\d-\d\d-\d\d\b|\b\d\d\/20\d\d\b/g, '\u2066$&\u2069');
+  function shown(result, ctx) {
+    if (!result || ctx.lang !== 'ar') return result;
+    for (const key of ['text', 'title', 'note']) if (result[key]) result[key] = isolate(result[key]);
+    if (result.lines) result.lines = result.lines.map(isolate);
+    return result;
+  }
+  const plan = (intent, ctx) => shown(planRaw(intent, ctx), ctx), apply = (action, ctx) => shown(applyRaw(action, ctx), ctx);
   WP.MaxiActions = { tools, parse, plan, apply };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiActions;
 })(typeof window !== 'undefined' ? window : globalThis);
