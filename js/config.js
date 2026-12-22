@@ -5,7 +5,7 @@ WP.TURNSTILE_SITE_KEY = WP.TURNSTILE_SITE_KEY || '';
 WP.version = '1.13.2';
 WP.build = '2026-09-01';
 WP.features = {
-  werkstattAI: false,
+  werkstattAI: true,
   cloud: true,
   vin: true,
   kba: true,
