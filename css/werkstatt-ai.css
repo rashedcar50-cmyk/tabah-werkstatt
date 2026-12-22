@@ -42,12 +42,41 @@
   border: 1px solid var(--line);
   font-weight: 400;
 }
-.wai output {
+.wai-log,
+.wai-voice {
+  display: grid;
+  gap: .75rem;
+}
+.wai-voice {
+  justify-items: start;
+}
+.wai-log:empty {
+  display: none;
+}
+.wai output,
+.wai-q,
+.wai-a {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.6;
-  border-inline-start: 3px solid var(--pri);
-  padding-inline-start: 1rem;
+  max-width: 85%;
+  padding: .6rem .9rem;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+}
+.wai-q {
+  justify-self: end;
+  background: var(--bg);
+}
+.wai output,
+.wai-a {
+  justify-self: start;
+  border-color: var(--pri);
+}
+.wai audio.wai-q {
+  padding: 0;
+  border: 0;
+  width: min(100%, 18rem);
 }
 .wai output:empty,
 .wai [hidden] {
@@ -100,4 +129,22 @@
   padding: 0;
   margin: 0;
   accent-color: var(--pri);
+}
+/* Maxi button next to the workshop name, on every page. */
+.maxi-btn {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0;
+  border: 2px solid var(--pri);
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  background: none;
+}
+.maxi-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }

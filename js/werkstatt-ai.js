@@ -6,6 +6,7 @@
   const idle = () => {}, none = () => false;
   let dispose = idle, reattach = none;
   let face = 'frau'; // chosen portrait, memory only
+  WP.maxiFace = () => face; // for the Maxi button in the top bar
   WP.hook('beforeRender', () => {
     if (!reattach(false)) dispose();
   });
@@ -56,6 +57,7 @@
       portrait.src = `img/maxi-${key}.jpg`;
       portrait.alt = tr('Maxi (KI-erzeugtes Bild)', 'ماكسي (صورة مولَّدة بالذكاء الاصطناعي)');
       for (const [k, radio] of faces) radio.checked = k === key;
+      document.querySelector('#maxiBtn img')?.setAttribute('src', `img/maxi-${key}.jpg`);
     }
     show(face);
     add(
@@ -67,8 +69,12 @@
       ),
     );
     const usage = add(page, 'small', '');
+    // The conversation: earlier turns in the log, the running one below it. Memory only.
+    const log = add(page, 'div', '', 'wai-log');
+    const question = add(page, 'div', '', 'wai-q');
+    question.hidden = true;
     const answer = add(page, 'output', '');
-    const label = add(page, 'label', tr('Testfrage', 'سؤال تجريبي'));
+    const label = add(page, 'label', tr('Nachricht an Maxi', 'رسالة إلى ماكسي'));
     const input = add(label, 'textarea', '');
     input.maxLength = 1000;
     input.autocomplete = 'off';
@@ -79,6 +85,71 @@
     const stop = add(actions, 'button', tr('Stoppen', 'إيقاف'), 'btn ghost');
     const retry = add(actions, 'button', tr('Status prüfen', 'تحقق من الحالة'), 'btn ghost');
     stop.type = retry.type = 'button';
+    // Voice: recorded in the browser and only played back here. Nothing is uploaded or stored.
+    const voiceRow = add(page, 'div', '', 'wai-voice');
+    const mic = add(voiceRow, 'button', '', 'btn ghost');
+    mic.type = 'button';
+    const micText = (on) => {
+      mic.textContent = on ? tr('⏹ Aufnahme beenden', '⏹ إنهاء التسجيل') : tr('🎤 Sprachnachricht', '🎤 تسجيل صوتي');
+    };
+    micText(false);
+    let recorder, micTimer, waiting = false;
+    const urls = [];
+    const note = (text) => add(log, 'div', text, 'wai-a');
+    // Keeps the order of the conversation: the finished turn moves up into the log.
+    function flush() {
+      if (question.textContent) add(log, 'div', question.textContent, 'wai-q');
+      if (answer.textContent) note(answer.textContent);
+      question.textContent = answer.textContent = '';
+      question.hidden = true;
+    }
+    function stopTracks(stream) {
+      for (const track of stream.getTracks()) track.stop();
+    }
+    async function record() {
+      if (recorder) {
+        recorder.stop();
+        return;
+      }
+      if (waiting || !current()) return;
+      waiting = true;
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!current()) {
+          stopTracks(stream);
+          return;
+        }
+        const chunks = [];
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (e) => chunks.push(e.data);
+        recorder.onstop = () => {
+          clearTimeout(micTimer);
+          stopTracks(stream);
+          const type = recorder?.mimeType;
+          recorder = null;
+          if (!current()) return;
+          micText(false);
+          if (!pending) flush();
+          const audio = add(log, 'audio', '', 'wai-q');
+          audio.controls = true;
+          audio.src = URL.createObjectURL(new Blob(chunks, { type }));
+          urls.push(audio.src);
+          note(tr('Sprache kann ich noch nicht verstehen: Die KI ist noch nicht verbunden. Die Aufnahme bleibt nur auf diesem Gerät.',
+            'لسا ما بقدر أفهم الصوت: الذكاء الاصطناعي لسا مو مربوط. التسجيل بيبقى على هالجهاز بس.'));
+        };
+        recorder.start();
+        micText(true);
+        micTimer = setTimeout(() => recorder?.stop(), 60000);
+      } catch {
+        if (stream) stopTracks(stream);
+        recorder = null;
+        if (current()) note(tr('Mikrofon nicht verfügbar. Bitte im Browser erlauben.', 'المايك غير متاح. اسمح باستخدامه من المتصفح.'));
+      } finally {
+        waiting = false;
+      }
+    }
+    mic.onclick = record;
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     let active = true, controller, pending, canRetry = false;
@@ -125,7 +196,16 @@
       controller = null;
       pending = null;
       input.value = '';
-      for (const el of [answer, status, usage]) el.textContent = '';
+      clearTimeout(micTimer);
+      if (recorder) {
+        stopTracks(recorder.stream);
+        recorder.ondataavailable = recorder.onstop = null;
+        recorder = null;
+      }
+      mic.onclick = null;
+      for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+      for (const el of [answer, status, usage, question, mic, ...log.children]) el.textContent = '';
+      log.replaceChildren();
       for (const el of [stop, retry]) el.onclick = null;
       page.onsubmit = null;
       // no text stays behind on logout or workshop change
@@ -251,7 +331,9 @@
         return;
       }
       pending = { message, lang, request_id: crypto.randomUUID() };
-      answer.textContent = '';
+      flush();
+      question.textContent = message;
+      question.hidden = false;
       run('send');
     };
     run('usage');

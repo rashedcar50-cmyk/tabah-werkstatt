@@ -514,7 +514,6 @@ function render(force){
  if(!force && shell && $('#content') && WP._uiLang===lang && WP._uid===uid && WP._cid===cid && WP._navSig===navSig){
   markActivePage();
   page();
-  mountDevDock();
   return;
  }
  WP._uiLang=lang; WP._uid=uid; WP._cid=cid; WP._navSig=navSig;
@@ -535,6 +534,7 @@ function render(force){
    <button class="ico-btn mobile-menu" id="menu" type="button" aria-label="Menu">☰</button>
    <button class="ico-btn" id="backBtn" type="button" aria-label="${t('prev')}">←</button>
    <div class="mob-title"><img class="app-logo" src="${appLogo().src}" alt="${appLogo().alt}"></div>
+   ${roleCan('werkstattai')?`<button class="maxi-btn" id="maxiBtn" type="button" title="Maxi" aria-label="Maxi" onclick="goPage('werkstattai')"><img src="img/maxi-${WP.maxiFace?.()||'frau'}.jpg" alt=""></button>`:''}
    <div class="tools-slot" id="toolsSlot">
     <select id="company">${visibleCompanies().map(c=>`<option value="${c.id}" ${c.id===session.company.id?'selected':''}>${esc(typeof companyLabel==='function'?companyLabel(c):(c.name||'TABAH AUTO'))} · ${c.country}</option>`).join('')}</select>
     <input class="searchbox" id="qsearch" placeholder="${t('search')}">
@@ -554,7 +554,6 @@ function render(force){
 </div>`;
  bindShellEvents();
  page();
- mountDevDock();
 }
 function grokPosLoad(){
   try{ return JSON.parse(localStorage.getItem('werkivo_gpos')||'null'); }catch(e){ return null; }

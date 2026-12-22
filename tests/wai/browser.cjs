@@ -98,7 +98,7 @@ const fs = require('node:fs');
         await WP.Features.load();
         WP.pages.werkstattai();
       });
-      const input = page.locator('.wai textarea'), send = page.locator('.wai button').first();
+      const input = page.locator('.wai textarea'), send = page.locator('.wai footer button').first();
       await page.waitForFunction(() => globalThis.calls.length === 1);
       assert.equal(await page.locator('.wai').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -116,14 +116,14 @@ const fs = require('node:fs');
       await input.fill('Test');
       await send.click();
       await page.waitForFunction(() => !!globalThis.finish);
-      await page.locator('.wai button').nth(1).click();
-      await page.locator('.wai button').last().click();
+      await page.locator('.wai footer button').nth(1).click();
+      await page.locator('.wai footer button').last().click();
       assert.equal(await page.evaluate(() => calls.at(-1).action), 'status');
       await page.evaluate(() => {
         globalThis.delay = false;
         globalThis.finish();
       });
-      await page.locator('.wai button').last().click();
+      await page.locator('.wai footer button').last().click();
       assert.equal(await page.evaluate(() => new Set(calls.slice(-3).map((c) => c.request_id)).size), 1);
       // A background sync rebuilds the whole shell while an answer is on its way.
       const redraw = () =>
