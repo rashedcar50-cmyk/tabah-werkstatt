@@ -63,7 +63,11 @@ Offen bleiben insbesondere der tatsächliche Start von index.ts im Supabase-Runt
 
 ## Laufende Frage bei Hintergrund-Abgleich
 
-Der Abgleich nach einem Werkstattwechsel zeichnet die ganze Oberfläche neu. Vorher brach das eine laufende Frage ab, die Nachricht zählte trotzdem. Gefunden mit der echten PWA gegen WerkPilot-TEST, die synthetische Gegenstelle antwortet zu schnell. Jetzt bleibt die Seite für denselben Nutzer, dieselbe Werkstatt und dieselbe Sprache bestehen und wird neu eingehängt. Jeder Wechsel davon, Abmeldung oder entzogene Rolle leert sie wie bisher. Kein Inhalt wird gespeichert. Der Browser-Test baut die Oberfläche während der Antwort neu auf und schlägt ohne die Änderung fehl.
+Der Abgleich nach einem Werkstattwechsel zeichnet die ganze Oberfläche neu. Vorher brach das eine laufende Frage ab, die Nachricht zählte trotzdem. Gefunden mit der echten PWA gegen WerkPilot-TEST, die synthetische Gegenstelle antwortet zu schnell. Jetzt bleibt die Seite für denselben Nutzer, dieselbe Werkstatt und dieselbe Sprache bestehen und wird neu eingehängt. Jeder Wechsel davon, Abmeldung oder entzogene Rolle leert sie wie bisher. Kein Inhalt wird gespeichert. Beim Schließen werden Frage, Antwort, Status und alle Rückrufe geleert, auf Modulebene bleibt kein Verweis. Der Test prüft sechs Wege (Werkstattwechsel, Abmelden, Sitzungsende, Tab schließen, andere Seite, Oberfläche entfernt) und dass der Browser die geschlossene Seite tatsächlich freigibt.
+
+**Sprachen.** Die Testseite antwortet nur auf Deutsch und Arabisch, jede andere Programmsprache zeigt sie deutsch. Jeder Wechsel der Programmsprache schließt sie, auch zwischen zwei Sprachen, die beide deutsch angezeigt werden. Weitere Sprachen sind damit nicht zugesagt.
+
+Der Browser-Test baut die Oberfläche während der Antwort neu auf und schlägt ohne die Änderung fehl.
 
 ## P1-3-FIX · Bereichssperre und verwaiste Reservierungen
 

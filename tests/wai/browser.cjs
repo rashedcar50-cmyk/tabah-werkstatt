@@ -4,7 +4,10 @@ const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/chromium' });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_BIN || '/usr/bin/chromium',
+    args: ['--js-flags=--expose-gc'],
+  });
   try {
     for (const [lang, width, scheme] of [['de', 1200, 'light'], ['ar', 360, 'dark']]) {
       const page = await browser.newPage({ viewport: { width, height: 760 }, colorScheme: scheme });
@@ -144,12 +147,13 @@ const fs = require('node:fs');
       assert.ok(await page.evaluate(() => document.querySelector('output').textContent.includes('<img')));
       assert.equal(await page.evaluate(() => calls.length), before, 'redraw sends nothing');
       // Another workshop or language never inherits the page.
-      for (const change of ['company', 'language']) {
+      for (const change of ['company', 'language', 'same-text language']) {
         const old = await page.$('.wai');
         await page.evaluate((change) => {
           globalThis.keep = [session.company, db.settings.uiLang];
           if (change === 'company') session.company = { id: 'b' };
-          else db.settings.uiLang = db.settings.uiLang === 'ar' ? 'de' : 'ar';
+          else if (change === 'language') db.settings.uiLang = db.settings.uiLang === 'ar' ? 'de' : 'ar';
+          else db.settings.uiLang = 'en';
         }, change);
         await redraw();
         assert.equal(await old.evaluate((el) => el.textContent), '', change);
@@ -177,6 +181,49 @@ const fs = require('node:fs');
         globalThis.authEvent('SIGNED_OUT', null);
       });
       assert.equal(await page.locator('textarea').count(), 0);
+      // Each way out empties every node and leaves nothing that keeps the page alive.
+      for (const way of ['company', 'logout', 'SIGNED_OUT', 'pagehide', 'other page', 'removed']) {
+        await page.evaluate(() => {
+          globalThis.delay = false;
+          document.querySelector('#app').innerHTML =
+            '<select id="company"></select><button id="logout"></button><div id="content"></div>';
+          WP.pages.werkstattai();
+        });
+        await input.fill('Test');
+        await send.click();
+        await page.waitForFunction(() => document.querySelector('output')?.textContent.includes('<img'));
+        const left = await page.evaluate(async (way) => {
+          await new Promise((done) => setTimeout(done));
+          const nodes = [...document.querySelectorAll('.wai, .wai *')];
+          globalThis.weak = new WeakRef(nodes[0]);
+          const texts = () => nodes.filter((n) => !/^(H1|SPAN|LABEL|BUTTON|FOOTER|HEADER)$/.test(n.tagName));
+          if (way === 'company') document.querySelector('#company').dispatchEvent(new Event('change'));
+          if (way === 'logout') document.querySelector('#logout').click();
+          if (way === 'SIGNED_OUT') globalThis.authEvent('SIGNED_OUT', null);
+          if (way === 'pagehide') globalThis.dispatchEvent(new Event('pagehide'));
+          if (way === 'other page') {
+            session.page = 'dashboard';
+            WP.run('beforeRender', session);
+            session.page = 'werkstattai';
+          }
+          if (way === 'removed') document.querySelector('#content').replaceChildren();
+          await new Promise((done) => setTimeout(done));
+          document.querySelector('#app').replaceChildren();
+          return texts().map((n) => (n.value || '') + (n.children.length ? '' : n.textContent)).join('')
+            .replace(/^(Nur Testfragen|للأسئلة)[^]*?(Buchungen\.|معاملات\.)/, '');
+        }, way);
+        assert.equal(left, '', way);
+        // The auth stub keeps the last callback, a real client drops it on unsubscribe.
+        const alive = await page.evaluate(async () => {
+          globalThis.authEvent = null;
+          for (let i = 0; i < 20 && globalThis.weak.deref(); i++) {
+            await new Promise((done) => setTimeout(done, 20));
+            globalThis.gc();
+          }
+          return !!globalThis.weak.deref();
+        });
+        assert.equal(alive, false, 'closed page released: ' + way);
+      }
       assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
       assert.deepEqual(errors, []);
       console.log(lang, width, scheme, 'render, offline, retry, XSS, identity cleanup OK');

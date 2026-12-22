@@ -2,7 +2,9 @@
 (function (W) {
   const WP = W.WP;
   if (!WP.registerPage) return;
-  let dispose = () => {}, reattach = () => false;
+  // Defined here on purpose: a function created inside the page would keep it alive.
+  const idle = () => {}, none = () => false;
+  let dispose = idle, reattach = none;
   WP.hook('beforeRender', () => {
     if (!reattach(false)) dispose();
   });
@@ -13,7 +15,7 @@
     dispose();
     if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
     const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
-    const ar = db.settings.uiLang === 'ar', lang = ar ? 'ar' : 'de';
+    const ui = db.settings.uiLang, ar = ui === 'ar', lang = ar ? 'ar' : 'de';
     const tr = (de, arabic) => ar ? arabic : de;
     const root = document.getElementById('content');
     const page = document.createElement('form');
@@ -95,8 +97,12 @@
     function close() {
       active = false;
       controller?.abort();
+      controller = null;
       pending = null;
       input.value = '';
+      for (const el of [answer, status, usage]) el.textContent = '';
+      for (const el of [stop, retry]) el.onclick = null;
+      page.onsubmit = null;
       page.replaceChildren();
       observer.disconnect();
       W.removeEventListener('offline', cancel);
@@ -105,7 +111,10 @@
       document.getElementById('company')?.removeEventListener('change', close, true);
       document.getElementById('logout')?.removeEventListener('click', close, true);
       subscription?.unsubscribe();
-      if (dispose === close) dispose = () => {};
+      subscription = null;
+      // Nothing at module level keeps the closed page, its text or its callbacks.
+      if (dispose === close) dispose = idle;
+      if (reattach === attach) reattach = none;
     }
     let subscription;
     dispose = close;
@@ -117,14 +126,17 @@
       document.getElementById('logout')?.addEventListener('click', close, true);
     }
     bind();
-    reattach = (draw) => {
-      if (!same() || (db.settings.uiLang === 'ar') !== ar) return false;
+    // Any change of the app language closes the page, also between two languages
+    // that both show it in German.
+    const attach = (draw) => {
+      if (!same() || db.settings.uiLang !== ui) return false;
       if (draw) {
         document.getElementById('content').replaceChildren(page);
         bind();
       }
       return true;
     };
+    reattach = attach;
     subscription = sb?.auth.onAuthStateChange((event, s) => {
       if (event === 'SIGNED_OUT' || s?.user?.id !== uid) close();
     }).data.subscription;
