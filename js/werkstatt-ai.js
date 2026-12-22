@@ -34,7 +34,7 @@
     }
     const header = add(page, 'header', '');
     add(header, 'h1', 'Werkstatt AI');
-    add(header, 'span', tr('Simulation · 0 $', 'محاكاة · ٠ دولار'));
+    const badge = add(header, 'span', '');
     // Maxi (owner 22.12.2026): the woman by default, the man on request. AI-generated portraits.
     const persona = add(page, 'div', '', 'wai-maxi');
     // a background picture, not <img>: a loading image keeps a closed page in memory for a while
@@ -57,20 +57,70 @@
       document.querySelector('#maxiBtn img')?.setAttribute('src', `img/maxi-${key}.jpg`);
     }
     show(face);
-    add(
-      page,
-      'small',
-      tr(
-        'Nur Testfragen. Keine Namen, Fahrzeug- oder Zahlungsdaten eingeben. Keine Live-Daten oder Buchungen.',
-        'للأسئلة التجريبية فقط. لا تُدخل أسماء أو بيانات سيارات أو دفع. لا توجد بيانات حية أو معاملات.',
-      ),
-    );
+    const hint = add(page, 'small', '');
+    // The server says whether a real model answers. Until then it is the simulation.
+    function setMode(live) {
+      badge.textContent = live ? tr('KI-Assistenz', 'مساعد ذكاء اصطناعي') : tr('Simulation · 0 $', 'محاكاة · ٠ دولار');
+      hint.textContent = live
+        ? tr(
+          'Maxi ist eine KI und kann sich irren. Ihre Nachricht geht an OpenAI. Keine Namen, Kennzeichen, FIN oder Zahlungsdaten eingeben. Kein Zugriff auf Werkstattdaten.',
+          'ماكسي ذكاء اصطناعي وممكن يغلط. رسالتك تُرسل إلى OpenAI. لا تُدخل أسماء أو لوحات أو رقم الهيكل أو بيانات دفع. لا يصل ماكسي إلى بيانات الورشة.',
+        )
+        : tr(
+          'Nur Testfragen. Keine Namen, Fahrzeug- oder Zahlungsdaten eingeben. Keine Live-Daten oder Buchungen.',
+          'للأسئلة التجريبية فقط. لا تُدخل أسماء أو بيانات سيارات أو دفع. لا توجد بيانات حية أو معاملات.',
+        );
+    }
+    setMode(false);
     const usage = add(page, 'small', '');
     // The conversation: earlier turns in the log, the running one below it. Memory only.
     const log = add(page, 'div', '', 'wai-log');
     const question = add(page, 'div', '', 'wai-q');
     question.hidden = true;
     const answer = add(page, 'output', '');
+    const flag = add(page, 'div', '', 'wai-flag');
+    // Report an answer without leaving the app (Google Play: AI-generated content).
+    function reportable(box, q, a) {
+      const open = add(box, 'button', tr('⚑ Antwort melden', '⚑ إبلاغ عن الرد'));
+      open.type = 'button';
+      open.onclick = () => {
+        box.replaceChildren();
+        add(box, 'span', tr('Frage und Antwort werden an Teiltool gesendet. Grund:', 'يُرسل السؤال والرد إلى Teiltool. السبب:'));
+        for (
+          const [reason, text] of [
+            ['offensive', tr('Anstößig', 'مسيء')],
+            ['wrong', tr('Falsch oder gefährlich', 'خطأ أو خطير')],
+            ['other', tr('Anderes', 'سبب آخر')],
+            ['', tr('Abbrechen', 'إلغاء')],
+          ]
+        ) {
+          const pick = add(box, 'button', text);
+          pick.type = 'button';
+          pick.onclick = async () => {
+            box.replaceChildren();
+            if (!reason) {
+              reportable(box, q, a);
+              return;
+            }
+            let ok = false;
+            try {
+              const { data, error } = await sb.rpc('wai_report_v1', {
+                p_company: company,
+                p_reason: reason,
+                p_question: q,
+                p_answer: a,
+              });
+              ok = !error && data === 'ok';
+            } catch { /* shown below */ }
+            if (!current() || !box.isConnected) return;
+            if (!ok) reportable(box, q, a);
+            add(box, 'span', ok
+              ? tr('Danke, die Meldung ist angekommen.', 'شكراً، وصل البلاغ.')
+              : tr('Meldung nicht gesendet. Bitte erneut versuchen.', 'لم يُرسل البلاغ. حاول مجدداً.'));
+          };
+        }
+      };
+    }
     const label = add(page, 'label', tr('Nachricht an Maxi', 'رسالة إلى ماكسي'));
     const input = add(label, 'textarea', '');
     input.maxLength = 1000;
@@ -123,7 +173,11 @@
     // Keeps the order of the conversation: the finished turn moves up into the log.
     function flush() {
       if (question.textContent) add(log, 'div', question.textContent, 'wai-q');
-      if (answer.textContent) note(answer.textContent);
+      if (answer.textContent) {
+        note(answer.textContent);
+        reportable(add(log, 'div', '', 'wai-flag'), question.textContent, answer.textContent);
+      }
+      flag.replaceChildren();
       question.textContent = answer.textContent = '';
       question.hidden = true;
     }
@@ -213,6 +267,7 @@
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     let active = true, controller, pending, canRetry = false;
+    const turns = []; // earlier turns of this page, memory only
     const same = () =>
       active && session === owner && owner.authId === uid &&
       owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true &&
@@ -256,23 +311,22 @@
       controller = null;
       pending = null;
       input.value = '';
+      turns.length = 0;
       clearTimeout(micTimer);
       if (recorder) {
         stopTracks(recorder.stream);
         recorder.ondataavailable = recorder.onstop = null;
         recorder = null;
       }
-      mic.onclick = talk.onclick = mute.onclick = null;
       hangUp();
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
-      for (const el of [answer, status, usage, question, mic, talk, mute, ...log.children]) el.textContent = '';
+      for (const el of [answer, status, usage, question, flag, badge, hint, mic, talk, mute, ...log.children]) el.textContent = '';
       log.replaceChildren();
-      for (const el of [stop, retry]) el.onclick = null;
+      for (const el of page.querySelectorAll('button')) el.onclick = null;
       page.onsubmit = null;
       // no text stays behind on logout or workshop change
       for (const el of persona.querySelectorAll('strong, button')) el.textContent = '';
-      for (const [, pick] of faces) pick.onclick = null;
-      persona.replaceChildren();
+      for (const el of [flag, log, persona]) el.replaceChildren();
       page.replaceChildren();
       observer.disconnect();
       W.removeEventListener('offline', cancel);
@@ -345,8 +399,9 @@
           status.textContent = errors[code] || (pending ? unclear : unavailable);
           return;
         }
-        if (data?.mode !== 'mock' || data.request_id !== body.request_id || !data.quota) throw Error();
+        if (!['mock', 'live'].includes(data?.mode) || data.request_id !== body.request_id || !data.quota) throw Error();
         const q = data.quota;
+        setMode(data.mode === 'live');
         usage.textContent = tr('Monat · Nachrichten', 'رسائل الشهر') + ' ' + q.used + ' / ' + q.limit +
           (q.percent >= 70 ? ' · ' + tr('Auslastung', 'الاستهلاك') + ' ' + q.percent + '%' : '');
         status.textContent = tr('Verbunden', 'متصل');
@@ -354,6 +409,8 @@
           if (typeof data.answer !== 'string') throw Error();
           answer.textContent = data.answer;
           speak(data.answer);
+          reportable(flag, pending.message, data.answer);
+          if (data.mode === 'live') turns.push({ q: pending.message, a: data.answer });
           input.value = '';
           pending = null;
         } else if (action === 'status') {
@@ -393,7 +450,11 @@
         status.textContent = invalid;
         return;
       }
-      pending = { message, lang, request_id: crypto.randomUUID() };
+      // The server accepts six earlier turns and a small request. The oldest go first.
+      while (turns.length > 6 || new TextEncoder().encode(JSON.stringify([message, turns])).length > 5000) {
+        if (!turns.shift()) break;
+      }
+      pending = { message, lang, request_id: crypto.randomUUID(), ...(turns.length ? { history: [...turns] } : {}) };
       flush();
       question.textContent = message;
       question.hidden = false;

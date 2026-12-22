@@ -371,3 +371,87 @@ test('verified endpoint throttle fails closed before any ledger access', async (
     assert.deepEqual(f.events, []);
   }
 });
+
+const reply = (text = 'Guten Tag', extra = {}) => ({
+  status: 'completed',
+  output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text }] }],
+  usage: { input_tokens: 400, output_tokens: 100 },
+  ...extra,
+});
+test('live: one provider call, charged with list price and cache margin, mode visible', async () => {
+  const sent = [];
+  const f = fixture({ model: 'gpt-6.1-terra', live: (b) => (sent.push(b), reply()) });
+  const history = [{ q: 'Was ist ein Querlenker?', a: 'Ein Teil 1234567 der Achse.' }];
+  const r = await f.send({ ...body, history });
+  assert.equal(r.status, 200);
+  const data = await r.json();
+  assert.deepEqual([data.mode, data.answer, data.evidence], ['live', 'Guten Tag', []]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].store, false);
+  assert.equal(sent[0].tools, undefined);
+  assert.deepEqual(sent[0].input.map((i) => i.role), ['user', 'assistant', 'user']);
+  assert.deepEqual(f.events.filter((e) => e[0] === 'settle'), [['settle', 1000]]);
+  assert.ok(f.events[0][1].amount >= cost('gpt-6.1-terra', 8192, 1000));
+});
+test('live: refused costs nothing, lost or odd answers keep the full reservation', async () => {
+  const cases = [
+    [() => ({ refused: 429 }), 0],
+    [() => Promise.reject(Error('network')), null],
+    [() => ({}), null],
+    [() => reply('x', { status: 'failed' }), 1000],
+    [() => reply(' '), 1000],
+    [() => reply('ä'.repeat(3001)), 1000],
+  ];
+  for (const [live, amount] of cases) {
+    const f = fixture({ model: 'gpt-6.1-terra', live });
+    assert.equal((await f.send()).status, 503);
+    assert.deepEqual(f.events.at(-1), ['settle', amount]);
+  }
+  const f = fixture({
+    live: () => reply('Teil', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
+  });
+  assert.equal((await (await f.send()).json()).answer, 'Teil …');
+});
+test('live: history is bounded and checked, oldest turns are dropped, instructions fit', async () => {
+  const turn = (q = 'Frage', a = 'Antwort') => ({ q, a });
+  for (
+    const history of [
+      'x',
+      Array(7).fill(turn()),
+      [{ q: 'x' }],
+      [{ ...turn(), role: 'system' }],
+      [turn('mail@example.invalid')],
+      [turn(' ')],
+      [turn('x', 'y'.repeat(6001))],
+    ]
+  ) {
+    const f = fixture({ live: () => reply() });
+    assert.equal((await f.send({ ...body, history })).status, 400);
+    assert.deepEqual(f.events, []);
+  }
+  for (const lang of ['de', 'ar']) {
+    const sent = [];
+    const f = fixture({ live: (b) => (sent.push(b), reply()) });
+    const history = Array.from({ length: 6 }, (_, i) => turn('Frage ' + i, 'a'.repeat(1500)));
+    assert.equal((await f.send({ ...body, lang, message: 'ع'.repeat(1000), history })).status, 200);
+    assert.ok(new TextEncoder().encode(JSON.stringify(sent[0])).length <= 6144);
+    assert.ok(sent[0].input.length < 13 && sent[0].input.length >= 1);
+    assert.equal(sent[0].input.at(-1).content, 'ع'.repeat(1000));
+  }
+});
+test('provider: fixed address, no redirect, key only in the header', async () => {
+  const { provider } = await import('../../supabase/functions/werkstatt-ai/provider.mjs');
+  const calls = [];
+  const call = provider('synthetic', (url, init) => (calls.push([url, init]), Response.json({ ok: 1 })));
+  assert.deepEqual(await call({ a: 1 }, null), { ok: 1 });
+  const [url, init] = calls[0];
+  assert.equal(url, 'https://api.openai.com/v1/responses');
+  assert.deepEqual([init.redirect, init.credentials, init.body], ['error', 'omit', '{"a":1}']);
+  assert.equal(init.headers.Authorization, 'Bearer synthetic');
+  for (const status of [400, 401, 403, 404, 429]) {
+    assert.deepEqual(await provider('k', () => new Response('x', { status }))({}, null), { refused: status });
+  }
+  for (const status of [201, 500, 503]) {
+    await assert.rejects(provider('k', () => new Response('x', { status }))({}, null), /UNAVAILABLE/);
+  }
+});

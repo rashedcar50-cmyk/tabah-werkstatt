@@ -132,6 +132,25 @@
   border-color: var(--pri);
   box-shadow: 0 0 0 2px var(--pri);
 }
+.wai-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .8rem;
+  font-size: .85rem;
+}
+.wai-flag:empty {
+  display: none;
+}
+#content .wai .wai-flag button {
+  min-height: 2rem;
+  padding: .2rem .4rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* Maxi button next to the workshop name, on every page. */
 .maxi-btn {
   flex: none;

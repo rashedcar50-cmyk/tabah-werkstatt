@@ -62,13 +62,17 @@ const fs = require('node:fs');
               return { data: { subscription: { unsubscribe() {} } } };
             },
           },
+          rpc: async (name, args) => {
+            globalThis.reports = [...(globalThis.reports ?? []), [name, args]];
+            return { data: globalThis.reportResult ?? 'ok', error: null };
+          },
           functions: {
             async invoke(name, { body, headers }) {
               if (name !== 'werkstatt-ai' || headers.Authorization !== 'Bearer synthetic') throw Error();
               globalThis.calls.push(body);
               const data = {
                 request_id: body.request_id,
-                mode: 'mock',
+                mode: globalThis.mode ?? 'mock',
                 quota: { used: 1, limit: 10, percent: 10 },
                 answer: '<img src=x onerror=alert()>',
                 state: 'missing',
@@ -109,6 +113,18 @@ const fs = require('node:fs');
       await send.click();
       await page.waitForFunction(() => document.querySelector('output').textContent.includes('<img'));
       assert.equal(await page.locator('output img').count(), 0);
+      // Report the answer inside the page: first a refused, then an accepted report.
+      await page.evaluate(() => globalThis.reportResult = 'limit');
+      await page.locator('.wai-flag button').first().click();
+      await page.locator('.wai-flag button').nth(1).click();
+      await page.waitForFunction(() => document.querySelector('.wai-flag span') && document.querySelector('.wai-flag button'));
+      await page.evaluate(() => globalThis.reportResult = 'ok');
+      await page.locator('.wai-flag button').first().click();
+      await page.locator('.wai-flag button').first().click();
+      await page.waitForFunction(() => document.querySelector('.wai-flag span') && !document.querySelector('.wai-flag button'));
+      assert.deepEqual(await page.evaluate(() => globalThis.reports), ['wrong', 'offensive'].map((r) => ['wai_report_v1', {
+        p_company: 'a', p_reason: r, p_question: 'Test', p_answer: '<img src=x onerror=alert()>',
+      }]));
       await page.context().setOffline(true);
       await page.waitForFunction(() => document.querySelector('.wai footer button').disabled);
       await page.context().setOffline(false);
