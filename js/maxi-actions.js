@@ -22,6 +22,9 @@
     labor_cost: { section: 'repairs' },
     report: { section: 'reports' },
     parts_search: { section: 'ttKatalog', leave: true },
+    // The mechanic's helper (js/maxi-diagnose.js). Saving a diagnosis note is open to everyone who works on orders.
+    diagnose: { section: 'repairs' },
+    diagnosis_save: { section: 'repairs', write: true, staff: true },
   };
   const text = {
     de: {
@@ -44,7 +47,8 @@
       t_customer_create: 'Neuen Kunden anlegen?', t_appointment_create: 'Termin eintragen?',
       t_repair_create: 'Auftrag anlegen?', t_repair_status: 'Status des Auftrags ändern?',
       t_estimate_create: 'Kostenvoranschlag anlegen?', t_invoice_prepare: 'Rechnung zum Prüfen vorbereiten?',
-      t_parts_search: 'Teilekatalog für dieses Fahrzeug öffnen?',
+      t_parts_search: 'Teilekatalog für dieses Fahrzeug öffnen?', t_diagnosis_save: 'Diagnose im Auftrag speichern?',
+      codes: 'Fehlercodes', diagKeep: 'Wird beim Auftrag auf diesem Gerät gespeichert. Für alle Geräte der Werkstatt braucht es eine Erweiterung der Datenbank.',
       leave: 'Dabei wird diese Seite verlassen und das Gespräch endet.',
       review: 'Die Rechnung wird nur vorbereitet. Ausgestellt wird sie erst von Ihnen.',
       done: 'Erledigt: {0}', practice: 'Probe, nichts gespeichert: {0}',
@@ -74,7 +78,8 @@
       t_customer_create: 'أضيف زبون جديد؟', t_appointment_create: 'أسجّل الموعد؟',
       t_repair_create: 'أفتح أمر إصلاح؟', t_repair_status: 'أغيّر حالة الأمر؟',
       t_estimate_create: 'أعمل عرض سعر؟', t_invoice_prepare: 'أجهّز الفاتورة للمراجعة؟',
-      t_parts_search: 'أفتح كتالوج القطع لهالسيارة؟',
+      t_parts_search: 'أفتح كتالوج القطع لهالسيارة؟', t_diagnosis_save: 'أحفظ التشخيص بأمر الإصلاح؟',
+      codes: 'الأكواد', diagKeep: 'بينحفظ مع الأمر على هالجهاز. ليظهر على كل أجهزة الورشة لازم توسعة بقاعدة البيانات.',
       leave: 'رح تطلع من هالصفحة وتنتهي المحادثة.',
       review: 'الفاتورة بتتجهّز بس. الإصدار بيضل بإيدك.',
       done: 'تم: {0}', practice: 'تجربة، ما انحفظ شي: {0}',
@@ -104,7 +109,8 @@
       t_customer_create: 'Create the new customer?', t_appointment_create: 'Enter the appointment?',
       t_repair_create: 'Open a repair order?', t_repair_status: 'Change the order status?',
       t_estimate_create: 'Create the estimate?', t_invoice_prepare: 'Prepare the invoice for review?',
-      t_parts_search: 'Open the parts catalogue for this vehicle?',
+      t_parts_search: 'Open the parts catalogue for this vehicle?', t_diagnosis_save: 'Save the diagnosis in the repair order?',
+      codes: 'Codes', diagKeep: 'Saved with the order on this device. Showing it on all devices of the workshop needs a database extension.',
       leave: 'This leaves the page and ends the conversation.',
       review: 'The invoice is only prepared. You issue it yourself.',
       done: 'Done: {0}', practice: 'Practice, nothing saved: {0}',
@@ -185,6 +191,12 @@
     const vehicleId = vehicle?.id || '', t = when(low, today);
     const hours = low.match(/(\d+(?:[.,]\d+)?)\s*(?:stunden|stunde|std\b|h\b|hours?|ساعات|ساعة)/);
     const status = statusWords.find(([, re]) => re.test(low))?.[0];
+    // Trouble codes win over everything else: "P0171 HH-AB 123 STFT +15".
+    const D = W.WP.MaxiDiagnose, codes = D ? D.readCodes(raw) : [];
+    if (codes.length) return { tool: 'diagnose', args: { codes, vehicleId, text: raw.slice(0, 500) } };
+    if (D && !has('repair') && /fehlercode|fehlerspeicher|\bdtc\b|diagnos|fault code|trouble code|تشخيص|كود عطل|أكواد|اكواد/.test(low)) {
+      return { tool: 'diagnose', args: { codes: [], vehicleId, text: raw.slice(0, 500) } };
+    }
     if (hours && has('labor') && !has('estimate')) return { tool: 'labor_cost', args: { hours: num(hours[1]) } };
     if (has('report')) {
       const period = /jahr|year|سنة/.test(low) ? 'year' : /letzt|vorig|last|الماضي|السابق/.test(low) ? 'last' : 'month';
@@ -241,7 +253,8 @@
     return [from, to, from.slice(5, 7) + '/' + from.slice(0, 4)];
   }
   const within = (date, from, to) => String(date || '').slice(0, 10) >= from && String(date || '').slice(0, 10) <= to;
-  const allowed = (tool, ctx) => !!tools[tool] && ctx.can(tools[tool].section) === true && (!tools[tool].write || ctx.canEdit === true);
+  const allowed = (tool, ctx) =>
+    !!tools[tool] && ctx.can(tools[tool].section) === true && (!tools[tool].write || tools[tool].staff === true || ctx.canEdit === true);
   // ---- plan: reads only. Returns an answer, a question back, or a card the user must confirm. ----
   function planRaw(intent, ctx) {
     const p = pack(ctx.lang), a = intent.args || {}, tool = intent.tool, rows = (n) => ctx.store.rows(n);
@@ -338,6 +351,21 @@
       case 'parts_search':
         if (!vehicle) return ask(p.needVehicle);
         return card([[p.vehicle, label(vehicle)]], p.leave);
+      case 'diagnose': {
+        const D = W.WP.MaxiDiagnose;
+        if (!a.codes.length) return ask(D.text(ctx.lang).needCodes);
+        const d = D.analyse({ codes: a.codes, text: a.text, vehicle, lang: ctx.lang });
+        const out = say(D.report(d, ctx.lang, { tecrmi: ctx.tecrmi === true }));
+        out.say = [...d.known.map((k) => k.meaning), d.causes[0]?.text || ''].filter(Boolean).join('. ');
+        const r = vehicle && rows('repairs').filter((x) => x.vehicleId === vehicle.id && open(x)).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+        if (r) out.follow = { tool: 'diagnosis_save', args: { vehicleId: vehicle.id, repairId: r.id, entry: D.summary(d, ctx.lang) } };
+        return out;
+      }
+      case 'diagnosis_save': {
+        const r = rows('repairs').find((x) => x.id === a.repairId);
+        if (!r || !a.entry || !Array.isArray(a.entry.codes)) return say(p.needRepair);
+        return card([[p.vehicle, label(vehicle)], [p.order, r.complaint || r.number || ''], [p.codes, a.entry.codes.join(' ')]], p.diagKeep);
+      }
     }
     return null;
   }
@@ -387,6 +415,12 @@
         if (!vehicle) return { ok: false, text: p.needVehicle };
         ctx.store.catalogue(vehicle.id);
         return done(label(vehicle));
+      case 'diagnosis_save': {
+        if (!rows('repairs').some((x) => x.id === a.repairId) || !a.entry) return { ok: false, text: p.needRepair };
+        const e = a.entry;
+        ctx.store.diagnosis({ id: ctx.newId('dg'), companyId: ctx.companyId, repairId: a.repairId, at: ctx.now, by: ctx.userName, codes: e.codes, meanings: e.meanings, causes: e.causes, confidence: e.confidence, source: e.source });
+        return done(p.codes + ' ' + e.codes.join(' '));
+      }
     }
     return { ok: false, text: p.denied };
   }

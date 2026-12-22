@@ -44,7 +44,7 @@ const fs = require('node:fs');
         Object.assign(globalThis.db, {
           customers: [{ id: 'c1', companyId: 'a', name: 'Max Muster', phone: '0160 1112223' }, { id: 'c9', companyId: 'b', name: 'Fremd Kunde', phone: '0170 9998887' }],
           vehicles: [{ id: 'v1', companyId: 'a', customerId: 'c1', plate: 'HH-AB 123', make: 'VW', model: 'Golf' }, { id: 'v9', companyId: 'b', customerId: 'c9', plate: 'B-ZZ 999', make: 'BMW', model: '3' }],
-          repairs: [{ id: 'r9', companyId: 'b', vehicleId: 'v9', status: 'working', complaint: 'Fremd' }],
+          repairs: [{ id: 'r1', companyId: 'a', vehicleId: 'v1', status: 'working', complaint: 'Ruckelt', date: '2026-12-20' }, { id: 'r9', companyId: 'b', vehicleId: 'v9', status: 'working', complaint: 'Fremd' }],
           appointments: [],
         });
         globalThis.audits = [];
@@ -133,6 +133,7 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/workshop-features.js' });
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
+      await page.addScriptTag({ path: 'js/maxi-diagnose.js' });
       await page.addScriptTag({ path: 'js/maxi-actions.js' });
       await page.addScriptTag({ path: 'js/werkstatt-ai.js' });
       assert.equal(await page.evaluate(() => roleCan('werkstattai')), false);
@@ -372,6 +373,7 @@ const fs = require('node:fs');
       assert.match(await page.locator('.wai-doc').getAttribute('href'), /^blob:/);
       await files.setInputFiles({ name: 'x.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') });
       assert.equal(await page.locator('.wai-pic, .wai-doc').count(), 2);
+      const attached = await page.locator('.wai-pic, .wai-doc').count();
       // ---- Commands: on the device, a card before every write, practice mode first ----
       const counts = () => page.evaluate(() => [calls.length, db.customers.length, db.appointments.length, audits.length]);
       const order = async (text) => {
@@ -409,6 +411,26 @@ const fs = require('node:fs');
       assert.equal(await page.locator('.wai-confirm').count(), cards);
       assert.equal(await page.evaluate(() => db.appointments.length), 1);
       assert.ok(!(await page.locator('.wai-log').innerText()).includes('Fremd'));
+      // ---- Mechanic's helper: codes typed or read from a scan-tool file, saved to the order after confirmation ----
+      await order('P0171 P0300 HH-AB 123 STFT +15 LTFT +10');
+      const reportText = await page.locator('.wai-log .wai-a').last().innerText();
+      for (const part of ['P0171', 'P0300', 'SAE J2012', 'TecRMI']) assert.ok(reportText.includes(part), part);
+      assert.ok(!/HH-?AB|123/.test(await page.locator('.wai-log .wai-a').last().locator('a').first().getAttribute('href')), 'no plate in the search link');
+      await page.locator('.wai-log > button').last().click();
+      await page.locator('.wai-confirm button').first().click();
+      assert.deepEqual(
+        await page.evaluate(() => (({ companyId, repairId, codes }) => [db.maxiDiagnosen.length, companyId, repairId, codes.join(' '), audits.at(-1)[0]])(db.maxiDiagnosen[0])),
+        [1, 'a', 'r1', 'P0171 P0300', 'maxi.diagnosis.save'],
+      );
+      await page.evaluate(() => WP.maxiOcr = () => Promise.resolve('ENGINE  DTC 2\n p0420 Catalyst\n P0302 Misfire'));
+      await files.setInputFiles({ name: 'tester2.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+      await page.locator('.wai-log > button').last().click();
+      await page.waitForFunction(() => /P0420[^]*P0302/.test(document.querySelector('.wai-log').textContent));
+      await files.setInputFiles({ name: 'leer.txt', mimeType: 'text/plain', buffer: Buffer.from('nichts') });
+      await page.locator('.wai-log > button').last().click();
+      await page.waitForFunction(() => !document.querySelector('.wai-log > button:disabled'));
+      assert.equal(await page.evaluate(() => [calls.length, db.maxiDiagnosen.length].join()), [start[0], 1].join(), 'diagnosis never calls the server');
+      await page.evaluate(() => delete WP.maxiOcr);
       await page.locator('.wai-mode button').click();
       assert.equal(await page.evaluate(() => db.settings.maxiPractice), true);
       // The chosen person is kept for the next visit of the page.
