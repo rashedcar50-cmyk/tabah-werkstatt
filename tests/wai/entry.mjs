@@ -5,7 +5,7 @@ import { edge } from '../../supabase/functions/werkstatt-ai/entry.ts';
 // Loopback-only Auth stand-in, with a new signing key per run. No project credentials.
 export async function testEntry({ invoke, secret }, actor, rows) {
   const toml = Deno.readTextFileSync('supabase/config.toml');
-  assert.match(toml, /^\[functions\.werkstatt-ai\]\s+verify_jwt\s*=\s*true\s*$/);
+  assert.match(toml, /^\[functions\.werkstatt-ai\]\s+verify_jwt\s*=\s*true\s+\[functions\.maxi-voice\]\s+verify_jwt\s*=\s*true\s*$/);
   const pair = await generateKeyPair('ES256');
   const key = crypto.getRandomValues(new Uint8Array(32));
   const issue = (subject, exp = '1m', signer = key) =>
