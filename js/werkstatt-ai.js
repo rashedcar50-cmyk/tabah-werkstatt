@@ -368,7 +368,7 @@
         if (size > most) break;
         out.unshift(text);
       }
-      return out.join('\n');
+      return out.length ? '(Prices, stock and delivery below are from that moment. For current ones run the command again.)\n' + out.join('\n') : '';
     }
     // For the log of the workshop: one entry per question and answer.
     const keepEntry = (row) => {
@@ -734,6 +734,8 @@
       let data = null, problem = sheetNow && !photo ? 'paperFail' : '', cancelled = false;
       const shown = sheetNow, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: message, answer, sources, photo }));
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
+      const ran = new Set();
+      let early = '';
       for (let round = 0; round < 10 && !problem && !halted; round++) {
         data = null;
         try {
@@ -749,6 +751,22 @@
           break;
         }
         const steps = data.steps || [];
+        // Part offers come first, then Maxi speaks about them: cheapest, difference, advice. In a call the voice does that.
+        const orders = data.commands.filter((c) => !ran.has(c));
+        if (!steps.length && !silent && orders.length && round < 9) {
+          const before = offered, mark = log.children.length;
+          for (const c of orders) {
+            ran.add(c);
+            await carryOut(c);
+            if (!current()) return null;
+          }
+          early += shownSince(mark) + '\n';
+          if (offered !== before && offered.length) {
+            log.append(wait);
+            done.push('command ' + orders.join(' | ') + ' -> ok. Offers on the screen now, answer the user from them (cheapest, differences, advice), do not run the command again:\n' + shownSince(mark));
+            continue;
+          }
+        }
         let failed = false;
         for (const s of steps) {
           if (halted) break;
@@ -780,17 +798,26 @@
       note(text, safe(data.sources));
       reportable(add(log, 'div', '', 'wai-flag'), message, text);
       const mark = log.children.length;
-      for (const command of data.commands) await carryOut(command);
+      for (const command of data.commands) if (!ran.has(command)) await carryOut(command);
       if (!current()) return null;
       // Everything legible on the photo and what the commands showed stays in the memory, not only the short answer.
-      const all = [text, data.facts && '📄 ' + data.facts, shownSince(mark)].filter(Boolean).join('\n');
+      const all = [text, data.facts && '📄 ' + data.facts, early.trim(), shownSince(mark)].filter(Boolean).join('\n');
       entry(all, safe(data.sources));
       turns.push({ q: message.slice(0, 900), a: text.slice(0, 900) });
       log.scrollTop = log.scrollHeight;
       return all;
     }
     // One command in a fixed form, from the photo or from the conversation.
+    let relayed = false;
     function carryOut(text) {
+      relayed = true;
+      try {
+        return perform(text);
+      } finally {
+        relayed = false;
+      }
+    }
+    function perform(text) {
       const pick = text.match(/^\s*bestellen\s*:\s*(.+)/i);
       if (pick) {
         const no = pick[1].toLowerCase().replace(/[^a-z0-9]/g, ''), hit = offered.find((o) => no.includes(o.item.no.toLowerCase().replace(/[^a-z0-9]/g, '')));
@@ -982,7 +1009,7 @@
       if (isLive && intent.tool === 'vehicle_find' && acts.empty(result, lang) && !/\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}/u.test(message)) return false;
       flush();
       const mark = log.children.length;
-      add(log, 'div', message, 'wai-q');
+      if (!relayed) add(log, 'div', message, 'wai-q');
       input.value = '';
       aloud(present(result));
       for (const el of [...log.children].slice(mark)) el.dataset.local = '1';
@@ -1081,13 +1108,22 @@
       if (!WP.MaxiSchein?.wants(message) || !(WP.OCR?.read || WP.maxiPaper)) return false;
       if (!paper && !/schein|zulassung|registration\s+paper|ورق|استمار/i.test(message)) return false;
       flush();
-      add(log, 'div', message, 'wai-q');
+      if (!relayed) add(log, 'div', message, 'wai-q');
       input.value = '';
-      if (!paper) {
+      const none = () => {
         note(T('scheinNoFile'));
         aloud(T('scheinNoFile'));
-      } else return registerPaper().then(() => true);
-      return true;
+        return true;
+      };
+      const go = (f) => {
+        if (!current()) return true;
+        if (!f) return none();
+        paper = lastPaper = f;
+        return registerPaper().then(() => true);
+      };
+      if (paper || lastPaper) return go(paper || lastPaper);
+      // The paper sent in an earlier conversation.
+      return isLive && WP.MaxiLog?.photo ? WP.MaxiLog.photo(company, uid).then(go) : none();
     }
     // ---- Parts by chat (js/maxi-teile.js): Teiltool only, the user picks, a card to confirm, then the order ----
     const shop = WP.MaxiParts;
@@ -1196,7 +1232,7 @@
       if (!want) return false;
       const vehicle = shop.vehicleIn(message, live('vehicles')) || shop.carIn(message) || live('vehicles').find((v) => v.id === lastVehicle);
       flush();
-      add(log, 'div', message, 'wai-q');
+      if (!relayed) add(log, 'div', message, 'wai-q');
       input.value = '';
       if (!vehicle) {
         wanted = want;
@@ -1438,7 +1474,8 @@
         return true;
       };
       if (able && control.first(message)) return operate();
-      const mark = log.children.length, known = message && (paperFlow(message) || partsFlow(message) || command(message));
+      // Without a photo at hand a question about "the paper" goes to the assistant, which remembers it.
+      const mark = log.children.length, known = message && (!(isLive && WP.MaxiLog) && paperFlow(message) || partsFlow(message) || command(message));
       if (known) {
         Promise.resolve(known).then(() => keepEntry({ channel: 'work', question: message, answer: shownSince(mark) }));
         return true;
