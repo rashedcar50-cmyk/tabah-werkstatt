@@ -450,33 +450,31 @@ test('Maxi diagnosis in the action layer: answered on the device, saved only aft
 });
 
 // ---- Maxi packages and sources (stage 4) ----
-test('Maxi packages: prices, month, warnings at 70/90/100, renewal counts once and starts a new month', () => {
+test('Maxi packages: contents, warnings at 70/90/100, the numbers of the server, the next larger package', () => {
   const P = load('../../js/maxi-plans.js');
-  assert.deepEqual(P.order.map((n) => [P.plans[n].net, P.gross(P.plans[n].net)]), [[14.99, 17.84], [24.99, 29.74], [54.99, 65.44]]);
-  assert.deepEqual(['2026-12-22', '2027-01-31', '2028-01-31', '2026-12-31'].map(P.nextMonth), ['2027-01-22', '2027-02-28', '2028-02-29', '2027-01-31']);
+  assert.deepEqual(P.order.map((n) => Object.values(P.plans[n])), [[14.99, 300, false, 0], [24.99, 600, true, 0], [54.99, 600, true, 300]]);
   assert.deepEqual([0, 69, 70, 89, 90, 99, 100, 140].map(P.level), ['ok', 'ok', 'warn70', 'warn70', 'warn90', 'warn90', 'full', 'full']);
-  assert.throws(() => P.renew(null, 'gold', '2026-12-22', 'a'));
-  assert.throws(() => P.renew(null, 'text', '22.12.2026', 'a'));
-  assert.throws(() => P.renew(null, 'text', '2026-12-22', ''));
-  const first = P.renew(null, 'text', '2026-12-22', 'n1');
-  assert.deepEqual(first.invoice, { plan: 'text', net: 14.99, vat: 2.85, gross: 17.84, from: '2026-12-22', to: '2027-01-22' });
-  let s = first.state;
-  for (let i = 0; i < 5; i++) s = P.consume(s, 'messages', 100, '2026-12-23').state;
-  assert.deepEqual([P.usage(s, '2026-12-23').level, P.usage(s, '2026-12-23').meters.messages.used], ['full', 500]);
-  assert.deepEqual(P.consume(s, 'messages', 1, '2026-12-23').reason, 'full');
-  assert.equal(P.consume(s, 'messages', 1, '2026-12-23').state, s, 'a refused use changes nothing');
-  assert.equal(P.consume(first.state, 'images', 1, '2026-12-23').reason, 'notIncluded');
-  assert.equal(P.consume(first.state, 'messages', 1, '2027-01-22').reason, 'expired');
-  assert.equal(P.consume(first.state, 'messages', 1, '2027-01-21').ok, true);
-  assert.equal(P.consume(first.state, 'messages', -5, '2026-12-23').reason, 'input');
-  assert.deepEqual([P.suggest(first.state, '2026-12-23'), P.suggest(s, '2026-12-23'), P.suggest(first.state, '2026-12-23', 'live'), P.suggest(first.state, '2026-12-23', 'images')], [null, 'pro', 'live', 'pro']);
-  // The same renewal number again: no second month, no second invoice. A new number in the same month: allowed.
-  const again = P.renew(s, 'text', '2026-12-24', 'n1');
-  assert.deepEqual([again.repeated, again.invoice, again.state], [true, null, s]);
-  const second = P.renew(s, 'pro', '2026-12-24', 'n2');
-  assert.deepEqual([second.state.plan, second.state.from, second.state.to, second.state.used, second.invoice.gross], ['pro', '2026-12-24', '2027-01-24', {}, 29.74]);
-  assert.equal(P.renew(second.state, 'pro', '2026-12-25', 'n1').repeated, true, 'an old number stays used');
-  assert.equal(P.suggest(P.renew(null, 'live', '2026-12-22', 'x').state, '2026-12-22', 'live'), null);
+  const state = { plan: 'live', from: '2026-12-23T19:00:00Z', to: '2027-01-23T19:00:00Z', open: true, requests: 12, request_limit: 600, seconds: 61, second_limit: 18000 };
+  assert.deepEqual(P.usage(state), { plan: 'live', from: '2026-12-23', to: '2027-01-23', open: true, level: 'ok', meters: { requests: { used: 12, limit: 600, percent: 2, level: 'ok' }, live: { used: 2, limit: 300, percent: 0, level: 'ok' } } });
+  const text = P.usage({ ...state, plan: 'text', requests: 280, request_limit: 300, second_limit: 0 });
+  assert.deepEqual([Object.keys(text.meters), text.level, P.suggest(text)], [['requests'], 'warn90', 'pro']);
+  assert.deepEqual([P.suggest(P.usage(state)), P.suggest(P.usage({ ...state, requests: 600 })), P.usage(null), P.usage({ plan: 'gold' })], [null, null, null, null]);
+});
+test('Maxi parts: the arrival day leaves out weekends, holidays, 24.12. and 31.12.', () => {
+  const K = load('../../js/teile-katalog.js');
+  globalThis.db = { settings: { uiLang: 'de' } };
+  try {
+    const on = (tage, at) => K.statusText({ code: tage > 1 ? 'spaeter' : 'morgen', tage }, new Date(at)).text;
+    assert.deepEqual([
+      on(1, '2026-12-01T10:00'), on(1, '2026-12-01T17:00'), on(1, '2026-12-04T10:00'), on(1, '2026-12-23T10:00'), on(1, '2026-12-23T19:00'),
+      on(1, '2026-12-26T10:00'), on(3, '2026-12-28T09:00'), on(1, '2027-03-25T09:00'), on(1, '2027-05-05T09:00'),
+    ], [
+      'Morgen da', 'Voraussichtlich Donnerstag 03.12.', 'Voraussichtlich Montag 07.12.', 'Voraussichtlich Montag 28.12.', 'Voraussichtlich Dienstag 29.12.',
+      'Voraussichtlich Dienstag 29.12.', 'Voraussichtlich Montag 04.01.', 'Voraussichtlich Dienstag 30.03.', 'Voraussichtlich Freitag 07.05.',
+    ]);
+  } finally {
+    delete globalThis.db;
+  }
 });
 test('Maxi sources: TecRMI stays off until it is switched on, then only the Teiltool server is asked', async () => {
   const Q = load('../../js/maxi-quellen.js');

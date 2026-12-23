@@ -33,9 +33,29 @@
     }
     return {code:'teil', menge:have};
   }
-  function statusText(st){
-    if(st.code==='morgen') return {cls:'ok', text:L('Morgen da','تصل بكرا')};
-    if(st.code==='spaeter') return {cls:'mid', text:L('In '+st.tage+' Werktagen','بعد '+st.tage+' أيام عمل')};
+  // The day a part arrives (owner 23.12.2026: "tomorrow" was wrong before Christmas). Counted in working days Monday to
+  // Friday without the holidays of all German states, 24.12. and 31.12. Orders after 16:00 leave the next working day.
+  function free(d){
+    const y=d.getFullYear(), a=y%19, b=Math.floor(y/100), c=y%100, h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30;
+    const l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7, m=Math.floor((a+11*h+22*l)/451), n=h+l-7*m+114;
+    const easter=Date.UTC(y, Math.floor(n/31)-1, n%31+1), day=Math.round((Date.UTC(y, d.getMonth(), d.getDate())-easter)/864e5);
+    return d.getDay()%6===0 || [-2,1,39,50].includes(day) || ['1.1','1.5','3.10','24.12','25.12','26.12','31.12'].includes(d.getDate()+'.'+(d.getMonth()+1));
+  }
+  function arrival(days, now){
+    const d=new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let left=Math.max(1, Number(days)||1)+(now.getHours()>=16 && !free(d) ? 1 : 0);
+    if(free(d)) left++;                                     // ordered on a free day: handled on the next working day
+    while(left>0){ d.setDate(d.getDate()+1); if(!free(d)) left--; }
+    return d;
+  }
+  function statusText(st, now){
+    now=now||new Date();
+    if(st.code==='morgen' || st.code==='spaeter'){
+      const d=arrival(st.tage, now), next=new Date(now.getFullYear(), now.getMonth(), now.getDate()+1);
+      if(d.getTime()===next.getTime()) return {cls:'ok', text:L('Morgen da','تصل بكرا')};
+      const on=d.toLocaleDateString(lang()==='ar'?'ar-u-nu-latn':'de-DE',{weekday:'long'})+' '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+'.';
+      return {cls:st.code==='morgen'?'ok':'mid', text:L('Voraussichtlich ','متوقع توصل ')+on};
+    }
     if(st.code==='teil') return {cls:'mid', text:L('Nur '+st.menge+' Stück','متوفر '+st.menge+' فقط')};
     return {cls:'no', text:L('Nicht lieferbar','غير متوفرة')};
   }

@@ -16,9 +16,10 @@ export function edge(env: (key: string) => string | undefined, send = fetch) {
     key: env('WAI_FINGERPRINT_KEY'),
     model: env(live ? 'WAI_MODEL' : 'WAI_MOCK_MODEL'),
     ...(ready && secret ? { live: provider(secret, send) } : {}),
-    // Web search and the fast tier are part of the live mode. WAI_WEB=off and WAI_TIER=default switch them off.
+    // Web search is part of the live mode, WAI_WEB=off switches it off. The fast tier costs twice as much, so it
+    // needs WAI_TIER=fast (owner 23.12.2026).
     web: env('WAI_WEB') !== 'off',
-    tier: env('WAI_TIER') === 'default' ? undefined : 'priority',
+    tier: env('WAI_TIER') === 'fast' ? 'priority' : undefined,
     ...(config ? transport(config, send) : {}),
   });
 }

@@ -470,7 +470,7 @@
 #maxiDock .wai > :not(label, footer) { grid-column: 1 / -1; }
 #maxiDock .wai-voice { flex-wrap: nowrap; overflow-x: auto; }
 #maxiDock .wai-voice .btn { flex: none; font-size: .86rem; }
-#maxiDock .wai > :not(.wai-dockbar, .wai-log, .wai-q, output, .wai-refs, label, footer, .wai-voice, .wai-sheet, [role='status']) { display: none !important; }
+#maxiDock .wai > :not(.wai-dockbar, .wai-log, .wai-q, output, .wai-refs, label, footer, .wai-voice, .wai-hold, .wai-sheet, [role='status']) { display: none !important; }
 #maxiDock .wai-dockbar {
   order: -1;
   display: flex;
@@ -518,3 +518,15 @@ body.maxi-beside .modal-back { padding-bottom: 55vh; }
   justify-self: center;
   opacity: .7;
 }
+/* Loud workshop: held while speaking. */
+:is(#content, #maxiDock) .wai .wai-hold {
+  min-height: 4rem;
+  width: 100%;
+  font-size: 1.1rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.wai .wai-hold[hidden] { display: none !important; }
+:is(#content, #maxiDock) .wai .wai-hold.wai-held { background: #dc2626; border-color: #dc2626; }

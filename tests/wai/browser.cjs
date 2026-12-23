@@ -110,6 +110,7 @@ const fs = require('node:fs');
             },
           },
           rpc: (name, args) => {
+            if (name === 'maxi_package') return Promise.resolve({ data: globalThis.packState ?? null, error: null });
             globalThis.reports = [...(globalThis.reports ?? []), [name, args]];
             return { data: globalThis.reportResult ?? 'ok', error: null };
           },
@@ -451,17 +452,11 @@ const fs = require('node:fs');
       await page.evaluate(() => delete WP.maxiOcr);
       await page.locator('.wai-mode button').first().click();
       assert.equal(await page.evaluate(() => db.settings.maxiPractice), true);
-      // ---- Packages: the rules in a simulation, nothing sent, nothing stored ----
+      // ---- Packages: what they hold, the numbers come from the server ----
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plan').count(), 3);
-      const priced = (await page.locator('.wai-plan').nth(1).innerText()).replace(/\p{Cf}/gu, '');
-      assert.ok(priced.includes('24,99 € netto') && !priced.includes('29,74'), priced);
-      await page.locator('.wai-plan button').first().click();
-      assert.ok((await page.locator('.wai-plan').last().innerText()).includes('2027-01-22'));
-      for (let i = 0; i < 6; i++) await page.locator('.wai-plan').last().locator('button').click();
-      assert.deepEqual(await page.locator('.wai-plan').last().evaluate((el) => [el.dataset.level, el.textContent.includes('500 / 500')]), ['full', true]);
-      await page.locator('.wai-plan button').first().click();
-      assert.deepEqual(await page.locator('.wai-plan').last().evaluate((el) => [el.dataset.level, el.textContent.includes('0 / 500')]), ['ok', true]);
+      const priced = (await page.locator('.wai-plan').nth(2).innerText()).replace(/\p{Cf}/gu, '');
+      assert.ok(priced.includes('54,99 € netto') && priced.includes('600') && priced.includes('300'), priced);
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plans').first().isVisible(), false);
@@ -575,12 +570,30 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.wai-confirm').count(), cardsBefore + 1);
         assert.deepEqual(await page.locator('.wai-confirm').last().locator('input').evaluateAll((l) => l.map((i) => i.value)), ['Karl Karte', '0170 9998887', 'karl@example.org', 'Weg 2, 20095 Hamburg']);
         assert.deepEqual(await page.evaluate(() => { const c = voiceCalls.pop(); return [c.action, c.message, c.file.type, voiceCalls.length]; }), ['look', 'Kunden anlegen', 'image/jpeg', 1]);
+        // Silence: the session rests. Loud workshop: the microphone hears only while the button is held.
+        await page.evaluate(() => event({ type: 'session.paused' }));
+        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'resting');
+        await page.evaluate(() => event({ type: 'session.resumed' }));
+        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'listening');
+        const noise = page.locator('.wai button').filter({ hasText: '🏭' }), hold = page.locator('.wai > .wai-hold'), hears = () => page.evaluate(() => live.tracks.at(-1).enabled);
+        assert.equal(await hold.isVisible(), false);
+        await noise.click();
+        assert.deepEqual([await hold.isVisible(), await hears()], [true, false]);
+        await hold.dispatchEvent('pointerdown', { pointerId: 1 });
+        assert.equal(await hears(), true);
+        await hold.dispatchEvent('pointerup', { pointerId: 1 });
+        await page.waitForFunction(() => live.tracks.at(-1).enabled === false);
+        await noise.click();
+        assert.deepEqual([await hold.isVisible(), await hears()], [false, true]);
+        await page.evaluate(() => { globalThis.packState = { plan: 'live', from: '2026-12-23T18:00:00Z', to: '2027-01-23T18:00:00Z', open: true, requests: 550, request_limit: 600, seconds: 90, second_limit: 18000 }; });
         await page.evaluate(() => event({ type: 'session.usage.updated', usage: { seconds: 42 } }));
         await talkButton.click();
         await page.evaluate(() => event({ type: 'session.closed', usage: { seconds: 43 } }));
         await page.waitForFunction(() => globalThis.voiceCalls.length === 2);
         assert.deepEqual(await page.evaluate(() => [voiceCalls[1].action, voiceCalls[1].seconds, voiceCalls[1].lookups, live.closed, live.tracks.every((t) => t.stopped), voiceCalls[1].request_id === voiceCalls[0].request_id]), ['end', 43, 1, true, true, true]);
         await page.waitForFunction(() => !db.settings.maxiCall);
+        // The end of the call reads the package again: numbers and warning stand above the conversation.
+        await page.waitForFunction(() => /550 \/ 600[^]*2 \/ 300[^]*90 %/.test(document.querySelector('.wai small[data-level=warn90]')?.textContent.replace(/\p{Cf}/gu, '') || ''));
         // The connection drops: one new call by itself, which goes on with the conversation. The next time the user taps.
         const before = await page.evaluate(() => voiceCalls.length);
         const drop = () => { live.pc.connectionState = 'failed'; live.pc.onconnectionstatechange(); };

@@ -104,12 +104,14 @@
     show(WP.maxiFace());
     const hint = add(page, 'small', '');
     // The server says whether a real model answers. Until then it is the simulation.
-    let isLive = false;
+    let isLive = false, pack = null;
     function setMode(live) {
+      const wasLive = isLive;
       isLive = live;
       badge.textContent = T(live ? 'live' : 'mock');
       hint.textContent = T(live ? 'hintLive' : 'hintMock') + (live ? ' ' + T('logNote') : '');
       logButton.hidden = !live;
+      if (live && !wasLive) readPack();
     }
     // Practice mode (default): commands run on a copy of the data and nothing is saved.
     const modeRow = add(page, 'div', '', 'wai-mode');
@@ -215,6 +217,8 @@
     file.type = 'file';
     file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain';
     file.hidden = true;
+    const noise = add(voiceRow, 'button', '🏭 ' + T('noise'), 'btn ghost');
+    noise.hidden = true;
     const sheet = add(page, 'button', T('paperHere'), 'wai-sheet');
     sheet.hidden = true;
     const status = add(page, 'p', '');
@@ -231,6 +235,9 @@
     add(stage, 'strong', 'Maxi · ' + T('live'));
     const stageState = add(stage, 'div', '', 'wai-state');
     stageState.setAttribute('aria-live', 'polite');
+    // Loud workshop: the microphone hears only while one of these is held (js/maxi-live.js).
+    const holds = [add(stage, 'button', '🎤 ' + T('hold'), 'btn primary wai-hold'), add(page, 'button', '🎤 ' + T('hold'), 'btn primary wai-hold')];
+    for (const b of holds) b.hidden = true;
     const mini = add(page, 'button', '', 'wai-mini');
     mini.hidden = true;
     mini.setAttribute('aria-label', T('picture'));
@@ -343,16 +350,23 @@
     // ---- Live conversation and dictation through OpenAI (js/maxi-live.js, supabase/functions/maxi-voice) ----
     // The workshop's ledger keeps a conversation open until its length is reported. If the page disappears in the
     // middle, the note on this device reports it at the next visit.
+    // Refused because of the package: the reason stands in the answer.
+    const packProblem = async (error) => {
+      if (error.context?.status !== 429) return '';
+      const why = await error.context.json?.().catch(() => null);
+      return { PACKAGE_FULL: 'packFull', PACKAGE_MISSING: 'packMissing', PACKAGE_EXPIRED: 'packExpired' }[why?.code] || '';
+    };
     async function voiceCall(body) {
       const { data: auth } = await sb.auth.getSession();
       if (!uid || auth.session?.user?.id !== uid) return { problem: 'relogin' };
       const { data, error } = await sb.functions.invoke('maxi-voice', { body, headers: { Authorization: 'Bearer ' + auth.session.access_token } });
-      if (error) return { problem: { 401: 'relogin', 403: 'denied', 429: 'limit' }[error.context?.status] || 'unavailable' };
+      if (error) return { problem: await packProblem(error) || { 401: 'relogin', 403: 'denied', 429: 'limit' }[error.context?.status] || 'unavailable' };
       return data;
     }
     async function endCall(id, seconds, lookups) {
       const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups }).catch(() => null);
       if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
+      readPack();
     }
     let noted = 0, lostAt = 0, retried = 0;
     const occupied = WP.maxiBusy = () => phone.active() || looking || !!recorder;
@@ -411,9 +425,11 @@
     }
     const phone = WP.MaxiLive.create({
       // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
-      greeting: () => {
+      // When the session rests until somebody speaks, the user has the first word.
+      greeting: (rests) => {
         const recent = memo.length || Date.now() - lastTalk < 18e5, dropped = lostAt && Date.now() - lostAt < 18e5;
         lostAt = 0;
+        if (rests) return 'The user speaks first. Do not greet or introduce yourself, answer at once what the user says.' + (recent ? ' It is the same conversation as in MEMORY, go on with it.' : '');
         if (!recent) return T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)';
         return (dropped ? 'The connection was lost and is back. ' : 'The user comes back to the same conversation. ') +
           'Do not introduce yourself again. Say in one short sentence, in the language of the conversation, what you were just doing together according to MEMORY and go on with it, then listen.';
@@ -505,6 +521,7 @@
       },
     });
     phone.mute(muted);
+    phone.hold(setting('maxiHold') === true);
     async function dictated(blob, seconds) {
       const body = new FormData();
       for (const [k, v] of Object.entries({ action: 'dictate', company_id: company, request_id: crypto.randomUUID(), lang, seconds: String(Math.max(1, Math.round(seconds))) })) body.set(k, v);
@@ -527,6 +544,10 @@
       talk.textContent = T(mode === 'talk' ? 'talkEnd' : 'talk');
       mute.textContent = T(muted ? 'unmute' : 'mute');
       mute.setAttribute('aria-pressed', String(muted));
+      const held = setting('maxiHold') === true;
+      noise.hidden = !isLive;
+      noise.setAttribute('aria-pressed', String(held));
+      for (const b of holds) b.hidden = !(held && phone.active());
       dictate.disabled = mode === 'talk';
       talk.disabled = mode === 'dictate' || !!recorder;
     }
@@ -638,6 +659,30 @@
       phone.mute(muted);
       buttons();
     };
+    noise.onclick = () => {
+      const on = setting('maxiHold') !== true;
+      keep('maxiHold', on);
+      phone.hold(on);
+      note(T(on ? 'noiseOn' : 'noiseOff'));
+      buttons();
+    };
+    for (const b of holds) {
+      let late;
+      b.oncontextmenu = (e) => e.preventDefault();
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        clearTimeout(late);
+        b.setPointerCapture?.(e.pointerId);
+        b.classList.add('wai-held');
+        phone.press(true);
+      };
+      // A moment longer, so that the last word is not cut off.
+      b.onpointerup = b.onpointercancel = () => {
+        b.classList.remove('wai-held');
+        clearTimeout(late);
+        late = setTimeout(() => phone.press(false), 500);
+      };
+    }
     reconnect.onclick = () => voice.reconnect();
     // Pictures and documents of the conversation. They stay on this device and open inside the page.
     clip.onclick = () => file.click();
@@ -793,7 +838,7 @@
         data = null;
         try {
           const body = new FormData();
-          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), memory: memory(9000), done: done.join('\n').slice(-5900) };
+          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), memory: memory(9000), part: round || silent ? '1' : '', done: done.join('\n').slice(-5900) };
           for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
           if (photo) body.set('file', photo, 'papier.jpg');
           data = await voiceCall(body);
@@ -847,6 +892,7 @@
         if (!silent && !cancelled && !input.value) input.value = message;
         return cancelled ? 'The user did not confirm. Nothing more was done.' : null;
       }
+      readPack();
       const text = data.answer || T('stepDone');
       note(text, safe(data.sources));
       reportable(add(log, 'div', '', 'wai-flag'), message, text);
@@ -890,42 +936,44 @@
       return true;
     }
     buttons();
-    // ---- Packages (js/maxi-plans.js): the rules in a simulation, kept in memory. No purchase, nothing on the server ----
+    // ---- Packages (js/maxi-plans.js): what they hold and what this workshop has used, counted by the server ----
     // In Arabic text amounts and dates keep their left-to-right order.
     const ltr = (text) => lang === 'ar' ? '\u2066' + text + '\u2069' : text;
     const packs = WP.MaxiPlans, money = (n) => ltr(n.toFixed(2).replace('.', ',') + ' €');
-    let pack = null;
-    function drawPlans() {
-      const today = call('todayISO') || new Date().toISOString().slice(0, 10);
-      plansBox.replaceChildren();
-      add(plansBox, 'small', T('planNote'));
-      for (const name of packs.order) {
-        const p = packs.plans[name], row = add(plansBox, 'div', '', 'wai-plan');
-        add(row, 'strong', 'Maxi ' + name[0].toUpperCase() + name.slice(1));
-        add(row, 'span', money(p.net) + ' netto · ' + T('perMonth'));
-        add(row, 'span', [[p.messages, 'messages'], [p.dictation, 'dictation'], [p.images, 'images'], [p.live, 'liveMin']]
-          .filter(([n]) => n).map(([n, key]) => n + ' ' + T(key)).join(' · '));
-        add(row, 'button', T(pack && pack.plan === name ? 'renew' : 'choose'), 'btn ghost').onclick = () => {
-          const fresh = !pack;
-          pack = packs.renew(pack, name, today, crypto.randomUUID()).state;
-          drawPlans();
-          if (!fresh) add(plansBox, 'small', T('renewed'));
-        };
+    const packName = (name) => 'Maxi ' + name[0].toUpperCase() + name.slice(1);
+    async function readPack() {
+      try {
+        const { data, error } = await sb.rpc('maxi_package', { p_company: company });
+        if (!current() || error) return;
+        pack = packs.usage(data);
+      } catch {
+        return;
       }
       if (!pack) return;
-      const u = packs.usage(pack, today), state = add(plansBox, 'div', '', 'wai-plan');
-      state.dataset.level = u.level;
-      add(state, 'strong', 'Maxi ' + pack.plan[0].toUpperCase() + pack.plan.slice(1) + ' · ' + T('until') + ' ' + ltr(u.to));
-      for (const [meter, m] of Object.entries(u.meters)) {
-        add(state, 'span', m.used + ' / ' + m.limit + ' ' + T(meter === 'live' ? 'liveMin' : meter) + ' · ' + m.percent + ' %');
+      usage.dataset.level = pack.open ? pack.level : 'full';
+      usage.textContent = packName(pack.plan) + ' · ' + packLines().join(' · ') + warning();
+      if (!plansBox.hidden) drawPlans();
+    }
+    const packLines = () => Object.entries(pack.meters).map(([meter, m]) => ltr(m.used + ' / ' + m.limit) + ' ' + T(meter === 'live' ? 'liveMin' : 'requests'));
+    const warning = () => !pack.open ? ' · ' + T('packExpired') : pack.level === 'ok' ? '' : ' · ' + T(pack.level === 'full' ? 'level100' : pack.level === 'warn90' ? 'level90' : 'level70');
+    function drawPlans() {
+      plansBox.replaceChildren();
+      if (pack) {
+        const state = add(plansBox, 'div', '', 'wai-plan');
+        state.dataset.level = pack.open ? pack.level : 'full';
+        add(state, 'strong', T('packMine') + ' ' + packName(pack.plan) + ' · ' + T('until') + ' ' + ltr(pack.to));
+        for (const line of packLines()) add(state, 'span', line);
+        if (warning()) add(state, 'span', warning().slice(3));
+        const better = packs.suggest(pack);
+        if (better) add(state, 'span', T('upgrade') + ' ' + packName(better));
       }
-      if (u.level !== 'ok') add(state, 'span', T(u.level === 'full' ? 'level100' : u.level === 'warn90' ? 'level90' : 'level70'));
-      const better = packs.suggest(pack, today);
-      if (better) add(state, 'span', T('upgrade') + ' Maxi ' + better[0].toUpperCase() + better.slice(1));
-      add(state, 'button', T('try100'), 'btn ghost').onclick = () => {
-        pack = packs.consume(pack, 'messages', 100, today).state;
-        drawPlans();
-      };
+      for (const name of packs.order) {
+        const p = packs.plans[name], row = add(plansBox, 'div', '', 'wai-plan');
+        add(row, 'strong', packName(name));
+        add(row, 'span', money(p.net) + ' netto · ' + T('perMonth'));
+        add(row, 'span', p.requests + ' ' + T(p.photos ? 'requestsPhoto' : 'requests') + (p.live ? ' · ' + p.live + ' ' + T('liveMin') : ''));
+      }
+      add(plansBox, 'small', T('planNote'));
     }
     // Conversations of the people in this workshop: the owner sees all, everyone else the own ones.
     const boss = () => typeof isWorkshopOwner === 'function' && isWorkshopOwner() === true;
@@ -1481,18 +1529,23 @@
         });
         if (!valid()) return;
         if (error) {
-          const code = error.context?.status;
+          const code = error.context?.status, why = await packProblem(error);
+          if (!valid()) return;
           if (action === 'send' && [400, 401, 403, 429].includes(code)) pending = null;
-          say = status.textContent = errors[code] || (pending ? unclear : unavailable);
+          say = status.textContent = (why && T(why)) || errors[code] || (pending ? unclear : unavailable);
           return;
         }
         if (!['mock', 'live'].includes(data?.mode) || data.request_id !== body.request_id || !data.quota) throw Error();
         const q = data.quota;
         setMode(data.mode === 'live');
+        if (action === 'send') readPack();
+        // Without a package only the money limit of the workshop counts.
         const filled = packs.level(q.percent);
-        usage.dataset.level = filled;
-        usage.textContent = T('month') + ' ' + q.used + ' / ' + q.limit +
-          (filled === 'ok' ? '' : ' · ' + T(filled === 'full' ? 'level100' : filled === 'warn90' ? 'level90' : 'level70'));
+        if (!pack) {
+          usage.dataset.level = filled;
+          usage.textContent = T('month') + ' ' + q.used + ' / ' + q.limit +
+            (filled === 'ok' ? '' : ' · ' + T(filled === 'full' ? 'level100' : filled === 'warn90' ? 'level90' : 'level70'));
+        }
         status.textContent = T('connected');
         if (action === 'send') {
           if (typeof data.answer !== 'string') throw Error();

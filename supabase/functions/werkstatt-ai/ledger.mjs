@@ -8,7 +8,7 @@ export function ledger(actor, hex, invoke) {
     false,
     ['sign'],
   );
-  async function call(op, ctx, lease = null, actual = null) {
+  async function call(op, ctx, lease = null, actual = null, seconds = undefined) {
     if (ctx.user !== actor) throw Error('AUTH');
     const p_body = JSON.stringify({
       v: 1,
@@ -20,6 +20,7 @@ export function ledger(actor, hex, invoke) {
       exp: Math.floor(Date.now() / 1000) + 15,
       lease,
       actual,
+      seconds,
     });
     const mac = await crypto.subtle.sign('HMAC', await key, new TextEncoder().encode(p_body));
     const p_mac = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -37,8 +38,9 @@ export function ledger(actor, hex, invoke) {
       signal?.throwIfAborted();
       return call(lease ? 'reserve' : ctx.id ? 'status' : 'usage', ctx, lease);
     },
-    async settle(ctx, actual) {
-      return (await call('settle', ctx, null, actual)).state;
+    // seconds: length of a conversation, for the package of the workshop (migration 0036).
+    async settle(ctx, actual, seconds) {
+      return (await call('settle', ctx, null, actual, seconds)).state;
     },
   };
 }
