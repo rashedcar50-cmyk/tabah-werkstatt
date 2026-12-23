@@ -104,8 +104,8 @@ function buildDocHTML(type, id){
     // unrelated invoices list instead of the estimates on screen.
     title = t('estimates');
     const rows = companyRows('estimates');
-    body = `<table><thead><tr><th>${t('vehicle')}</th><th>${t('partsCol')}</th><th>${t('laborCol')}</th><th>${t('discount')}</th><th>${t('tax')}</th><th>${t('total')}</th><th>${t('quoteFee')}</th></tr></thead><tbody>` +
-      rows.map(x=>`<tr><td>${esc(vehicleName(x.vehicleId)||'-')}</td><td>${money(x.parts)}</td><td>${money(x.labor)}</td><td>${money(x.discount)}</td><td>${x.tax||0}%</td><td>${money(x.total)}</td><td>${money(x.fee)}</td></tr>`).join('') +
+    body = `<table><thead><tr><th>Nr.</th><th>${t('customer')}</th><th>${t('vehicle')}</th><th>${t('partsCol')}</th><th>${t('laborCol')}</th><th>${t('discount')}</th><th>${t('tax')}</th><th>${t('total')}</th><th>${t('quoteFee')}</th></tr></thead><tbody>` +
+      rows.map(x=>`<tr><td>${esc(x.number||'-')}</td><td>${esc(x.customerId?customerName(x.customerId):'-')}</td><td>${esc(vehicleName(x.vehicleId)||'-')}</td><td>${money(x.parts)}</td><td>${money(x.labor)}</td><td>${money(x.discount)}</td><td>${x.tax||0}%</td><td>${money(x.total)}</td><td>${money(x.fee)}</td></tr>`).join('') +
       `</tbody></table>`;
   } else {
     title = t('report');

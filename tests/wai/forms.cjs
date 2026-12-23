@@ -33,16 +33,65 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         goPage('estimates');
       }, lang);
       const fill = (values) => page.evaluate((values) => { for (const [id, v] of Object.entries(values)) document.getElementById(id).value = v; }, values);
-      await page.evaluate(() => financeModal('estimate'));
-      await fill({ fp: '100,50', fl: '50', fd: '10', ft: '19' });
+      // An estimate is written like an invoice (owner 23.12.2026): customer, vehicle, part number, description, quantity.
+      await page.locator('#add').click();
+      await page.locator('#invRows tr').first().waitFor();
+      assert.deepEqual(await page.evaluate(() => ['pay', 'mdraft', 'mlater'].map((id) => { const el = document.getElementById(id); return !el || el.offsetParent === null; })), [true, true, true], 'no payment and no draft for an estimate');
+      const row = (n, values) => page.evaluate(([n, values]) => {
+        while (document.querySelectorAll('#invRows tr').length <= n) addInvoiceRow({ tax: 19, kind: 'parts' });
+        const tr = document.querySelectorAll('#invRows tr')[n];
+        for (const [k, v] of Object.entries(values)) {
+          const el = tr.querySelector('.c-' + k);
+          el.value = v;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }, [n, values]);
+      await row(0, { sku: '0986494', name: 'Bremsbelagsatz vorne', qty: '2', price: '50,25', kind: 'parts' });
+      await row(1, { name: 'Bremsen erneuern', qty: '1', price: '50', kind: 'labor' });
+      await page.evaluate(() => {
+        const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+        set('fcustName', 'Erika Beispiel');
+        set('fvText', 'B-XY 123');
+        set('fd', '10');
+      });
+      await page.waitForFunction(() => document.getElementById('fv')?.value === 'v1');
+      const before = await page.evaluate(() => [db.invoices.length, db.journal.length]);
       await page.locator('#msave').click();
       await page.waitForFunction(() => db.estimates.length === 1);
-      assert.deepEqual(await page.evaluate(() => (({ parts, labor, discount, net, total }) => [parts, labor, discount, net, total])(db.estimates[0])), [100.5, 50, 10, 140.5, 167.2]);
-      await page.evaluate(() => financeModal('estimate'));
-      await fill({ fp: '1.200,50', fl: '٨٠', fd: '0', ft: '19' });
+      const est = await page.evaluate(() => db.estimates[0]);
+      assert.deepEqual([est.parts, est.labor, est.discount, est.net, est.total, est.lines.length, est.lines[0].sku, est.vehicleId], [100.5, 50, 10, 140.5, 167.2, 2, '0986494', 'v1']);
+      assert.match(est.number, /^KV-2027-0001$/);
+      assert.equal(await page.evaluate(() => db.customers.find((c) => c.id === db.estimates[0].customerId)?.name), 'Erika Beispiel');
+      assert.deepEqual(await page.evaluate(() => [db.invoices.length, db.journal.length]), before, 'an estimate is no invoice and books nothing');
+      // Its sheet: the invoice sheet under another name, with customer, vehicle and every line, without payment lines.
+      const frame = page.frameLocator('.inv-preview-overlay iframe');
+      await frame.locator('.rh-title').waitFor();
+      const sheet = await frame.locator('body').innerText();
+      assert.match(sheet, /Kostenvoranschlag Nr\. KV-2027-0001/);
+      for (const word of ['Erika Beispiel', 'B-XY 123', 'VW', 'Golf', '0986494', 'Bremsbelagsatz vorne', 'Bremsen erneuern', 'Angebotsnummer', 'Gültig bis', '167,20', 'unverbindlich']) assert.ok(sheet.toUpperCase().includes(word.toUpperCase()), word + ' on the sheet: ' + sheet.slice(0, 900));
+      for (const word of ['Rechnungsnummer', 'Rechnung Nr', 'Rechnungsempfänger', 'Bezahlt EUR', 'Fällig am', 'ENTWURF', 'Eigentumsvorbehalt']) assert.ok(!sheet.includes(word), word + ' is not on the sheet');
+      await page.locator('#evpClose').click();
+      assert.equal(await page.evaluate(() => db.invoices.length), before[0], 'the copy for printing is gone');
+      // Open again, change a quantity: the same estimate, the same number.
+      await page.locator('#content button[onclick^="editEstimate"]').first().click();
+      await page.locator('#invRows tr').nth(1).waitFor();
+      await row(1, { qty: '2' });
       await page.locator('#msave').click();
-      await page.waitForFunction(() => db.estimates.length === 2);
-      assert.deepEqual(await page.evaluate(() => [db.estimates[1].parts, db.estimates[1].labor, db.estimates[1].total]), [1200.5, 80, 1523.8]);
+      await page.waitForFunction(() => db.estimates[0].labor === 100);
+      assert.deepEqual(await page.evaluate(() => [db.estimates.length, db.estimates[0].number, db.estimates[0].total]), [1, 'KV-2027-0001', 226.7]);
+      await page.locator('#evpClose').click();
+      // Agreed: the lines open as a new invoice, nothing is issued by that alone.
+      await page.locator('#content button[onclick^="estimateToInvoice"]').first().click();
+      await page.locator('#invRows tr').nth(1).waitFor();
+      assert.deepEqual(await page.evaluate(() => [session.page, collectInvoiceRows().map((l) => l.sku + '|' + l.qty + '|' + l.price).join(), document.getElementById('fd').value, db.invoices.length, !!document.getElementById('mdraft')]), ['invoices', '0986494|2|50.25,|2|50', '10', before[0], true]);
+      await page.evaluate(() => { closeModal(); goPage('estimates'); });
+      // An estimate from before, with two amounts only, opens and prints too. Numbers with a dot for thousands.
+      await page.evaluate(() => { db.estimates.push({ id: 'old', companyId: session.company.id, vehicleId: 'v1', parts: 1200.5, labor: 80, discount: 0, tax: 19, net: 1280.5, total: 1523.8, date: '2026-12-01T10:00:00Z' }); render(); });
+      await page.evaluate(() => previewEstimate('old'));
+      const oldSheet = await page.frameLocator('.inv-preview-overlay iframe').locator('body').innerText();
+      assert.ok(oldSheet.includes('1.523,80') && oldSheet.toUpperCase().includes('ERSATZTEILE') && /Kostenvoranschlag/.test(oldSheet), 'old estimate prints');
+      await page.locator('#evpClose').click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'estimate list fits 390px');
       // Stock: the head names the part, a minimum of 0 does not warn at 1, a new part keeps 12,50 and its minimum 0.
       await page.evaluate(() => goPage('inventory'));
       const head = await page.locator('#content table thead').innerText();
