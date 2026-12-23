@@ -453,7 +453,8 @@ const fs = require('node:fs');
       // ---- Packages: the rules in a simulation, nothing sent, nothing stored ----
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plan').count(), 3);
-      assert.ok((await page.locator('.wai-plan').nth(1).innerText()).includes('24,99 € netto') && !(await page.locator('.wai-plan').nth(1).innerText()).includes('29,74'));
+      const priced = (await page.locator('.wai-plan').nth(1).innerText()).replace(/\p{Cf}/gu, '');
+      assert.ok(priced.includes('24,99 € netto') && !priced.includes('29,74'), priced);
       await page.locator('.wai-plan button').first().click();
       assert.ok((await page.locator('.wai-plan').last().innerText()).includes('2027-01-22'));
       for (let i = 0; i < 6; i++) await page.locator('.wai-plan').last().locator('button').click();
