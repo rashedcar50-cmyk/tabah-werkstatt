@@ -605,6 +605,7 @@ async function loadRepairsFromCloud(pass){
       jobs: r.jobs? (typeof r.jobs==='string'? JSON.parse(r.jobs||'[]'):r.jobs):[],
       parts: r.parts? (typeof r.parts==='string'? JSON.parse(r.parts||'[]'):r.parts):[],
       photos: r.photos? (typeof r.photos==='string'? JSON.parse(r.photos||'[]'):r.photos):[],
+      maxiDiagnosen: Array.isArray(r.maxi_diagnosen)? r.maxi_diagnosen:[],
       createdBy:r.created_by||'', updatedBy:r.updated_by||''
     })));
     linkRepairInvoices();
@@ -618,6 +619,7 @@ async function upsertRepairCloud(r){
     const vehicleCloudId = await resolveCloudId('vehicles', r.vehicleId, upsertVehicleCloud);
     const sent=captureSyncBase('repairs',r);
     const row={company_id:r.companyId||'de',vehicle_id:vehicleCloudId!=null?String(vehicleCloudId):'',description:r.description||'',complaint:r.complaint||'',tech:r.tech||'',hours:Number(r.hours||0),status:r.status||'',km:Number(r.km||0)||null,fuel:r.fuel||'',jobs:JSON.stringify(r.jobs||[]),parts:JSON.stringify(r.parts||[]),photos:JSON.stringify((r.photos||[]).map(x=>({kind:x.kind,url:x.url}))),repair_date:r.date||new Date().toISOString().slice(0,10)};
+    if(Array.isArray(r.maxiDiagnosen) && r.maxiDiagnosen.length) row.maxi_diagnosen=r.maxiDiagnosen;   // Maxi's diagnosis notes (0033)
     if(r.cloudId){
       if(sent && syncBase('repairs',r)?.parts===sent.parts) delete row.parts;
       const {error}=await sb.from('repairs').update(row).eq('id',r.cloudId).eq('company_id',row.company_id);

@@ -93,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 31);
+  assert.equal(files.length, 33);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -241,6 +241,11 @@ try {
   );
   console.log('0030 pinned policy set, refused extra policy, single expiry index, unchanged role links OK');
   await setup.unsafe(await migration('0031_werkstatt_ai_report'));
+  await setup.unsafe(await migration('0032_werkstatt_ai_web'));
+  // A second run finds another body and changes nothing.
+  await assert.rejects(setup.unsafe(await migration('0032_werkstatt_ai_web')), /not the version of 0030/);
+  await setup.unsafe('rollback');
+  await setup.unsafe(await migration('0033_repair_diagnoses'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -252,7 +257,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0031 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0033 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -659,6 +664,25 @@ try {
   await testInvariants({ host, sql, setup, restricted, db, invoke, secret, lease, reserve, ctx, actor, people });
   await reset();
   await testEntry({ invoke, secret }, actor, rows);
+  // 0032: the web search has its own price, only for its model, and only the exact amount.
+  await reset();
+  const web = { ...lease, model: 'gpt-6.1-terra', tariff: 'web-2026-12-23-v1', amount: 150000 };
+  await sql`update werkstatt_ai_private.budget set cap=200000`;
+  for (const bad of [{ ...web, amount: 149999 }, { ...web, amount: 26384 }, { ...web, model: 'gpt-6-luna' }, { ...web, tariff: 'x' }, { ...web, tariff: lease.tariff }]) {
+    await assert.rejects(db.access(ctx(), bad), /UNAVAILABLE/);
+  }
+  const paid = ctx();
+  assert.equal((await db.access(paid, web)).state, 'new');
+  assert.equal((await db.access(ctx(), web)).code, 'LIMIT');
+  assert.equal(await db.settle(paid, 58000), 'settled');
+  assert.equal((await db.access(ctx(), { ...lease })).state, 'new');
+  assert.equal((await rows()).find((r) => r.request_id === paid.id).actual, 58000);
+  console.log('0032 web search: own reservation, exact amount, own model, budget limit OK');
+  // 0033: the notes are a list of limited size.
+  await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
+  await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');
+  await sql`delete from public.repairs where company_id='a' and maxi_diagnosen<>'[]'`;
+  await reset();
   // 0031: reports from inside the app.
   const report = (user, company = 'a', reason = 'wrong', question = 'Frage', answer = 'Antwort') =>
     sql.begin(async (tx) => {

@@ -116,7 +116,9 @@
       "knownCustomer": "Bekannter Kunde",
       "newVehicle": "Neues Fahrzeug",
       "knownVehicle": "Fahrzeug bekannt (gleiche FIN): wird aktualisiert",
-      "scheinPractice": "Probemodus: Es wurde nichts gespeichert."
+      "scheinPractice": "Probemodus: Es wurde nichts gespeichert.",
+      "sources": "Quellen",
+      "webAsk": "Suche im Internet nach diesem Fehler, seinen Ursachen, Prüfschritten und passenden Videos:"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -231,7 +233,9 @@
       "knownCustomer": "زبون موجود",
       "newVehicle": "سيارة جديدة",
       "knownVehicle": "السيارة موجودة (نفس رقم الهيكل): بتتحدّث",
-      "scheinPractice": "وضع التجربة: ما انحفظ شي."
+      "scheinPractice": "وضع التجربة: ما انحفظ شي.",
+      "sources": "المصادر",
+      "webAsk": "دوّر بالإنترنت على هالعطل وأسبابه وطرق فحصه وفيديوهات مناسبة:"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -346,7 +350,9 @@
       "knownCustomer": "Known customer",
       "newVehicle": "New vehicle",
       "knownVehicle": "Vehicle known (same VIN): will be updated",
-      "scheinPractice": "Practice mode: nothing was saved."
+      "scheinPractice": "Practice mode: nothing was saved.",
+      "sources": "Sources",
+      "webAsk": "Search the web for this fault, its causes, test steps and fitting videos:"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -461,7 +467,9 @@
       "knownCustomer": "Kayıtlı müşteri",
       "newVehicle": "Yeni araç",
       "knownVehicle": "Araç zaten kayıtlı (aynı şasi numarası). Bilgileri güncellenecek.",
-      "scheinPractice": "Deneme modu: hiçbir şey kaydedilmedi."
+      "scheinPractice": "Deneme modu: hiçbir şey kaydedilmedi.",
+      "sources": "Kaynaklar",
+      "webAsk": "Bu arızayı, nedenlerini, test adımlarını ve uygun videoları internette ara:"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -576,7 +584,9 @@
       "knownCustomer": "Postojeći kupac",
       "newVehicle": "Novo vozilo",
       "knownVehicle": "Vozilo je već uneto (isti VIN). Podaci će biti ažurirani.",
-      "scheinPractice": "Probni režim: ništa nije sačuvano."
+      "scheinPractice": "Probni režim: ništa nije sačuvano.",
+      "sources": "Izvori",
+      "webAsk": "Potraži na internetu ovaj kvar, uzroke, korake provere i odgovarajuće snimke:"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -691,7 +701,9 @@
       "knownCustomer": "Существующий клиент",
       "newVehicle": "Новый автомобиль",
       "knownVehicle": "Автомобиль с таким VIN уже есть. Его данные будут обновлены.",
-      "scheinPractice": "Пробный режим: ничего не сохранено."
+      "scheinPractice": "Пробный режим: ничего не сохранено.",
+      "sources": "Источники",
+      "webAsk": "Найди в интернете эту неисправность, причины, шаги проверки и подходящие видео:"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -806,7 +818,9 @@
       "knownCustomer": "Istniejący klient",
       "newVehicle": "Nowy pojazd",
       "knownVehicle": "Pojazd jest już w bazie (ten sam VIN). Jego dane zostaną zaktualizowane.",
-      "scheinPractice": "Tryb próbny: nic nie zapisano."
+      "scheinPractice": "Tryb próbny: nic nie zapisano.",
+      "sources": "Źródła",
+      "webAsk": "Wyszukaj w internecie tę usterkę, przyczyny, kroki sprawdzenia i pasujące filmy:"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -921,7 +935,9 @@
       "knownCustomer": "Cliente existente",
       "newVehicle": "Vehículo nuevo",
       "knownVehicle": "Ya existe un vehículo con el mismo VIN. Se actualizarán sus datos.",
-      "scheinPractice": "Modo de prueba: no se ha guardado nada."
+      "scheinPractice": "Modo de prueba: no se ha guardado nada.",
+      "sources": "Fuentes",
+      "webAsk": "Busca en internet esta avería, sus causas, los pasos de prueba y vídeos adecuados:"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

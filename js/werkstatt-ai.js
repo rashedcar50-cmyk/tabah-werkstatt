@@ -49,13 +49,15 @@
       return el;
     }
     // Text with links the user can open. Only https, always in a new tab.
-    function fill(el, text) {
+    // [1] in the text is a source of the web search and opens it.
+    function fill(el, text, sources = []) {
       el.replaceChildren();
-      for (const part of String(text).split(/(https:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]])/)) {
+      for (const part of String(text).split(/(https:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]]|\[\d{1,2}\])/)) {
         if (!part) continue;
-        if (part.startsWith('https://')) {
+        const source = /^\[\d+\]$/.test(part) ? sources[part.slice(1, -1) - 1]?.url : undefined;
+        if (part.startsWith('https://') || source) {
           const link = add(el, 'a', part);
-          link.href = part;
+          link.href = source || part;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
         } else el.append(part);
@@ -108,6 +110,21 @@
     const question = add(page, 'div', '', 'wai-q');
     question.hidden = true;
     const answer = add(page, 'output', '');
+    // Sources of the web search: https links with their titles, videos marked.
+    let cited = [];
+    const refs = add(page, 'div', '', 'wai-refs');
+    const safe = (list) => (Array.isArray(list) ? list : []).filter((x) => /^https:\/\/[^\s"'<>]+$/.test(x?.url || '')).slice(0, 20);
+    function sourceList(box, sources) {
+      box.replaceChildren();
+      if (sources.length) add(box, 'strong', T('sources'));
+      sources.forEach((s, i) => {
+        const host = new URL(s.url).hostname.replace(/^www\./, '');
+        const link = add(box, 'a', '[' + (i + 1) + '] ' + (/(^|\.)(youtube\.com|youtu\.be|vimeo\.com)$/.test(host) ? '▶ ' : '') + String(s.title || host) + ' · ' + host);
+        link.href = s.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      });
+    }
     const flag = add(page, 'div', '', 'wai-flag');
     // Report an answer without leaving the app (Google Play: AI-generated content).
     function reportable(box, q, a) {
@@ -129,7 +146,7 @@
                 p_company: company,
                 p_reason: reason,
                 p_question: q,
-                p_answer: a,
+                p_answer: a.slice(0, 6000),
               });
               ok = !error && data === 'ok';
             } catch { /* shown below */ }
@@ -253,17 +270,20 @@
     }
     let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
-    function note(text) {
-      fill(add(log, 'div', '', 'wai-a'), text);
+    function note(text, sources) {
+      fill(add(log, 'div', '', 'wai-a'), text, sources);
+      if (sources?.length) sourceList(add(log, 'div', '', 'wai-refs'), sources);
     }
     // Keeps the order of the conversation: the finished turn moves up into the log.
     function flush() {
       if (question.textContent) add(log, 'div', question.textContent, 'wai-q');
       if (answer.textContent) {
-        note(answer.textContent);
+        note(answer.textContent, cited);
         reportable(add(log, 'div', '', 'wai-flag'), question.textContent, answer.textContent);
       }
       flag.replaceChildren();
+      refs.replaceChildren();
+      cited = [];
       question.textContent = answer.textContent = '';
       question.hidden = true;
     }
@@ -498,10 +518,13 @@
       catalogue(vid) {
         WP.Katalog?.open(vid);
       },
-      // Kept with the order on this device. A database column for all devices needs the owner's go.
-      diagnosis(row) {
-        (db.maxiDiagnosen = db.maxiDiagnosen || []).push(row);
+      // Kept in the repair order itself, so every device of the workshop shows it (owner 23.12.2026).
+      diagnosis({ companyId: _company, repairId, ...row }) {
+        const repair = live('repairs').find((r) => r.id === repairId);
+        if (!repair) return;
+        repair.maxiDiagnosen = [...(repair.maxiDiagnosen || []), row].slice(-50);
         call('flushRows');
+        call('upsertRepairCloud', repair);
         if (call('audit', 'maxi.diagnosis.save', row.codes.join(' ')) === undefined) call('save');
       },
     };
@@ -582,7 +605,18 @@
       add(log, 'div', message, 'wai-q');
       input.value = '';
       aloud(present(result));
+      // The built-in table answers at once, then the assistant looks the same fault up on the web.
+      if (isLive && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
       return true;
+    }
+    // Codes, vehicle type and the described symptoms. Plate, VIN and owner stay on this device.
+    function webQuestion(message, args, ctx) {
+      const v = ctx.store.rows('vehicles').find((x) => x.id === args.vehicleId);
+      const type = v ? [v.make, v.model, String(v.year || v.firstRegistration || '').match(/\d{4}/)?.[0], v.engine_displacement_cm3 && v.engine_displacement_cm3 + ' cm3', v.engine_power_kw && v.engine_power_kw + ' kW', v.fuel_type].filter(Boolean).join(' ') : '';
+      let text = message;
+      if (v?.plate) text = text.replace(v.plate, ' ');
+      text = text.replace(/(?<!\p{L})\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}(?!\d)/gu, ' ').replace(/ {2,}/g, ' ').trim();
+      return T('webAsk') + ' ' + [args.codes.join(', '), type, text].filter(Boolean).join(' · ');
     }
     // Trouble codes from a photo or report of the scan tool, read on this device (owner 22.12.2026).
     async function fileText(f) {
@@ -904,7 +938,7 @@
       const valid = () => current() && controller === ctl;
       const timer = setTimeout(() => {
         if (valid()) cancel();
-      }, 65000);
+      }, 110000);
       status.textContent = T('connecting');
       if (action === 'send') setState('thinking');
       controls();
@@ -940,10 +974,13 @@
         status.textContent = T('connected');
         if (action === 'send') {
           if (typeof data.answer !== 'string') throw Error();
-          fill(answer, data.answer);
-          say = data.answer;
+          cited = safe(data.sources);
+          fill(answer, data.answer, cited);
+          sourceList(refs, cited);
+          say = data.answer.replace(/\s*\[\d{1,2}\]/g, '');
           reportable(flag, pending.message, data.answer);
-          if (data.mode === 'live') turns.push({ q: pending.message, a: data.answer });
+          // Long answers are shortened in the memory of the conversation, so the follow-up keeps its context.
+          if (data.mode === 'live') turns.push({ q: pending.message, a: data.answer.slice(0, 900) });
           input.value = '';
           pending = null;
         } else if (action === 'status') {
@@ -978,10 +1015,13 @@
       // data and must not block the message (owner's iPhone, 23.12.2026).
       const message = input.value.replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}+/gu, '').replace(/ {2,}/g, ' ').trim();
       if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
+      return ask(message);
+    }
+    function ask(message) {
       if (!navigator.onLine) return false;
       if (
         !message ||
-        /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu
+        /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu
           .test(message.normalize('NFKC'))
       ) {
         status.textContent = invalid;

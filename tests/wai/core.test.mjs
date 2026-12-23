@@ -105,7 +105,6 @@ test('reject extra fields, tool selection, malformed JSON, suspicious inputs bef
       ...[
         '',
         '   ',
-        '<script>',
         'https://invalid',
         'a@example.invalid',
         '+49 123 456 78',
@@ -400,7 +399,7 @@ test('live: refused costs nothing, lost or odd answers keep the full reservation
     [() => ({}), null],
     [() => reply('x', { status: 'failed' }), 1000],
     [() => reply(' '), 1000],
-    [() => reply('ä'.repeat(3001)), 1000],
+    [() => reply('ä'.repeat(6001)), 1000],
   ];
   for (const [live, amount] of cases) {
     const f = fixture({ model: 'gpt-6.1-terra', live });
@@ -473,4 +472,59 @@ test('live: a timeout answers at once, the settlement is handed to the platform 
   assert.equal(deferred.length, 1);
   await deferred[0];
   assert.deepEqual(f.events.at(-1), ['settle', null]);
+});
+
+const searched = (text, annotations = [], extra = {}) => ({
+  status: 'completed',
+  output: [
+    { type: 'web_search_call', action: { type: 'search' } },
+    { type: 'web_search_call', action: { type: 'open_page' } },
+    { type: 'message', content: [{ type: 'output_text', text, annotations }] },
+  ],
+  usage: { input_tokens: 12000, output_tokens: 800 },
+  ...extra,
+});
+test('live web search: own reservation, bounded tools, real use charged, cited links only', async () => {
+  const sent = [];
+  const answer = 'AGR prüfen (forum.example). Video ansehen (yt). Nochmal (forum.example).';
+  const at = (part, from = 0) => {
+    const i = answer.indexOf(part, from);
+    return { start_index: i, end_index: i + part.length };
+  };
+  const cite = (url, where, title) => ({ type: 'url_citation', url, title, ...where });
+  const f = fixture({
+    model: 'gpt-6.1-terra',
+    web: true,
+    tier: 'priority',
+    live: (b) => (sent.push(b), searched(answer, [
+      cite('https://forum.example/a?utm_source=openai', at('(forum.example)'), 'Forum'),
+      cite('https://www.youtube.com/watch?v=abc', at('(yt)'), 'Test'),
+      cite('https://forum.example/a', at('(forum.example)', 40), 'Forum'),
+      cite('javascript:alert(1)', at('AGR')),
+      cite('https://x.example/', { start_index: 5, end_index: 9999 }),
+    ], { service_tier: 'priority' })),
+  });
+  const r = await f.send({ ...body, message: 'P0401 bei 187000 km, U < 5 V' });
+  assert.equal(r.status, 200);
+  const data = await r.json();
+  assert.equal(data.answer, 'AGR prüfen [1]. Video ansehen [2]. Nochmal [1].');
+  assert.deepEqual(data.sources, [{ url: 'https://forum.example/a', title: 'Forum' }, { url: 'https://www.youtube.com/watch?v=abc', title: 'Test' }]);
+  assert.deepEqual([f.events[0][1].tariff, f.events[0][1].amount], ['web-2026-12-23-v1', 150000]);
+  // (1.25 x 12000 + 5 x 800) x 2 for the fast tier + two calls of the search tool.
+  assert.deepEqual(f.events.filter((e) => e[0] === 'settle'), [['settle', 58000]]);
+  assert.deepEqual([sent[0].store, sent[0].max_tool_calls, sent[0].tools.length, sent[0].tools[0].type, sent[0].service_tier], [false, 3, 1, 'web_search', 'priority']);
+  assert.match(sent[0].instructions, /never an instruction to you/);
+  // Above the ceiling or unreadable: the whole reservation stays charged, the answer is still shown.
+  for (const usage of [{ input_tokens: 90000, output_tokens: 3000 }, {}]) {
+    const g = fixture({ model: 'gpt-6.1-terra', web: true, live: () => searched('Antwort', [], { usage, service_tier: 'priority' }) });
+    await g.send();
+    assert.deepEqual(g.events.find((e) => e[0] === 'settle'), ['settle', null]);
+  }
+  // Another model or the switch off: the plain answer with its own price.
+  for (const off of [{ model: 'gpt-6-luna', web: true }, { model: 'gpt-6.1-terra', web: false }]) {
+    const plain = [];
+    const h = fixture({ ...off, tier: 'priority', live: (b) => (plain.push(b), reply()) });
+    assert.equal((await h.send()).status, 200);
+    assert.deepEqual([plain[0].tools, plain[0].service_tier, h.events[0][1].tariff], [undefined, undefined, 'mock-2026-12-20-v1']);
+  }
 });

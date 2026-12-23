@@ -16,6 +16,9 @@ export function edge(env: (key: string) => string | undefined, send = fetch) {
     key: env('WAI_FINGERPRINT_KEY'),
     model: env(live ? 'WAI_MODEL' : 'WAI_MOCK_MODEL'),
     ...(ready && secret ? { live: provider(secret, send) } : {}),
+    // Web search and the fast tier are part of the live mode. WAI_WEB=off and WAI_TIER=default switch them off.
+    web: env('WAI_WEB') !== 'off',
+    tier: env('WAI_TIER') === 'default' ? undefined : 'priority',
     ...(config ? transport(config, send) : {}),
   });
 }

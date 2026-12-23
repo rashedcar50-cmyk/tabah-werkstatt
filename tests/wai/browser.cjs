@@ -123,6 +123,7 @@ const fs = require('node:fs');
                 quota: { used: 1, limit: 10, percent: 10 },
                 answer: globalThis.answerText ?? '<img src=x onerror=alert()>',
                 state: 'missing',
+                ...(globalThis.answerSources ? { sources: globalThis.answerSources } : {}),
               };
               if (!body.action && globalThis.delay) await new Promise((resolve) => globalThis.finish = resolve);
               return { data };
@@ -417,6 +418,7 @@ const fs = require('node:fs');
       assert.equal(await page.evaluate(() => db.appointments.length), 1);
       assert.ok(!(await page.locator('.wai-log').innerText()).includes('Fremd'));
       // ---- Mechanic's helper: codes typed or read from a scan-tool file, saved to the order after confirmation ----
+      await page.evaluate(() => { globalThis.synced = []; globalThis.upsertRepairCloud = (r) => synced.push(r.id); });
       await order('P0171 P0300 HH-AB 123 STFT +15 LTFT +10');
       const reportText = await page.locator('.wai-log .wai-a').last().innerText();
       for (const part of ['P0171', 'P0300', 'SAE J2012', 'TecRMI']) assert.ok(reportText.includes(part), part);
@@ -424,8 +426,8 @@ const fs = require('node:fs');
       await page.locator('.wai-log > button').last().click();
       await page.locator('.wai-confirm button').first().click();
       assert.deepEqual(
-        await page.evaluate(() => (({ companyId, repairId, codes }) => [db.maxiDiagnosen.length, companyId, repairId, codes.join(' '), audits.at(-1)[0]])(db.maxiDiagnosen[0])),
-        [1, 'a', 'r1', 'P0171 P0300', 'maxi.diagnosis.save'],
+        await page.evaluate(() => [db.repairs[0].maxiDiagnosen.length, db.repairs[0].maxiDiagnosen[0].codes.join(' '), db.repairs[1].maxiDiagnosen, audits.at(-1)[0], synced]),
+        [1, 'P0171 P0300', undefined, 'maxi.diagnosis.save', ['r1']],
       );
       await page.evaluate(() => WP.maxiOcr = () => Promise.resolve('ENGINE  DTC 2\n p0420 Catalyst\n P0302 Misfire'));
       await files.setInputFiles({ name: 'tester2.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
@@ -434,7 +436,7 @@ const fs = require('node:fs');
       await files.setInputFiles({ name: 'leer.txt', mimeType: 'text/plain', buffer: Buffer.from('nichts') });
       await page.locator('.wai-log > button').last().click();
       await page.waitForFunction(() => !document.querySelector('.wai-log > button:disabled'));
-      assert.equal(await page.evaluate(() => [calls.length, db.maxiDiagnosen.length].join()), [start[0], 1].join(), 'diagnosis never calls the server');
+      assert.equal(await page.evaluate(() => [calls.length, db.repairs[0].maxiDiagnosen.length].join()), [start[0], 1].join(), 'without the live model a diagnosis never calls the server');
       await page.evaluate(() => delete WP.maxiOcr);
       await page.locator('.wai-mode button').first().click();
       assert.equal(await page.evaluate(() => db.settings.maxiPractice), true);
@@ -465,12 +467,36 @@ const fs = require('node:fs');
         await send.click();
         await page.waitForFunction((n) => calls.length === n + 2, at);
         await page.waitForFunction(() => !document.querySelector('.wai textarea').disabled);
+        // A trouble code: the built-in table answers at once, then the web is asked. No plate, sources as links.
+        await page.evaluate(() => {
+          globalThis.answerText = 'AGR prüfen [1]. Video [2]. [9]';
+          globalThis.answerSources = [{ url: 'https://forum.example/a', title: 'Forum' }, { url: 'https://www.youtube.com/watch?v=x', title: 'Test' }, { url: 'javascript:alert(1)', title: 'x' }];
+        });
+        await input.fill('P0401 HH-AB 123 ruckelt im Leerlauf');
+        await send.click();
+        await page.waitForFunction((n) => calls.length === n + 3, at);
+        const asked = await page.evaluate(() => calls.at(-1).message);
+        assert.ok(asked.includes('P0401') && asked.includes('VW Golf') && asked.includes('ruckelt im Leerlauf') && !/HH|AB|123/.test(asked), asked);
+        await page.waitForFunction(() => document.querySelectorAll('.wai-refs a').length === 2);
+        assert.deepEqual(await page.locator('output a').evaluateAll((l) => l.map((a) => a.href)), ['https://forum.example/a', 'https://www.youtube.com/watch?v=x']);
+        assert.ok((await page.locator('.wai-refs a').last().innerText()).includes('▶'));
+        assert.ok((await page.locator('.wai-log').innerText()).includes('P0401'));
+        await page.evaluate(() => { globalThis.answerSources = undefined; });
+        // Mileage and voltages are no personal data, a phone number is.
+        await input.fill('Motor klopft bei 187000 km, 12,5 V < 13 V');
+        await send.click();
+        await page.waitForFunction((n) => calls.length === n + 4, at);
+        assert.equal(await page.locator('.wai-log .wai-refs a').count(), 2, 'the links move up with their answer');
+        await page.waitForFunction(() => !document.querySelector('.wai textarea').disabled);
+        await input.fill('Ruf 0160 1112223 an');
+        await send.click();
+        assert.equal(await page.evaluate(() => calls.length), at + 4);
         // A number plate stays on the device.
         await input.fill('Fahrzeug HH-XX 99');
         await send.click();
         await page.waitForTimeout(100);
-        assert.equal(await page.evaluate(() => calls.length), at + 2);
-        start[0] = at + 2;
+        assert.equal(await page.evaluate(() => calls.length), at + 4);
+        start[0] = at + 4;
         await page.evaluate(() => { globalThis.mode = undefined; globalThis.answerText = undefined; });
       }
       // ---- Registration paper in the conversation: read, show, save only after the yes ----

@@ -390,3 +390,15 @@
 #content .wai .wai-part .btn {
   justify-self: start;
 }
+
+.wai-refs {
+  display: grid;
+  gap: .3rem;
+  font-size: .9rem;
+}
+.wai-refs:empty {
+  display: none;
+}
+.wai-refs a {
+  overflow-wrap: anywhere;
+}
