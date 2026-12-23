@@ -42,7 +42,9 @@
     return (invoices||[]).filter(function(x){ return x.lifecycle!=='draft' && x.lifecycle!=='void' && inPeriod(x.serviceDate||x.date, p); }).map(function(x){
       var net, vat19=0, vat7=0, vat, total, net19=0, net7=0, net0=0;
       if(x.lines && x.lines.length && typeof totalsOf==='function'){
-        var c=totalsOf(x.lines,x.discount,x.tax);
+        // The rule the invoice was issued with (calc 2: 42,50 at 19 % = 8,08). Without it the book showed 50,57 for an
+        // invoice of 50,58 and called it paid one cent early (review 23.12.2026).
+        var c=totalsOf(x.lines,x.discount,x.tax,Number(x.calc)>=2 || x.lifecycle==='draft' || !x.number);
         net=c.net; vat=c.vat; total=c.total;
         c.taxRows.forEach(function(t){
           if(t.rate===19){ net19=t.basis; vat19=t.tax; }

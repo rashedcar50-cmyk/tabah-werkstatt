@@ -16,6 +16,9 @@ $('#content').innerHTML=head(t('expensesTitle'),`<button class="btn primary" id=
 $('#scanExpense').onclick=scanExpenseDocument;
 }
 // "1.234,50", "1234,5" and "1234.50" all mean the same amount.
+// Booked: signed by the till when it was a cash expense, checked, not discarded. Tax book, reports and Maxi use this one rule.
+function expenseBooked(x){ return !!x && !x.cashPending && !x.original?.review && !x.original?.void; }
+window.expenseBooked=expenseBooked;
 function parseAmount(v){ v=String(v==null?'':v).trim(); if(/[^\d.,\s€-]/.test(v)) return 0;   /* "12x34" is not an amount (review 14.12.2026, H05) */ v=v.replace(/[^\d.,-]/g,''); if(v.includes(',')) v=v.replace(/\./g,'').replace(',','.'); return Math.round((Number(v)||0)*100)/100; }
 // <expense-cash>
 // A cash expense paid out of the till is booked once as a withdrawal in the signed cash book. After that the

@@ -479,7 +479,8 @@ async function loadInventoryFromCloud(pass){
     if(!data.length) return !!pass;
     const mapped=data.map(r=>({
       id:'inv_cloud_'+r.id, cloudId:r.id, updatedAt:r.updated_at||'', companyId:r.company_id||session?.company?.id||'de',
-      sku:r.sku||'', name:r.name||'', qty:Number(r.qty||0), buy:Number(r.buy||0), sell:Number(r.sell||0)
+      sku:r.sku||'', name:r.name||'', qty:Number(r.qty||0), buy:Number(r.buy||0), sell:Number(r.sell||0),
+      ...(r.min_qty==null?{}:{minQty:Number(r.min_qty)})   // the minimum travels between devices (review 23.12.2026)
     })).filter(x=>x.name||x.sku);
     if(mapped.length){ repushLocalWinners(mergeByCompany('inventory', mapped), upsertInventoryCloud); return true; }
   }catch(e){window.WP?.Diagnostics?.record('sync','inventory',e)}
@@ -490,6 +491,7 @@ async function upsertInventoryCloud(item){
     const sb=window.supabaseClient; if(!sb) return;
     const sent=captureSyncBase('inventory',item);
     const row={updated_at:syncTimestamp(),sku:item.sku||'',name:item.name||'',qty:Number(item.qty||0),buy:Number(item.buy||0),sell:Number(item.sell||0),company_id:item.companyId||session?.company?.id||'de'};
+    if(item.minQty!==undefined && item.minQty!==null && item.minQty!=='' && Number.isFinite(Number(item.minQty))) row.min_qty=Number(item.minQty);
     if(item.cloudId){
       // A stale price edit must not put back stock booked by another device.
       if(sent && syncBase('inventory',item)?.qty===sent.qty) delete row.qty;
@@ -634,9 +636,45 @@ async function upsertRepairCloud(r){
     const row={company_id:r.companyId||'de',vehicle_id:vehicleCloudId!=null?String(vehicleCloudId):'',description:r.description||'',complaint:r.complaint||'',tech:r.tech||'',hours:Number(r.hours||0),status:r.status||'',km:Number(r.km||0)||null,fuel:r.fuel||'',jobs:JSON.stringify(r.jobs||[]),parts:JSON.stringify(r.parts||[]),photos:JSON.stringify((r.photos||[]).map(x=>({kind:x.kind,url:x.url}))),repair_date:r.date||new Date().toISOString().slice(0,10)};
     if(Array.isArray(r.maxiDiagnosen) && r.maxiDiagnosen.length) row.maxi_diagnosen=r.maxiDiagnosen;   // Maxi's diagnosis notes (0033)
     if(r.cloudId){
-      if(sent && syncBase('repairs',r)?.parts===sent.parts) delete row.parts;
-      const {error}=await sb.from('repairs').update(row).eq('id',r.cloudId).eq('company_id',row.company_id);
-      if(error){ markSyncError(r,error.message,'repairs'); } else markSyncOk(r,'repairs',sent);
+      // Another device may have added a part, a photo or a diagnosis since this one last read the order. Read the
+      // lists as they are now, keep the lines of both, and write only if nobody wrote in between (review 23.12.2026).
+      for(let attempt=0;;attempt++){
+        const base=syncBase('repairs',r), sentNow=captureSyncBase('repairs',r);
+        const own=typeof syncListKeys==='function' ? ['parts','jobs','photos','maxiDiagnosen'].filter(f=>Array.isArray(r[f]) && syncListKeys(f,r[f])!==base?.[f+'#']) : [];
+        let cur=null;
+        if(own.length && typeof mergeSyncList==='function'){
+          try{
+            const got=await sb.from('repairs').select('parts,jobs,photos,maxi_diagnosen,updated_at').eq('id',r.cloudId).eq('company_id',row.company_id).maybeSingle();
+            cur=got && !got.error ? got.data : null;
+          }catch(e){ cur=null; }
+        }
+        if(cur){
+          const list=v=>{ try{ const x=typeof v==='string'?JSON.parse(v||'[]'):v; return Array.isArray(x)?x:[]; }catch(e){ return []; } };
+          const there={parts:list(cur.parts),jobs:list(cur.jobs),photos:list(cur.photos),maxiDiagnosen:list(cur.maxi_diagnosen)};
+          let touched=false;
+          for(const f of own){
+            const both=mergeSyncList(f,r[f],there[f],base?.[f+'#']);
+            if(syncListKeys(f,both)!==syncListKeys(f,r[f])){ r[f]=f==='maxiDiagnosen'?both.slice(-50):both; touched=true; }
+          }
+          if(touched) save();
+          row.jobs=JSON.stringify(r.jobs||[]); row.parts=JSON.stringify(r.parts||[]);
+          row.photos=JSON.stringify((r.photos||[]).map(x=>({kind:x.kind,url:x.url})));
+          if(Array.isArray(r.maxiDiagnosen) && r.maxiDiagnosen.length) row.maxi_diagnosen=r.maxiDiagnosen;
+        }
+        const sending=cur?captureSyncBase('repairs',r):sentNow;
+        if(sending && base?.parts===sending.parts) delete row.parts;
+        let q=sb.from('repairs').update(row).eq('id',r.cloudId).eq('company_id',row.company_id);
+        const guarded=!!(cur && cur.updated_at && typeof q.select==='function');
+        if(guarded) q=q.eq('updated_at',cur.updated_at).select('id');
+        const {data,error}=await q;
+        if(error){ markSyncError(r,error.message,'repairs'); break; }
+        if(guarded && Array.isArray(data) && !data.length){
+          // Somebody wrote between reading and writing: read again, once. After that the next sync settles it.
+          if(attempt<1) continue;
+          markSyncError(r,'Auftrag wurde gleichzeitig auf einem anderen Gerät geändert. Wird erneut abgeglichen.','repairs'); break;
+        }
+        markSyncOk(r,'repairs',sending); break;
+      }
     } else {
       const {data,error}=await sb.from('repairs').insert(row).select('id').single();
       if(!error&&data?.id){ r.cloudId=data.id; markSyncOk(r,'repairs',sent); save(); }

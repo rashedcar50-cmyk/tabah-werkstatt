@@ -17,7 +17,7 @@ function askKmAndStartJob(mode, c, v){
     <div class="field"><label>${t('kmNowEx')}</label><input id="scheinKm" class="latnum" inputmode="decimal" lang="de" placeholder="86500"></div>
     <div class="field"><label>${t('repairNeeded')}</label><textarea id="scheinWork" placeholder="${t('repairNeeded')}"></textarea></div>
   `, ()=>{
-    const km=Number($('#scheinKm')?.value||0);
+    const km=kmNum($('#scheinKm')?.value);
     if(!km) return toast(t('kmNowEx'));
     v.km=km; upsertVehicleCloud(v); save();
     const complaint=($('#scheinWork')&&$('#scheinWork').value||'').trim() || t('scheinIntake');
@@ -113,7 +113,7 @@ function repairDesk(rid){
     <button class="btn primary" id="addStock">${t('issue')}</button>
   </div>
   <p>${(r.parts||[]).map(p=>esc(dLabel(p.name))+' × '+(p.qty||1)+' — '+money(p.price)+(p.consumed?' ✓':'')).join('<br>')||'-'}</p>
-  ${r.invoiceId && (r.parts||[]).some(p=>!p.consumed)?'<button id="retryStock" class="btn">Lagerbuchung wiederholen</button>':''}
+  ${r.invoiceId && (r.parts||[]).some(p=>!p.consumed)?'<button id="retryStock" class="btn">'+(db.settings.uiLang==='ar'?'إعادة تسجيل المخزون':'Lagerbuchung wiederholen')+'</button>':''}
   <p>${t('labor')}: ${money(repairLaborTotal(r))} · ${t('parts')}: ${money(repairPartsTotal(r))}</p>
   <h3>${t('photosBA')}</h3>
   <div class="form-grid">
@@ -144,19 +144,19 @@ function repairDesk(rid){
  };
  const retry=$('#retryStock');
  if(retry) retry.onclick=async()=>{
-   if(!await consumePartsFromRepair(r)) return toast('Lagerbuchung nicht bestätigt. Bitte synchronisieren und Bestand prüfen.');
+   if(!await consumePartsFromRepair(r)) return toast(db.settings.uiLang==='ar'?'لم يتأكد تسجيل المخزون. زامن البيانات وتحقق من الكمية.':'Lagerbuchung nicht bestätigt. Bitte synchronisieren und Bestand prüfen.');
    render();
  };
  const add=$('#addStock');
  if(add) add.onclick=async()=>{
    const item=db.inventory.find(x=>x.companyId===r.companyId && x.id===$('#stockPick').value);
    if(!item) return toast(t('noStockItem'));
-   const qty=Number($('#stockQty').value||1);
+   const qty=latNum($('#stockQty').value||1);
    if(Number(item.qty||0)<qty) return toast(t('qtyLow'));
    add.disabled=true;
    const ok=await consumePartsFromRepair(r,{sku:item.sku,name:item.name,qty,price:Number(item.sell||item.buy||0)},item);
    add.disabled=false;
-   if(!ok) return toast('Lagerbuchung nicht bestätigt. Bitte synchronisieren und Bestand prüfen.');
+   if(!ok) return toast(db.settings.uiLang==='ar'?'لم يتأكد تسجيل المخزون. زامن البيانات وتحقق من الكمية.':'Lagerbuchung nicht bestätigt. Bitte synchronisieren und Bestand prüfen.');
    audit('repair.part', item.name); render();
  };
 }

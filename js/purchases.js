@@ -219,7 +219,7 @@ function purchaseManualModal(){
     </div>
   `, async ()=>{
     const supplier = $('#p_supplier').value.trim();
-    const total = Number($('#p_total').value)||0;
+    const total = latNum($('#p_total').value);
     if(!supplier) return toast(t('needName'));
     if(total <= 0) return toast(t('needQtyPrice'));
 
@@ -384,7 +384,7 @@ async function scanPurchaseDocument(ready){
   `, async ()=>{
     // الحفظ النهائي فقط
     const supplier = ($('#p_supplier')?.value || '').trim();
-    const total = Number($('#p_total')?.value) || 0;
+    const total = latNum($('#p_total')?.value);
     if(!pendingFile && !pendingReceiptUrl) return toast(t('pickScheinFirst'));
     if(!supplier) return toast(t('needName'));
     if(total <= 0) return toast(t('needQtyPrice'));
@@ -404,8 +404,8 @@ async function scanPurchaseDocument(ready){
         invoice_number: ($('#p_inv')?.value || '').trim(),
         receipt_url: receiptUrl || '',
         date: $('#p_date')?.value || todayISO(),
-        subtotal: Number($('#p_sub')?.value) || 0,
-        tax_amount: Number($('#p_tax')?.value) || 0,
+        subtotal: latNum($('#p_sub')?.value),
+        tax_amount: latNum($('#p_tax')?.value),
         total_amount: total,
         payment_status: $('#p_status')?.value || 'pending',
         notes: ($('#p_notes')?.value || '').trim()
