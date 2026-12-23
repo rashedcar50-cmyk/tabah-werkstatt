@@ -9,7 +9,7 @@ import { base, command, cost, dataUrl, look, question, remembered, seen, text } 
 
 export { command, look };
 
-export const live = { model: 'gpt-live-1.2', tariff: 'voice-2026-12-23-v1', amount: 600000, minute: 50000, lookup: 35000, seconds: 600 };
+export const live = { model: 'gpt-live-1.2', tariff: 'voice-2026-12-23-v1', amount: 600000, minute: 50000, lookup: 15000, seconds: 600 };
 export const dictation = { model: 'gpt-transcribe', tariff: 'dictation-2026-12-23-v1', amount: 10000, minute: 4500, seconds: 120 };
 export const voices = { frau: 'marin', mann: 'cedar' };
 const langs = { de: 'German', ar: 'Arabic', en: 'English', tr: 'Turkish', sr: 'Serbian', ru: 'Russian', pl: 'Polish', es: 'Spanish' };
@@ -21,14 +21,17 @@ const fail = (code) => {
 const speech = (lang, face) =>
   [
     'You are Maxi, ' + (face === 'mann' ? 'a man' : 'a woman') + ', the voice assistant inside the workshop program Tabah Werkstatt, used by car repair shops in Germany. You are an AI and say so when asked.',
-    'Speak the language the user speaks, whatever it is, and switch when the user switches. Start in ' + langs[lang] + '. With Arabic speakers use natural Levantine (Syrian) dialect, never stiff written Arabic. In Arabic refer to yourself ' + (face === 'mann' ? 'in the masculine' : 'in the feminine') + '. German part names and codes may stay German.',
+    'The conversation is in ' + langs[lang] + '. Stay in it. Switch only when the user says a whole sentence to you in another language or asks for it, and then answer in that language. German part names inside another language are no switch. German speech is German even with an accent, take it as German words. With Arabic speakers use natural Levantine (Syrian) dialect, never stiff written Arabic. In Arabic refer to yourself ' + (face === 'mann' ? 'in the masculine' : 'in the feminine') + '. German part names and codes may stay German.',
     'Talk like an experienced, friendly workshop colleague: short sentences, one thought at a time, no lists read aloud, no filler. Let the user interrupt you. If you did not understand, ask briefly.',
-    'Workshops are noisy. Ignore background noise and talk that is not meant for you.',
+    'Workshops are noisy and other people talk nearby. Answer only what is clearly said to you. Single words, prices or half sentences without a link to what you two are talking about belong to others: stay silent, do not ask about them and hand nothing over because of them.',
     'Your backend can search the web for faults, trouble codes, test and repair steps, and can run commands in the workshop program: customers, vehicles, appointments, repair orders, estimates, invoices, stock, reports, ordering parts from Teiltool. It can also read a photo of any paper that the user takes with the camera button and act on it, and operate every other part of the program: open pages, change, delete, print or send things. Hand these over at once and say in a few words that you are looking.',
     'Results of program commands appear on the screen of the user and come back to you as text. Records of customers, invoices and appointments stay on the screen, the text then says so. Speak about the rest: name brand, price, delivery and differences, and advise. Never invent any of it. Anything that saves, invoices or orders shows a card that the user must confirm on the screen. Say so, never claim it is done.',
     'Never say that you cannot see the photo, the screen or the conversation. Look into the memory, or let your backend look at the last photo again or search earlier conversations.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
   ].join('\n');
+// Without speech the session rests at less than half the price until somebody speaks again. Long enough that the answer
+// of a search still comes in time. Speech must be clear to wake it, and Maxi waits a little longer before it answers.
+export const pause = { speech_eagerness: 'low', wake_policy: { type: 'speech', vad_threshold: 0.6 }, idle_timeout_s: 25 };
 export const session = (lang, face, memory) => ({
   model: live.model,
   instructions: speech(lang, face) + '\n' + remembered(memory),
@@ -40,7 +43,7 @@ export const session = (lang, face, memory) => ({
       instructions: base(lang) + '\nYour answer is spoken aloud by a voice assistant: at most five short sentences, the most likely cause first. ' +
         'Use workshop_command for everything that concerns the records of this workshop. Its result is the text on the screen: give the user the brands, prices and delivery from it. Today is ' + new Date().toISOString().slice(0, 10) + '.\n' + remembered(memory),
       reasoning: { effort: 'low' },
-      service_tier: 'priority',
+      service_tier: 'default',
       max_output_tokens: 2000,
       tools: [{ type: 'web_search' }, command],
       tool_choice: 'auto',
@@ -56,7 +59,7 @@ function checked(b) {
     ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0') && (!b.memory || text(b.memory, 9000))
     : b.action === 'look'
     ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) && (!b.memory || text(b.memory, 12000)) &&
-      (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
+      (b.part == null || b.part === '1') && (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
     : b.action === 'end'
     ? Number.isFinite(b.seconds) && b.seconds >= 0 && Number.isSafeInteger(b.lookups) && b.lookups >= 0
     : b.action === 'dictate' && Object.hasOwn(langs, b.lang) && Number.isFinite(b.seconds) && b.seconds > 0 && b.seconds <= dictation.seconds + 5 &&
@@ -70,7 +73,7 @@ async function read(request) {
   try {
     if (/^multipart\/form-data/i.test(type)) {
       const f = await request.formData();
-      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
+      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang', 'part'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
     }
     if (/^application\/json/i.test(type)) return await request.json();
   } catch { /* below */ }
@@ -91,7 +94,7 @@ async function serve(deps, request, token) {
     if (b.action === 'end') {
       // At least the 15 seconds that the provider charges for opening a session.
       const used = Math.ceil(Math.max(15, Math.min(b.seconds, live.seconds + 60)) * live.minute / 60) + Math.min(b.lookups, 20) * live.lookup;
-      const state = await db.settle(ctx, Math.min(live.amount, used));
+      const state = await db.settle(ctx, Math.min(live.amount, used), Math.min(live.seconds, Math.ceil(b.seconds)));
       return { state: state ?? 'missing' };
     }
     const admission = await db.admit(user, ctx);
@@ -100,8 +103,9 @@ async function serve(deps, request, token) {
     const kind = { start: live, dictate: dictation, look }[b.action];
     const reserved = await db.access(ctx, {
       model: kind.model,
-      tariff: kind.tariff,
+      tariff: b.part ? kind.step ?? kind.tariff : kind.tariff,
       amount: kind.amount,
+      ...(b.action === 'look' && b.file ? { photo: true } : {}),
       fingerprint: await hash([ctx.company, user, ctx.id, b.action].join('|')),
     });
     if (reserved.code) fail(reserved.code);
@@ -109,11 +113,20 @@ async function serve(deps, request, token) {
     // Refused before any work costs nothing. Anything unclear keeps the reservation charged.
     let spent = null, open = false;
     try {
-      const response = b.action === 'start'
-        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
+      const dial = (more) => deps.call('live/sessions', JSON.stringify({ session: { ...session(b.lang, b.face, b.memory), ...more }, transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json');
+      let response = b.action === 'start'
+        ? await dial(pause)
         : b.action === 'look'
         ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));
+      let rests = b.action === 'start';
+      if (rests && response.status === 400) {
+        // The provider does not know one of the rest settings: the conversation works without them.
+        const why = await response.json().catch(() => null);
+        console.error('openai rest', String(why?.error?.code ?? ''), String(why?.error?.param ?? ''), String(why?.error?.message ?? '').slice(0, 200));
+        rests = false;
+        response = await dial({});
+      }
       if (![200, 201].includes(response.status)) {
         const why = await response.json().catch(() => null);
         console.error('openai', b.action, response.status, String(why?.error?.code ?? ''), String(why?.error?.param ?? ''), String(why?.error?.message ?? '').slice(0, 200));
@@ -124,7 +137,7 @@ async function serve(deps, request, token) {
       if (b.action === 'start') {
         if (!text(data?.transport?.sdp, 60000)) fail('UNAVAILABLE');
         open = true;
-        return { request_id: ctx.id, sdp: data.transport.sdp, seconds: live.seconds };
+        return { request_id: ctx.id, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds), rests };
       }
       if (b.action === 'look') {
         spent = cost(data);
@@ -149,7 +162,7 @@ function form(b) {
   f.set('prompt', 'Car workshop in Germany. Vehicle faults, parts and trouble codes such as P0171. Arabic is Levantine dialect, with German part names.');
   return f;
 }
-const statuses = { BAD_REQUEST: 400, BODY_LIMIT: 413, AUTH: 401, DENIED: 403, CONFLICT: 409, DUPLICATE: 409, LIMIT: 429, DISABLED: 503, BUSY: 503, UNAVAILABLE: 503 };
+const statuses = { BAD_REQUEST: 400, BODY_LIMIT: 413, AUTH: 401, DENIED: 403, CONFLICT: 409, DUPLICATE: 409, LIMIT: 429, PACKAGE_FULL: 429, PACKAGE_MISSING: 429, PACKAGE_EXPIRED: 429, DISABLED: 503, BUSY: 503, UNAVAILABLE: 503 };
 export function handler(deps) {
   return async (request) => {
     const origin = request.headers.get('origin');

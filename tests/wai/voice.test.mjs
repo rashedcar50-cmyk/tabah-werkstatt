@@ -31,7 +31,7 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   const f = fixture();
   const r = await f.send(start);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600 });
+  assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600, rests: true });
   const known = fixture();
   await known.send({ ...start, memory: 'User: RZ FN 4747' });
   const talk = JSON.parse(known.sent[0][1]).session;
@@ -44,7 +44,7 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   assert.match(sentBody.session.instructions, /a man[^]*Arabic[^]*masculine/);
   assert.deepEqual(sentBody.session.delegation.responses.tools.map((t) => t.type), ['web_search', 'function']);
   // Ninety seconds and two lookups. Never less than the opening charge, never more than reserved.
-  for (const [seconds, lookups, amount] of [[90, 2, 145000], [0, 0, 12500], [9999, 99, 600000]]) {
+  for (const [seconds, lookups, amount] of [[90, 2, 105000], [0, 0, 12500], [9999, 99, 600000]]) {
     const g = fixture();
     assert.deepEqual(await (await g.send({ action: 'end', company_id: 'abc', request_id: id, seconds, lookups })).json(), { state: 'settled' });
     assert.deepEqual(g.events, [['settle', amount]]);
@@ -78,10 +78,26 @@ test('voice: refused costs nothing, unclear keeps the reservation, limits and st
     [{}, { action: 'end', company_id: 'abc', request_id: id, seconds: -1, lookups: 0 }, {}, 400],
     [{ db: { admit: () => 'DISABLED' } }, start, {}, 503],
     [{ db: { access: () => ({ code: 'LIMIT' }) } }, start, {}, 429],
+    [{ db: { access: () => ({ code: 'PACKAGE_FULL' }) } }, start, {}, 429],
   ]) {
     const f = fixture(over);
     assert.equal((await f.send(b, headers)).status, status);
     assert.equal(f.sent.length, 0);
+  }
+});
+test('voice: rests in silence, goes on without the rest settings when they are refused, never longer than the package', async () => {
+  const f = fixture({ db: { access: () => ({ state: 'new', seconds: 95 }) } });
+  assert.equal((await (await f.send(start)).json()).seconds, 95);
+  const first = JSON.parse(f.sent[0][1]).session;
+  assert.deepEqual([first.speech_eagerness, first.wake_policy.type, first.idle_timeout_s, first.delegation.responses.service_tier], ['low', 'speech', 25, 'default']);
+  const log = console.error, answers = [() => Response.json({ error: { param: 'session.wake_policy' } }, { status: 400 }), () => Response.json({ transport: { sdp: 'v=0' } }, { status: 201 })];
+  console.error = () => {};
+  try {
+    const g = fixture({ answer: () => answers.shift()() });
+    assert.deepEqual(await (await g.send(start)).json(), { request_id: id, sdp: 'v=0', seconds: 600, rests: false });
+    assert.deepEqual([g.sent.length, JSON.parse(g.sent[1][1]).session.wake_policy, g.events.length], [2, undefined, 1]);
+  } finally {
+    console.error = log;
   }
 });
 test('dictation: one recording becomes text, charged by its length', async () => {
@@ -132,6 +148,11 @@ test('look: photo and instruction give an answer, commands and only real sources
   const f = fixture({ answer: answer() });
   assert.deepEqual(await (await f.send(form())).json(), { request_id: id, answer: out.answer, commands: ['Lieferantenrechnung erfassen', 'a', 'b'], steps: [], more: false, facts: '', sources: [{ url: 'https://a.example/x', title: 'Echt' }] });
   assert.deepEqual(f.events, [['reserve', 'abc', look.model, look.tariff, look.amount], ['settle', 23000]]);
+  // Further steps of the same wish have their own tariff, a wrong mark is refused.
+  const more = fixture({ answer: answer() });
+  await more.send(form({ part: '1' }));
+  assert.deepEqual(more.events[0], ['reserve', 'abc', look.model, look.step, look.amount]);
+  assert.equal((await fixture().send(form({ part: '2' }))).status, 400);
   const [path, raw] = f.sent[0], body = JSON.parse(raw);
   assert.deepEqual([path, body.store, body.input.length, body.input[2].content[0].text], ['responses', false, 3, 'سجلها']);
   assert.match(body.input[2].content[1].image_url, /^data:image\/jpeg;base64,A{40,}/);

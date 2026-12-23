@@ -93,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 35);
+  assert.equal(files.length, 36);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -248,18 +248,21 @@ try {
   await setup.unsafe(await migration('0033_repair_diagnoses'));
   await setup.unsafe(await migration('0034_werkstatt_ai_voice'));
   await setup.unsafe(await migration('0035_maxi_log'));
+  await setup.unsafe(await migration('0036_maxi_package'));
+  await assert.rejects(setup.unsafe(await migration('0036_maxi_package')));
+  await setup.unsafe('rollback');
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
     assert.deepEqual({ ...r }, { t: false, f: role === 'authenticated' });
   }
   if (Deno.args[1] === 'clean') {
-    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity', 'report']) {
+    for (const table of ['request', 'throttle', 'budget', 'entitlement', 'proof', 'signer', 'capacity', 'report', 'package']) {
       const [row] = await setup.unsafe('select count(*)::int as n from werkstatt_ai_private.' + table);
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0035 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0036 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -692,6 +695,71 @@ try {
   assert.equal((await db.access(ctx(), words)).state, 'new');
   assert.equal(await db.settle(phone, 145000), 'settled');
   console.log('0032 web search and 0034 voice: own reservation, exact amount, own model, budget limit OK');
+  // 0036: the package counts wishes and minutes, refuses at its end, and only what costs something counts.
+  {
+    const work = 'werkstatt_ai_private';
+    const fresh = async (plan, over = {}) => {
+      await sql`truncate werkstatt_ai_private.request`;
+      await sql`truncate werkstatt_ai_private.package`;
+      await sql`insert into werkstatt_ai_private.package ${sql({ company_id: 'a', plan, starts: new Date(Date.now() - 864e5), ends: new Date(Date.now() + 864e5), ...over })}`;
+    };
+    const fill = (n, tariff, actual, seconds = null) =>
+      sql`insert into werkstatt_ai_private.request(company_id,actor,request_id,fingerprint,period,model,tariff,reserved,actual,seconds,state,created_at,finished_at)
+        select 'a',${actor},gen_random_uuid(),${lease.fingerprint},period,'gpt-6.1-terra',${tariff},150000,${actual},${seconds},'settled',now()-interval '2 hours',now()-interval '1 hour'
+        from werkstatt_ai_private.budget, generate_series(1,${n}) where scope='a' limit ${n}`;
+    const state = async () => (await sql`select werkstatt_ai_private.package_state('a') as s`)[0].s;
+    await sql`update werkstatt_ai_private.budget set cap=50000000`;
+    const [caps] = await sql`select min(turn_cap) as n from werkstatt_ai_private.budget`;
+    await sql`update werkstatt_ai_private.budget set turn_cap=1900`;
+    const photo = { ...web, photo: true }, further = { ...web, tariff: 'step-2026-12-23-v1' };
+    await fresh('text');
+    await fill(299, 'web-2026-12-23-v1', 100);
+    await fill(5, 'web-2026-12-23-v1', 0);
+    await fill(50, 'step-2026-12-23-v1', 100);
+    assert.deepEqual([(await state()).requests, (await state()).request_limit], [299, 300]);
+    for (const no of [photo, talk, words]) assert.equal((await db.access(ctx(), no)).code, 'PACKAGE_MISSING');
+    const race = await Promise.all([db.access(ctx(), web), db.access(ctx(), web)]);
+    assert.deepEqual(race.map((r) => r.code ?? r.state).sort(), ['PACKAGE_FULL', 'new'], 'the last request goes to one of two');
+    assert.equal((await db.access(ctx(), further)).state, 'new', 'a begun wish may be finished');
+    await sql`update werkstatt_ai_private.package set extra_requests=100`;
+    await sql`update werkstatt_ai_private.request set state='settled',actual=1 where state='reserved'`;
+    await sql`update werkstatt_ai_private.request set created_at=created_at-interval '5 minutes'`;
+    assert.equal((await db.access(ctx(), web)).state, 'new');
+    await fresh('pro');
+    assert.equal((await db.access(ctx(), photo)).state, 'new');
+    assert.equal((await db.access(ctx(), talk)).code, 'PACKAGE_MISSING');
+    await fresh('live');
+    await fill(29, 'voice-2026-12-23-v1', 100, 600);
+    const call = ctx(), got = await db.access(call, talk);
+    assert.deepEqual([got.state, got.seconds], ['new', 600]);
+    // Reported longer than the server saw: only the real time counts.
+    assert.equal(await db.settle(call, 1000, 500), 'settled');
+    assert.ok((await state()).seconds <= 17400 + 5);
+    await fill(1, 'voice-2026-12-23-v1', 100, 480);
+    const last = ctx(), short = await db.access(last, talk);
+    assert.ok(short.seconds > 60 && short.seconds <= 120, 'a call never gets more than what is left');
+    await db.settle(last, 0, 0);
+    await fill(1, 'voice-2026-12-23-v1', 100, 70);
+    assert.equal((await db.access(ctx(), talk)).code, 'PACKAGE_FULL');
+    assert.equal((await db.access(ctx(), web)).state, 'new', 'without minutes the questions go on');
+    await fresh('live', { starts: new Date(Date.now() - 9e8), ends: new Date(Date.now() - 1000) });
+    assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_EXPIRED');
+    const read = (user, company) =>
+      sql.begin(async (tx) => {
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: 'authenticated' })}, true), set_config('request.jwt.claim.sub', ${user}, true)`;
+        await tx`set local role authenticated`;
+        return (await tx`select public.maxi_package(${company}) as s`)[0].s;
+      });
+    assert.deepEqual([(await read(actor, 'a')).plan, await read(crypto.randomUUID(), 'a'), await read(actor, 'zz')], ['live', null, null]);
+    await assert.rejects(sql.begin(async (tx) => {
+      await tx`set local role authenticated`;
+      await tx.unsafe('select * from ' + work + '.package');
+    }), /permission denied/);
+    await sql`truncate werkstatt_ai_private.package`;
+    await sql`truncate werkstatt_ai_private.request`;
+    await sql`update werkstatt_ai_private.budget set turn_cap=${caps.n}`;
+    console.log('0036 packages: requests, photos, minutes, extras, last one of a race, expiry, members only OK');
+  }
   // 0033: the notes are a list of limited size.
   await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
   await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');
