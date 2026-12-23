@@ -306,6 +306,102 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         document.querySelector('.wai textarea').value = '';
         return !!bar && WP.Update.busy() === !!document.querySelector('.maxi-dock, .wai-confirm button:not([hidden])');
       }), true);
+      // Fields that save without a button are asked first (review A05). Every field of every page, and of every window
+      // that opens there without a question, is changed: whatever stores something must be in the list of the module.
+      const direct = await page.evaluate(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), C = WP.MaxiControl, bad = new Set(), keep = globalThis.save;
+        let stored = 0, seen = 0;
+        const windows = [];
+        globalThis.save = (...a) => (stored++, keep(...a));
+        const fields = async (where) => {
+          for (const label of new Set(C.controls().filter((c) => c.field).map((c) => c.label))) {
+            const c = C.controls().find((x) => x.field && x.label === label), el = c?.el;
+            if (!el || el.readOnly || el.matches(C.DIRECT)) continue;
+            seen++;
+            stored = 0;
+            if (/^(?:checkbox|radio)$/.test(el.type)) el.click();
+            else {
+              if (el.tagName === 'SELECT') el.selectedIndex = (el.selectedIndex + 1) % Math.max(1, el.options.length);
+              else el.value = { date: '2026-12-01', month: '2026-11', time: '10:00', number: '7' }[el.type] || '12';
+              for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+            }
+            await wait(20);
+            if (stored) bad.add(where + ': ' + label);
+          }
+        };
+        for (const [key] of C.pages()) {
+          if (['settings', 'company'].includes(key)) continue;
+          closeModal();
+          goPage(key);
+          await wait(120);
+          await fields(key);
+          for (const label of new Set(C.controls().filter((c) => !c.field && !c.line && !C.needsYes(c.label, c.el)).map((c) => c.label))) {
+            closeModal();
+            goPage(key);
+            await wait(60);
+            const b = C.controls().find((c) => !c.field && c.label === label);
+            if (!b || b.el.tagName === 'A') continue;
+            b.el.click();
+            await wait(80);
+            if (document.querySelector('#modalRoot .modal')) {
+              windows.push(key + ' > ' + label);
+              await fields(key + ' > ' + label);
+            }
+          }
+        }
+        closeModal();
+        document.querySelectorAll('.ask-overlay').forEach((n) => n.remove());
+        globalThis.save = keep;
+        goPage('werkstattai');
+        return { bad: [...bad], seen, windows: windows.length };
+      });
+      const markup = await page.evaluate(async () => {
+        const C = WP.MaxiControl, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        goPage('invoices');
+        await wait(100);
+        C.controls().find((c) => !c.field && /neue rechnung|إنشاء فاتورة/i.test(c.label)).el.click();
+        await wait(400);
+        document.getElementById('hyMarginBox').hidden = false; // shown as soon as a line has a purchase price
+        const hit = C.controls().find((c) => c.el.id === 'fmk'), asked = [], before = JSON.stringify(workshop().partsMarkup);
+        if (!hit) return 'no field';
+        const s = { do: 'fill', target: hit.label, row: '', value: '55' }, o = (answer) => ({ leave() {}, ask: (label, act) => (asked.push(label), Promise.resolve(answer === true ? act() : answer)) });
+        const practice = await C.step(s, o(null)), refused = await C.step(s, o(false)), same = JSON.stringify(workshop().partsMarkup) === before;
+        const done = await C.step(s, o(true));
+        // An invoice with lines is not saved yet: closing, going back or to another page asks the user (review A16).
+        const name = document.querySelector('#invRows .c-name, #invRows textarea, #invRows input');
+        name.value = 'Ölwechsel';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+        const left = [];
+        for (const go of [{ do: 'close' }, { do: 'back' }, { do: 'page', target: 'customers' }]) {
+          const wish = C.step({ target: '', row: '', value: '', ...go }, o(true));
+          await wait(50);
+          const box = document.querySelector('.ask-overlay #uvBack');
+          left.push([!!box, !!document.querySelector('#modalRoot .modal')]);
+          box?.click();
+          left.push((await wish).ok);
+        }
+        const drop = C.step({ do: 'close', target: '', row: '', value: '' }, o(true));
+        await wait(50);
+        document.querySelector('.ask-overlay #uvDrop')?.click();
+        const dropped = (await drop).ok, open = !!document.querySelector('#modalRoot .modal');
+        goPage('werkstattai');
+        return { asked: asked.length, practice: practice.ok, refused: refused.ok, same, done: done.ok, now: workshop().partsMarkup, left, dropped, open };
+      });
+      assert.deepEqual(markup, { asked: 3, practice: false, refused: false, same: true, done: true, now: 55, left: [[true, true], false, [true, true], false, [true, true], false], dropped: true, open: false });
+      assert.deepEqual(direct.bad, []);
+      assert.ok(direct.seen > 100 && direct.windows > 15, 'fields and windows checked: ' + direct.seen + ' ' + direct.windows);
+      // A card from before a change of the mode can no longer be confirmed (review A13).
+      await page.waitForFunction(() => document.querySelector('.wai')?.textContent.includes('OpenAI'));
+      await page.locator('.wai textarea').fill('Neuer Kunde: Alt Modus, Tel. 0160 999');
+      await page.evaluate(() => { globalThis.script = [{ commands: ['Neuer Kunde: Alt Modus, Tel. 0160 999'], answer: 'ok' }]; });
+      await page.locator('.wai textarea').press('Enter');
+      const old = page.locator('.wai-confirm').last();
+      await old.locator('button').first().waitFor();
+      const people = await page.evaluate(() => db.customers.length);
+      await page.evaluate(() => [...document.querySelectorAll('.wai button[aria-pressed]')].find((b) => /[🧪✍]/u.test(b.textContent)).click());
+      assert.equal(await old.locator('button').count(), 0);
+      assert.equal(await page.evaluate(() => db.customers.length), people);
+      await page.evaluate(() => [...document.querySelectorAll('.wai button[aria-pressed]')].find((b) => /[🧪✍]/u.test(b.textContent)).click());
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));

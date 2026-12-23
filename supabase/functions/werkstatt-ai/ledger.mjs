@@ -38,7 +38,12 @@ export function ledger(actor, hex, invoke) {
       signal?.throwIfAborted();
       return call(lease ? 'reserve' : ctx.id ? 'status' : 'usage', ctx, lease);
     },
+    // A running conversation (migration 0037): its name at the provider once, later only a sign of life.
+    async beat(ctx, live) {
+      return (await call('beat', ctx, live ? { live } : null)).state;
+    },
     // seconds: length of a conversation, for the package of the workshop (migration 0036).
+    // The database corrects it by its own clock (migration 0037).
     async settle(ctx, actual, seconds) {
       return (await call('settle', ctx, null, actual, seconds)).state;
     },

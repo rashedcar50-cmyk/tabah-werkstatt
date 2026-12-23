@@ -128,6 +128,17 @@
     const list = choose(rows.filter((r) => Number.isFinite(r.net) && r.available));
     return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 16) } : { state: 'none' };
   }
+  // Which offer "order the Meyle 37-14 650 0002" means: the whole number, never a part of a longer one. Two that fit
+  // equally well are none, the user chooses.
+  function named(text, offers) {
+    const hits = offers.filter((o) => {
+      const no = [...String(o.item.no).replace(/[^\p{L}\p{N}]/gu, '')].join('[^\\p{L}\\p{N}]*');
+      return no && new RegExp('(?<![\\p{L}\\p{N}])' + no + '(?![\\p{L}\\p{N}])', 'iu').test(text);
+    });
+    const size = (o) => String(o.item.no).replace(/[^\p{L}\p{N}]/gu, '').length, most = Math.max(...hits.map(size));
+    const best = hits.filter((o) => size(o) === most), brand = best.filter((o) => o.item.brand && text.toLowerCase().includes(o.item.brand.toLowerCase()));
+    return best.length === 1 ? best[0] : brand.length === 1 ? brand[0] : null;
+  }
   const sum = (item) => ({ net: Math.round(item.net * item.qty * 100) / 100, gross: Math.round(item.gross * item.qty * 100) / 100 });
   const orderBody = (item, delivery, note) => ({
     lines: [{ variant: Number(item.variant), qty: item.qty }], lieferung: delivery === 'versand' ? 'versand' : 'abholung',
@@ -138,6 +149,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { wish, vehicleIn, carIn, handOk, sideOk, choose, offer, sum, orderBody, elsewhere };
+  WP.MaxiParts = { wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

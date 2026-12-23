@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { berlin } from '../../supabase/functions/maxi-voice/act.mjs';
 import { command, dictation, handler, live, look, session } from '../../supabase/functions/maxi-voice/voice.mjs';
 const actor = crypto.randomUUID(), origin = 'https://test.invalid', id = crypto.randomUUID();
 const start = { action: 'start', company_id: 'abc', request_id: id, lang: 'ar', face: 'mann', sdp: 'v=0\r\no=- 1' };
@@ -9,6 +10,7 @@ function fixture(over = {}) {
   const db = {
     admit: () => true,
     access: (ctx, lease) => (events.push(['reserve', ctx.company, lease.model, lease.tariff, lease.amount]), { state: 'new' }),
+    beat: (_ctx, name) => (events.push(['beat', name ?? null]), 'reserved'),
     settle: (_ctx, amount) => (events.push(['settle', amount]), amount === null ? 'uncertain' : 'settled'),
   };
   const h = handler({
@@ -31,13 +33,13 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   const f = fixture();
   const r = await f.send(start);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600 });
+  assert.deepEqual(await r.json(), { request_id: id, live: 's', sdp: 'v=0 answer', seconds: 600 });
   const known = fixture();
   await known.send({ ...start, memory: 'User: RZ FN 4747' });
   const talk = JSON.parse(known.sent[0][1]).session;
   for (const t of [talk.instructions, talk.delegation.responses.instructions]) assert.match(t, /MEMORY\nUser: RZ FN 4747\nEND/);
   assert.equal((await fixture().send({ ...start, memory: 'x'.repeat(9001) })).status, 400);
-  assert.deepEqual(f.events, [['reserve', 'abc', 'gpt-live-1.2', 'voice-2026-12-23-v1', 600000]]);
+  assert.deepEqual(f.events, [['reserve', 'abc', 'gpt-live-1.2', 'voice-2026-12-23-v1', 600000], ['beat', 's']]);
   const [path, body, type] = f.sent[0], sentBody = JSON.parse(body);
   assert.deepEqual([path, type, sentBody.session.audio.output.voice, sentBody.transport], ['live/sessions', 'application/json', 'cedar', { type: 'webrtc', sdp: start.sdp }]);
   assert.equal(session('de', 'frau').audio.output.voice, 'marin');
@@ -146,8 +148,13 @@ test('look: photo and instruction give an answer, commands and only real sources
   assert.deepEqual(f.events, [['reserve', 'abc', look.model, look.tariff, look.amount], ['settle', 23000]]);
   // Further steps of the same wish have their own tariff, a wrong mark is refused.
   const more = fixture({ answer: answer() });
-  await more.send(form({ part: '1' }));
+  await more.send(form({ part: '1', parent: id }));
   assert.deepEqual(more.events[0], ['reserve', 'abc', look.model, look.step, look.amount]);
+  // A step that names no wish is a request of its own (review A02).
+  const alone = fixture({ answer: answer() });
+  await alone.send(form({ part: '1' }));
+  assert.equal(alone.events[0][3], look.tariff);
+  assert.equal((await fixture().send(form({ part: '1', parent: 'x' }))).status, 400);
   assert.equal((await fixture().send(form({ part: '2' }))).status, 400);
   const [path, raw] = f.sent[0], body = JSON.parse(raw);
   assert.deepEqual([path, body.store, body.input.length, body.input[2].content[0].text], ['responses', false, 3, 'سجلها']);
@@ -175,4 +182,41 @@ test('act: the screen instead of a photo, steps are checked, no picture is sent'
   assert.match(body.instructions, /Never touch the design[^]*passwords[^]*MEMORY\nUser: Getz\nMaxi: HSN 8252\nEND OF MEMORY/);
   assert.doesNotMatch(body.instructions, /You have no access|Do not ask for names/);
   for (const bad of [{ ...b, screen: undefined }, { ...b, screen: 'x'.repeat(16001) }, { ...b, done: 'x'.repeat(6001) }, { ...b, memory: 'x'.repeat(12001) }, { ...b, file: 'x' }]) assert.equal((await fixture().send(bad)).status, 400);
+});
+
+test('voice: the server can end every conversation, a page without signs of life or a lost name keeps none open', async () => {
+  const ends = (f) => f.sent.filter(([path]) => /hangup$/.test(path)).map(([path]) => path);
+  const f = fixture(), send = (over) => f.send({ company_id: 'abc', request_id: id, ...over });
+  assert.deepEqual(await (await send({ action: 'beat' })).json(), { state: 'reserved' });
+  await send({ action: 'end', seconds: 30, lookups: 0, live: 'live_1' });
+  await send({ action: 'end', seconds: 30, lookups: 0, live: '../x' });
+  assert.deepEqual(ends(f), ['live/sessions/live_1/hangup']);
+  assert.deepEqual(await (await fixture({ db: { beat: () => undefined } }).send({ company_id: 'abc', request_id: id, action: 'beat' })).json(), { state: 'missing' });
+  // The name could not be kept: hung up at once, the reservation stays charged as unclear.
+  const lost = fixture({ db: { beat: () => Promise.reject(Error('x')) } });
+  assert.equal((await lost.send(start)).status, 503);
+  assert.deepEqual([ends(lost), lost.events.at(-1)], [['live/sessions/s/hangup'], ['settle', null]]);
+  // The database asks with a signature.
+  const now = Math.floor(Date.now() / 1000), body = (over = {}) => JSON.stringify({ op: 'hangup', ids: ['a1', 'b2'], exp: now + 60, ...over }), mac = 'a'.repeat(64);
+  const d = fixture({ deps: { signed: (b, m) => m === mac && b.includes('hangup') } });
+  assert.deepEqual(await (await d.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: 2 });
+  assert.deepEqual(ends(d), ['live/sessions/a1/hangup', 'live/sessions/b2/hangup']);
+  for (const [b, m, status] of [[body(), 'b'.repeat(64), 401], [body({ exp: now - 1 }), mac, 400], [body({ ids: ['../x'] }), mac, 400], [body({ ids: Array(21).fill('a') }), mac, 400]]) {
+    assert.equal((await d.send({ action: 'hangup', p_body: b, p_mac: m })).status, status);
+  }
+  assert.equal(ends(d).length, 2);
+  assert.equal(berlin().length, 10);
+});
+test('voice: the signature of the database is checked with the key of the ledger', async () => {
+  const { edge } = await import('../../supabase/functions/maxi-voice/entry.ts');
+  const { createHmac } = await import('node:crypto');
+  const ref = 'a'.repeat(20), key = 'c'.repeat(64), sent = [];
+  const env = { WAI_MODE: 'live', WAI_PROJECT_REF: ref, SUPABASE_URL: 'https://' + ref + '.supabase.co', SUPABASE_ANON_KEY: 'sb_publishable_' + 'a'.repeat(22) + '_' + 'b'.repeat(8), WAI_RPC_KEY: key, OPENAI_API_KEY: 'sk-' + 'x'.repeat(30) };
+  const h = edge((k) => env[k], (url) => (sent.push(url), Promise.resolve(new Response(null))));
+  const p_body = JSON.stringify({ op: 'hangup', ids: ['live_9'], exp: Math.floor(Date.now() / 1000) + 60 }), p_mac = createHmac('sha256', Buffer.from(key, 'hex')).update(p_body).digest('hex');
+  const post = (b) => h(new Request('https://x.invalid', { method: 'POST', headers: { authorization: 'Bearer public', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'hangup', ...b }) }));
+  assert.equal((await post({ p_body, p_mac: p_mac.replace(/^./, (c) => c === '0' ? '1' : '0') })).status, 401);
+  assert.equal(sent.length, 0);
+  assert.equal((await post({ p_body, p_mac })).status, 200);
+  assert.deepEqual(sent, ['https://api.openai.com/v1/live/sessions/live_9/hangup']);
 });

@@ -6,6 +6,8 @@ import { instructions } from '../werkstatt-ai/provider.mjs';
 // A look costs like an answer with web search and uses the same reservation (migration 0032).
 // The next steps of the same wish, and looks inside a conversation, are no further request of the package (0036).
 export const look = { model: 'gpt-6.1-terra', tariff: 'web-2026-12-23-v1', step: 'step-2026-12-23-v1', amount: 150000, output: 4000, search: 10000 };
+// The day in Germany. Around midnight the server's own clock is still a day behind.
+export const berlin = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 // Here Maxi does reach the program and knows what was said before (owner 23.12.2026).
 export const base = (lang) => instructions(lang, true).split('\n').filter((l) => !/^You have no access to customers/.test(l)).join('\n')
   .replace(' Do not ask for names, plates, vehicle identification numbers, passwords or payment data.', ' Do not ask for passwords or payment data.');
@@ -67,7 +69,7 @@ export const question = (b, image) => ({
     'In "sources" list only pages that your web search returned and that you used.',
     'Commands: ' + command.description.split('\n').filter((l) => !/^(?:Foto|Bedienen):/.test(l)).join('\n'),
     ...(image ? ['Put into "facts" everything legible on the photo, field by field, exact numbers and codes included, for questions that come later. Mark what is not legible.'] : ['Leave "facts" empty.']),
-    'Today is ' + new Date().toISOString().slice(0, 10) + '.',
+    'Today is ' + berlin() + '.',
     remembered(b.memory),
   ].join('\n'),
   input: [
@@ -116,7 +118,8 @@ export function cost(data) {
   if (!Number.isSafeInteger(i) || !Number.isSafeInteger(o)) return null;
   const calls = (data.output ?? []).filter((item) => item?.type === 'web_search_call').length;
   const total = Math.ceil((1.25 * i + 5 * o) * (['priority', 'fast'].includes(data.service_tier) ? 2 : 1)) + calls * look.search;
-  return total <= look.amount ? total : null;
+  // More than reserved is recorded as it is (migration 0037).
+  return Math.min(total, 5000000);
 }
 export function seen(data) {
   const items = data?.output ?? [];

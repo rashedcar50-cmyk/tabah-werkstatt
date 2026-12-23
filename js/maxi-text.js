@@ -157,7 +157,11 @@
       "hold": "Halten und sprechen",
       "choose": "Wählen",
       "toEnd": "Zum Ende des Gesprächs",
-      "callTime": "Ein Gespräch dauert höchstens zehn Minuten. Tippen Sie, um weiterzumachen."
+      "callTime": "Ein Gespräch dauert höchstens zehn Minuten. Tippen Sie, um weiterzumachen.",
+      "cardOld": "Der Modus wurde gewechselt. Diese Karte gilt nicht mehr, bitte den Befehl neu geben.",
+      "packMinutes": "Die Gesprächsminuten sind für diesen Monat verbraucht. Schreiben geht weiter.",
+      "deposit": "Altteilpfand",
+      "partsUnsure": "Keine Antwort vom Teiltool-Server. Die Bestellung kann trotzdem angekommen sein: Bitte zuerst bei den Teiltool-Belegen oder in der E-Mail nachsehen, bevor Sie noch einmal bestellen."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -313,7 +317,11 @@
       "hold": "اضغط واحكي",
       "choose": "اختيار",
       "toEnd": "لآخر المحادثة",
-      "callTime": "المكالمة الوحدة أطول شي عشر دقايق. اكبس لتكمّل من وين وقفنا."
+      "callTime": "المكالمة الوحدة أطول شي عشر دقايق. اكبس لتكمّل من وين وقفنا.",
+      "cardOld": "تغيّر الوضع. هالبطاقة ما عادت صالحة، عيد الأمر.",
+      "packMinutes": "خلصت دقايق المكالمة لهالشهر. الكتابة لسا شغّالة.",
+      "deposit": "عربون القطعة القديمة",
+      "partsUnsure": "ما إجا جواب من سيرفر تايلتول. ممكن الطلب يكون وصل: شوف أول بمستندات Teiltool أو بالإيميل قبل ما تطلب مرة تانية."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -469,7 +477,11 @@
       "hold": "Hold and speak",
       "choose": "Choose",
       "toEnd": "To the end of the conversation",
-      "callTime": "One conversation lasts ten minutes at most. Tap to go on."
+      "callTime": "One conversation lasts ten minutes at most. Tap to go on.",
+      "cardOld": "The mode was changed. This card is no longer valid, please give the command again.",
+      "packMinutes": "The conversation minutes are used up for this month. Writing still works.",
+      "deposit": "Old part deposit",
+      "partsUnsure": "No answer from the Teiltool server. The order may still have arrived: check the Teiltool documents or your e-mail before ordering again."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -625,7 +637,11 @@
       "hold": "Basılı tut ve konuş",
       "choose": "Seç",
       "toEnd": "Görüşmenin sonuna",
-      "callTime": "Bir görüşme en fazla on dakika sürer. Devam etmek için dokunun."
+      "callTime": "Bir görüşme en fazla on dakika sürer. Devam etmek için dokunun.",
+      "cardOld": "Mod değiştirildi. Bu kart artık geçerli değil, komutu yeniden verin.",
+      "packMinutes": "Bu ayın görüşme dakikaları bitti. Yazışma devam ediyor.",
+      "deposit": "Eski parça depozitosu",
+      "partsUnsure": "Teiltool sunucusundan yanıt gelmedi. Sipariş yine de ulaşmış olabilir: yeniden sipariş vermeden önce Teiltool belgelerine veya e-postaya bakın."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -781,7 +797,11 @@
       "hold": "Drži i govori",
       "choose": "Izaberi",
       "toEnd": "Na kraj razgovora",
-      "callTime": "Jedan razgovor traje najviše deset minuta. Dodirnite za nastavak."
+      "callTime": "Jedan razgovor traje najviše deset minuta. Dodirnite za nastavak.",
+      "cardOld": "Režim je promenjen. Ova kartica više ne važi, ponovite naredbu.",
+      "packMinutes": "Minuti razgovora su potrošeni za ovaj mesec. Pisanje i dalje radi.",
+      "deposit": "Kaucija za stari deo",
+      "partsUnsure": "Nema odgovora sa Teiltool servera. Porudžbina je možda ipak stigla: pre nove porudžbine pogledajte Teiltool dokumente ili e-poštu."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -937,7 +957,11 @@
       "hold": "Держать и говорить",
       "choose": "Выбрать",
       "toEnd": "В конец разговора",
-      "callTime": "Один разговор длится не более десяти минут. Нажмите, чтобы продолжить."
+      "callTime": "Один разговор длится не более десяти минут. Нажмите, чтобы продолжить.",
+      "cardOld": "Режим изменён. Эта карточка больше не действует, повторите команду.",
+      "packMinutes": "Минуты разговора на этот месяц израсходованы. Писать можно и дальше.",
+      "deposit": "Залог за старую деталь",
+      "partsUnsure": "Нет ответа от сервера Teiltool. Заказ всё же мог дойти: сначала проверьте документы Teiltool или почту, прежде чем заказывать снова."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1093,7 +1117,11 @@
       "hold": "Przytrzymaj i mów",
       "choose": "Wybierz",
       "toEnd": "Na koniec rozmowy",
-      "callTime": "Jedna rozmowa trwa najwyżej dziesięć minut. Dotknij, aby kontynuować."
+      "callTime": "Jedna rozmowa trwa najwyżej dziesięć minut. Dotknij, aby kontynuować.",
+      "cardOld": "Zmieniono tryb. Ta karta jest już nieważna, proszę powtórzyć polecenie.",
+      "packMinutes": "Minuty rozmów na ten miesiąc są wykorzystane. Pisanie nadal działa.",
+      "deposit": "Kaucja za starą część",
+      "partsUnsure": "Brak odpowiedzi serwera Teiltool. Zamówienie mogło jednak dotrzeć: przed ponownym zamówieniem sprawdź dokumenty Teiltool lub e-mail."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1249,7 +1277,11 @@
       "hold": "Mantener y hablar",
       "choose": "Elegir",
       "toEnd": "Al final de la conversación",
-      "callTime": "Una conversación dura como máximo diez minutos. Toque para continuar."
+      "callTime": "Una conversación dura como máximo diez minutos. Toque para continuar.",
+      "cardOld": "Se cambió el modo. Esta tarjeta ya no es válida, repita la orden.",
+      "packMinutes": "Los minutos de conversación de este mes están agotados. Escribir sigue funcionando.",
+      "deposit": "Depósito por la pieza usada",
+      "partsUnsure": "Sin respuesta del servidor de Teiltool. El pedido puede haber llegado: antes de pedir de nuevo, mire los documentos de Teiltool o el correo."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

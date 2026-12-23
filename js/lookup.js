@@ -605,7 +605,8 @@ function roleCan(section){
  if(typeof WP!=='undefined' && WP.Features && !WP.Features.allowed(section)) return false;
  // Teiltool catalogue: once the owner opened it for workshops (WP.KATALOG_OPEN), and always in a workshop whose
  // sections the owner chose ("Teiltool is always there"); never for the accountant.
- if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&(WP.KATALOG_OPEN||(WP.Features&&WP.Features.chosen()))) && r!=='accountant';
+ // The manager of a workshop with a running Maxi package has it too, else Maxi could not look for parts there.
+ if(section==='ttKatalog') return !!(typeof WP!=='undefined'&&(WP.KATALOG_OPEN||(WP.Features&&(WP.Features.chosen()||(r==='manager'&&WP.Features.maxiOpen?.()===true))))) && r!=='accountant';
  if(section==='supplierOrders') return false;
  if(section==='wsOrders') return false;
  if(section==='shopAdmin') return false;

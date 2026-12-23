@@ -46,9 +46,10 @@
   }
   const chosen=()=>{ const cid=cidNow(); return !!cid && cid===state.cid && Array.isArray(state.list); };
   // Werkstatt AI (P1-3-FIX): fail closed. Only after this workshop's row was read successfully and the owner
-  // stored no section choice. A failed/pending read or a chosen list (AI cannot be ticked) hides it.
+  // stored no section choice, or the workshop has a running Maxi package. A failed or pending read hides it.
+  // With chosen sections Maxi still reaches only those: every command asks roleCan.
   const aiAllowed=()=>{ const cid=cidNow(); allowed('werkstattai');
-    return !!cid && cid===state.cid && state.loaded && !state.loading && state.ok===true && state.list===null; };
+    return !!cid && cid===state.cid && state.loaded && !state.loading && state.ok===true && (state.list===null || state.maxi===true); };
 
   // Maxi for the manager of a workshop with a running package (owner 23.12.2026). The server counts and refuses anyway
   // (migration 0036); this only shows the button. Anything unclear hides it.
