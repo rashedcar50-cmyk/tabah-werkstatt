@@ -143,7 +143,8 @@
       "logAll": "Alle Mitarbeiter",
       "logMore": "Mehr laden",
       "logEmpty": "Noch keine Gespräche.",
-      "logFail": "Der Verlauf ist gerade nicht erreichbar."
+      "logFail": "Der Verlauf ist gerade nicht erreichbar.",
+      "partsPickOne": "Welches Teil? Bitte zuerst suchen und dann eine Marke oder Nummer nennen."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -285,7 +286,8 @@
       "logAll": "كل العمال",
       "logMore": "تحميل المزيد",
       "logEmpty": "ما في محادثات لسا.",
-      "logFail": "السجل مو متاح هلأ."
+      "logFail": "السجل مو متاح هلأ.",
+      "partsPickOne": "أي قطعة؟ خلينا ندوّر أول، وبعدها قلّي الماركة أو الرقم."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -427,7 +429,8 @@
       "logAll": "All staff",
       "logMore": "Load more",
       "logEmpty": "No conversations yet.",
-      "logFail": "The history is not available right now."
+      "logFail": "The history is not available right now.",
+      "partsPickOne": "Which part? Search first, then name a brand or number."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -569,7 +572,8 @@
       "logAll": "Tüm çalışanlar",
       "logMore": "Daha fazla",
       "logEmpty": "Henüz konuşma yok.",
-      "logFail": "Geçmişe şu anda ulaşılamıyor."
+      "logFail": "Geçmişe şu anda ulaşılamıyor.",
+      "partsPickOne": "Hangi parça? Önce arayın, sonra marka veya numara söyleyin."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -711,7 +715,8 @@
       "logAll": "Svi zaposleni",
       "logMore": "Učitaj još",
       "logEmpty": "Još nema razgovora.",
-      "logFail": "Istorija trenutno nije dostupna."
+      "logFail": "Istorija trenutno nije dostupna.",
+      "partsPickOne": "Koji deo? Prvo potražite, pa recite marku ili broj."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -853,7 +858,8 @@
       "logAll": "Все сотрудники",
       "logMore": "Загрузить ещё",
       "logEmpty": "Разговоров пока нет.",
-      "logFail": "История сейчас недоступна."
+      "logFail": "История сейчас недоступна.",
+      "partsPickOne": "Какая деталь? Сначала найдите её, затем назовите марку или номер."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -995,7 +1001,8 @@
       "logAll": "Wszyscy pracownicy",
       "logMore": "Wczytaj więcej",
       "logEmpty": "Nie ma jeszcze rozmów.",
-      "logFail": "Historia jest teraz niedostępna."
+      "logFail": "Historia jest teraz niedostępna.",
+      "partsPickOne": "Która część? Najpierw wyszukaj, potem podaj markę lub numer."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1137,7 +1144,8 @@
       "logAll": "Todo el personal",
       "logMore": "Cargar más",
       "logEmpty": "Aún no hay conversaciones.",
-      "logFail": "El historial no está disponible ahora."
+      "logFail": "El historial no está disponible ahora.",
+      "partsPickOne": "¿Qué pieza? Busque primero y luego diga la marca o el número."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

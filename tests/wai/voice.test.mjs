@@ -32,6 +32,11 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   const r = await f.send(start);
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600 });
+  const known = fixture();
+  await known.send({ ...start, memory: 'User: RZ FN 4747' });
+  const talk = JSON.parse(known.sent[0][1]).session;
+  for (const t of [talk.instructions, talk.delegation.responses.instructions]) assert.match(t, /MEMORY\nUser: RZ FN 4747\nEND/);
+  assert.equal((await fixture().send({ ...start, memory: 'x'.repeat(9001) })).status, 400);
   assert.deepEqual(f.events, [['reserve', 'abc', 'gpt-live-1.2', 'voice-2026-12-23-v1', 600000]]);
   const [path, body, type] = f.sent[0], sentBody = JSON.parse(body);
   assert.deepEqual([path, type, sentBody.session.audio.output.voice, sentBody.transport], ['live/sessions', 'application/json', 'cedar', { type: 'webrtc', sdp: start.sdp }]);
@@ -101,14 +106,14 @@ test('voice: every command form that the model may use is understood by the prog
   const A = load('../../js/maxi-actions.js'), P = load('../../js/maxi-teile.js'), S = load('../../js/maxi-schein.js');
   const rows = { vehicles: [{ id: 'v1', plate: 'HH-AB 123' }], customers: [{ id: 'c1', name: 'Max Muster' }] };
   const forms = command.description.split('\n').slice(1, -1).join(' | ').split(' | ').map((f) =>
-    f.replace(/ \((?:order|only|leave|reads|operates)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
+    f.replace(/ \((?:order|only|leave|reads|operates|offers|vehicle|one|looks|searches)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
       .replace('JJJJ-MM-TT', '2026-12-28').replace('HH:MM', '10:30').replace(/GRUND|BESCHWERDE/, 'Ölwechsel').replace('TEIL', 'Ölfilter').replace('MAIL', 'erika@example.org').replace('ADRESSE', 'Musterweg 1, 21493 Schwarzenbek')
   );
-  assert.equal(forms.length, 21);
-  const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
+  assert.equal(forms.length, 24);
+  const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
   assert.deepEqual(got, [
     'customer_find', 'customer_create', 'vehicle_find', 'appointment_list', 'appointment_list', 'appointment_create', 'repair_list', 'repair_create',
-    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'stock_find', 'stock_low', 'report', 'parts', 'paper', 'photo', 'photo', 'photo', 'photo',
+    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'photo', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo',
   ]);
   assert.equal(A.parse('Neuer Kunde: Erika Beispiel, Tel. 0160 1112223', rows, '2026-12-23').args.name, 'Erika Beispiel');
   assert.deepEqual(A.parse(forms[1], rows, '2026-12-23').args, { name: 'Erika Beispiel', phone: '0160 1112223', email: 'erika@example.org', address: 'Musterweg 1, 21493 Schwarzenbek' });
@@ -125,7 +130,7 @@ test('look: photo and instruction give an answer, commands and only real sources
     return b;
   };
   const f = fixture({ answer: answer() });
-  assert.deepEqual(await (await f.send(form())).json(), { request_id: id, answer: out.answer, commands: ['Lieferantenrechnung erfassen', 'a', 'b'], steps: [], more: false, sources: [{ url: 'https://a.example/x', title: 'Echt' }] });
+  assert.deepEqual(await (await f.send(form())).json(), { request_id: id, answer: out.answer, commands: ['Lieferantenrechnung erfassen', 'a', 'b'], steps: [], more: false, facts: '', sources: [{ url: 'https://a.example/x', title: 'Echt' }] });
   assert.deepEqual(f.events, [['reserve', 'abc', look.model, look.tariff, look.amount], ['settle', 23000]]);
   const [path, raw] = f.sent[0], body = JSON.parse(raw);
   assert.deepEqual([path, body.store, body.input.length, body.input[2].content[0].text], ['responses', false, 3, 'سجلها']);
@@ -145,11 +150,12 @@ test('look: photo and instruction give an answer, commands and only real sources
 });
 test('act: the screen instead of a photo, steps are checked, no picture is sent', async () => {
   const steps = [{ do: 'page', target: 'customers', row: '', value: '' }, { do: 'eval', target: 'x', row: '', value: '' }, { do: 'press', target: 'x' }];
-  const answer = () => Response.json({ usage: { input_tokens: 2000, output_tokens: 100 }, output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ answer: '', commands: [], steps, more: true, sources: [] }) }] }] });
-  const f = fixture({ answer }), b = { action: 'look', company_id: 'abc', request_id: id, lang: 'ar', message: 'افتح الزبائن', history: [], screen: 'Seite: dashboard', done: 'page customers: ok' };
-  assert.deepEqual(await (await f.send(b)).json(), { request_id: id, answer: '', commands: [], steps: [steps[0]], more: true, sources: [] });
+  const answer = () => Response.json({ usage: { input_tokens: 2000, output_tokens: 100 }, output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ answer: '', facts: 'VIN X', commands: [], steps, more: true, sources: [] }) }] }] });
+  const f = fixture({ answer }), b = { action: 'look', company_id: 'abc', request_id: id, lang: 'ar', message: 'افتح الزبائن', history: [], screen: 'Seite: dashboard', done: 'page customers: ok', memory: 'User: Getz\nMaxi: HSN 8252' };
+  assert.deepEqual(await (await f.send(b)).json(), { request_id: id, answer: '', facts: 'VIN X', commands: [], steps: [steps[0]], more: true, sources: [] });
   const body = JSON.parse(f.sent[0][1]);
   assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'افتح الزبائن\n\nSCREEN\nSeite: dashboard\n\nDONE\npage customers: ok' }]);
-  assert.match(body.instructions, /Never touch the design[^]*passwords/);
-  for (const bad of [{ ...b, screen: undefined }, { ...b, screen: 'x'.repeat(16001) }, { ...b, done: 'x'.repeat(6001) }, { ...b, file: 'x' }]) assert.equal((await fixture().send(bad)).status, 400);
+  assert.match(body.instructions, /Never touch the design[^]*passwords[^]*MEMORY\nUser: Getz\nMaxi: HSN 8252\nEND OF MEMORY/);
+  assert.doesNotMatch(body.instructions, /You have no access|Do not ask for names/);
+  for (const bad of [{ ...b, screen: undefined }, { ...b, screen: 'x'.repeat(16001) }, { ...b, done: 'x'.repeat(6001) }, { ...b, memory: 'x'.repeat(12001) }, { ...b, file: 'x' }]) assert.equal((await fixture().send(bad)).status, 400);
 });
