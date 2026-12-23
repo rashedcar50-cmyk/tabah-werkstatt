@@ -3031,11 +3031,11 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
 // ---- Start page: the jump to its own version happens once, never in a circle (23.12.2026) ----
 {
   const code=fs.readFileSync(path.join(root,'index.html'),'utf8').match(/<script>\n(\(function\(\)\{\n  var CUR=[^]*?)<\/script>/)[1], kept={}, jumps=[];
-  const open=(search, cur, now)=>vm.runInNewContext(code.replace(/CUR='[^']+'/, "CUR='"+cur+"'"), {location:{search, pathname:'/', hash:'#x', replace:u=>jumps.push(u)}, Date:{now:()=>now}, Number, String,
+  const open=(v, cur, now, more='')=>vm.runInNewContext(code.replace(/CUR='[^']+'/, 'CUR='+JSON.stringify(cur)), {location:{search:'?v='+v+more, pathname:'/', hash:'#x', replace:u=>jumps.push(u)}, Date:{now:()=>now}, Number, String,
     sessionStorage:{getItem:k=>kept[k]??null, setItem:(k,v)=>{kept[k]=v;}}, localStorage:{getItem:()=>null, setItem(){}}});
-  open('?v=1.0.1&type=invite','1.0.2',1e9); open('?v=1.0.2','1.0.1',1e9+500); open('?v=1.0.1','1.0.2',1e9+900);
-  assert(jumps.length===1 && jumps[0]==='/?v=1.0.2&type=invite#x', 'the start page jumps once and keeps the other parameters');
-  open('?v=1.0.1','1.0.2',1e9+70000); open('?v=1.0.2','1.0.2',1e9+200000);
+  open('1.0.1','1.0.2',1e9,'&type=invite'); open('1.0.2','1.0.1',1e9+500); open('1.0.1','1.0.2',1e9+900);
+  assert(jumps.length===1 && jumps[0]==='/?v='+'1.0.2&type=invite#x', 'the start page jumps once and keeps the other parameters');
+  open('1.0.1','1.0.2',1e9+70000); open('1.0.2','1.0.2',1e9+200000);
   assert(jumps.length===2, 'a later update jumps again, the right version never');
 }
 // ---- Werkstatt AI migration order and cache ----
