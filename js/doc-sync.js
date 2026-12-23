@@ -8,7 +8,11 @@
     estimates: { roles: ['developer', 'manager', 'office'], key: 'estimates', idOf: (r) => r.id, refs: true },
     journal: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'journal', idOf: (r) => r.id },
     articles: { roles: ['developer', 'manager', 'office'], key: 'katyCache', idOf: (r) => String(r.sku || '').toUpperCase() },
+    // The person's own settings: one document, built from the settings for the round and written back after it.
+    prefs: { roles: null, key: '_prefs', idOf: (r) => r.id },
   };
+  // What a person sets for the look and for Maxi. Not the mute button and not a running call: those are of the device.
+  const PREFS = ['uiLang', 'font', 'theme', 'searchSites', 'maxiFace', 'maxiFrame', 'maxiPractice', 'maxiSpeechOk'];
   const LOCAL = new Set(['companyId', 'customerId', 'vehicleId', 'cloudId', 'syncPending', 'syncError']);
   // The same document gives the same text on every device, whatever the order of its fields.
   function stable(v) {
@@ -55,8 +59,11 @@
     if (!sb || !cid || !role || !W.navigator?.onLine) return true;
     const current = () => session?.company?.id === cid && session?.user === user;
     let changed = false, ok = true;
+    const me = session?.authId;
+    if (me) db._prefs = [{ id: String(me), companyId: cid, ...Object.fromEntries(PREFS.filter((k) => db.settings[k] !== undefined).map((k) => [k, db.settings[k]])) }];
+    try {
     for (const [kind, spec] of Object.entries(KINDS)) {
-      if (!spec.roles.includes(role)) continue;
+      if (spec.roles ? !spec.roles.includes(role) : !me) continue;
       const bases = state('docBases', cid, kind), list = () => (db[spec.key] ||= []);
       const mine = () => list().filter((r) => r && r.companyId === cid && spec.idOf(r));
       if (pull) {
@@ -143,6 +150,29 @@
         }
         for (const row of part) bases[row.id] = sent.get(row.id);
         changed = true;
+      }
+    }
+    } finally {
+      // Settings that another device changed take effect here, now.
+      const mine = db._prefs?.[0];
+      delete db._prefs;
+      if (mine && current()) {
+        const before = db.settings.uiLang;
+        let differs = false;
+        for (const k of PREFS) {
+          if (mine[k] !== undefined && stable(mine[k]) !== stable(db.settings[k])) {
+            db.settings[k] = mine[k];
+            differs = true;
+          }
+        }
+        if (differs) {
+          changed = true;
+          try {
+            if (db.settings.font) document.documentElement?.style?.setProperty('--font', db.settings.font + 'px');
+            if (before !== db.settings.uiLang && typeof applyUiLang === 'function') applyUiLang();
+            if (typeof render === 'function' && !document.querySelector('#modalRoot .modal, .ask-overlay')) render(true);
+          } catch { /* drawn with the next page */ }
+        }
       }
     }
     if (changed) {
