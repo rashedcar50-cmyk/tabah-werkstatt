@@ -573,7 +573,7 @@ const fs = require('node:fs');
         });
         await page.waitForFunction(() => JSON.stringify(live.sent).includes('Visitenkarte von Karl'));
         assert.equal(await page.locator('.wai-confirm').count(), cardsBefore + 1);
-        assert.match(await page.locator('.wai-confirm').last().innerText(), /karl@example\.org[^]*Weg 2, 20095 Hamburg/);
+        assert.deepEqual(await page.locator('.wai-confirm').last().locator('input').evaluateAll((l) => l.map((i) => i.value)), ['Karl Karte', '0170 9998887', 'karl@example.org', 'Weg 2, 20095 Hamburg']);
         assert.deepEqual(await page.evaluate(() => { const c = voiceCalls.pop(); return [c.action, c.message, c.file.type, voiceCalls.length]; }), ['look', 'Kunden anlegen', 'image/jpeg', 1]);
         await page.evaluate(() => event({ type: 'session.usage.updated', usage: { seconds: 42 } }));
         await talkButton.click();
@@ -581,6 +581,23 @@ const fs = require('node:fs');
         await page.waitForFunction(() => globalThis.voiceCalls.length === 2);
         assert.deepEqual(await page.evaluate(() => [voiceCalls[1].action, voiceCalls[1].seconds, voiceCalls[1].lookups, live.closed, live.tracks.every((t) => t.stopped), voiceCalls[1].request_id === voiceCalls[0].request_id]), ['end', 43, 1, true, true, true]);
         await page.waitForFunction(() => !db.settings.maxiCall);
+        // The connection drops: one new call by itself, which goes on with the conversation. The next time the user taps.
+        const before = await page.evaluate(() => voiceCalls.length);
+        const drop = () => { live.pc.connectionState = 'failed'; live.pc.onconnectionstatechange(); };
+        await page.evaluate(() => { live.answer = ''; });
+        await talkButton.click();
+        await page.waitForFunction((n) => voiceCalls.length === n + 1 && live.answer === 'v=0 answer', before);
+        await page.locator('.wai-stage button').nth(1).click();
+        await page.evaluate(() => { event({ type: 'session.started', session: { id: 's' } }); live.sent.length = 0; live.answer = ''; });
+        await page.evaluate(drop);
+        await page.waitForFunction((n) => voiceCalls.filter((c) => c.action === 'start').length >= 3 && voiceCalls.length >= n + 3 && live.answer === 'v=0 answer', before);
+        await page.evaluate(() => event({ type: 'session.started', session: { id: 's' } }));
+        assert.match(await page.evaluate(() => live.sent[0].content), /connection was lost[^]*Do not introduce yourself/);
+        await page.evaluate(drop);
+        await page.locator('.wai-log button', { hasText: '▶️' }).waitFor();
+        assert.equal(await page.evaluate(() => voiceCalls.filter((c) => c.action === 'start').length), 3);
+        await page.waitForFunction(() => !db.settings.maxiCall);
+        await page.evaluate(() => voiceCalls.splice(2));
         // Dictation: a recording becomes text in the message box.
         await page.evaluate(() => {
           globalThis.keptRecorder = globalThis.MediaRecorder;

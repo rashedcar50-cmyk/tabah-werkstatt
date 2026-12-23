@@ -90,9 +90,10 @@
   async function recent(company, user) {
     try {
       const { data } = await own(company, user).order('at', { ascending: false }).range(0, 39);
-      return (data || []).reverse().map((x) => line(x, x.has_photo ? 1500 : 500));
+      const rows = (data || []).reverse();
+      return { rows, lines: rows.map((x) => line(x, x.has_photo ? 1500 : 500)) };
     } catch {
-      return [];
+      return { rows: [], lines: [] };
     }
   }
   async function find(company, user, words) {

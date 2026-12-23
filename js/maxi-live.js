@@ -52,7 +52,7 @@
       switch (e.type) {
         case 'session.started':
           o.onState('listening');
-          send({ type: 'session.instructions.append', delegation_id: null, content: o.greeting });
+          send({ type: 'session.instructions.append', delegation_id: null, content: typeof o.greeting === 'function' ? o.greeting() : o.greeting });
           break;
         case 'session.input_transcript.delta':
           alive();

@@ -13,6 +13,17 @@ async function sbReady(){
    depending on every call site syncing parents before children.
    localIdForCloudId is the reverse, used when reading cloud rows back
    into local state. */
+// A new record is inserted once. A second call while the first is still on its way waits for the id and then updates:
+// saving customer and vehicle together had created the customer twice (23.12.2026).
+const _inserting = new WeakMap();
+function onceInserted(row, write){
+  if(!row || row.cloudId) return write(row);
+  const before=_inserting.get(row);
+  const run=(before ? before.then(()=>write(row)) : write(row));
+  const done=Promise.resolve(run).catch(()=>{}).finally(()=>{ if(_inserting.get(row)===done) _inserting.delete(row); });
+  _inserting.set(row, done);
+  return run;
+}
 async function resolveCloudId(table, localId, upsertFn){
   if(!localId) return null;
   const row = (db[table]||[]).find(x=>x.companyId===session?.company?.id && x.id===localId);
@@ -444,7 +455,8 @@ async function loadCustomersFromCloud(pass){
   }catch(e){window.WP?.Diagnostics?.record('sync','customers',e)}
   return false;
 }
-async function upsertCustomerCloud(c){
+function upsertCustomerCloud(c){ return onceInserted(c, upsertCustomerCloudNow); }
+async function upsertCustomerCloudNow(c){
   try{
     const sb=window.supabaseClient; if(!sb) return;
     const sent=captureSyncBase('customers',c);
@@ -522,7 +534,8 @@ async function loadVehiclesFromCloud(pass){
     return true;
   }catch(e){window.WP?.Diagnostics?.record('sync','vehicles',e);return false}
 }
-async function upsertVehicleCloud(v){
+function upsertVehicleCloud(v){ return onceInserted(v, upsertVehicleCloudNow); }
+async function upsertVehicleCloudNow(v){
   try{
     const sb=window.supabaseClient; if(!sb) return;
     const customerCloudId = await resolveCloudId('customers', v.customerId, upsertCustomerCloud);

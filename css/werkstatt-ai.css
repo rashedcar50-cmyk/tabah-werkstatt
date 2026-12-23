@@ -508,3 +508,13 @@ body.maxi-beside .modal-back { padding-bottom: 55vh; }
   color: inherit;
   font: inherit;
 }
+
+:is(#content, #maxiDock) .wai .wai-confirm label {
+  display: grid;
+  gap: .2rem;
+  font-size: .86rem;
+}
+.wai-earlier {
+  justify-self: center;
+  opacity: .7;
+}
