@@ -1,5 +1,5 @@
-// The conversation lives in memory only: no chat history, backup or analytics. Saved on this device are only the
-// chosen person, mute and the consent for speech recognition (owner 22.12.2026).
+// On this device the conversation lives in memory only. Saved here are the chosen person, mute and the consent for
+// speech recognition (owner 22.12.2026). For the workshop owner it is kept 90 days in the database (js/maxi-log.js).
 (function (W) {
   const WP = W.WP;
   if (!WP.registerPage) return;
@@ -108,15 +108,19 @@
     function setMode(live) {
       isLive = live;
       badge.textContent = T(live ? 'live' : 'mock');
-      hint.textContent = T(live ? 'hintLive' : 'hintMock');
+      hint.textContent = T(live ? 'hintLive' : 'hintMock') + (live ? ' ' + T('logNote') : '');
+      logButton.hidden = !live;
     }
-    setMode(false);
     // Practice mode (default): commands run on a copy of the data and nothing is saved.
     const modeRow = add(page, 'div', '', 'wai-mode');
     const practice = add(modeRow, 'button', '', 'wai-face');
     const plansButton = add(modeRow, 'button', T('plans'), 'wai-face');
+    const logButton = add(modeRow, 'button', '🗂 ' + T('logTitle'), 'wai-face');
     const plansBox = add(page, 'div', '', 'wai-plans');
     plansBox.hidden = true;
+    const logBox = add(page, 'div', '', 'wai-plans');
+    logBox.hidden = true;
+    setMode(false);
     const usage = add(page, 'small', '');
     // The conversation: earlier turns in the log, the running one below it. Memory only.
     const log = add(page, 'div', '', 'wai-log');
@@ -351,6 +355,16 @@
       if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
     }
     let bubble = null, speaker = '', noted = 0;
+    // For the log of the workshop: one entry per question and answer.
+    const keepEntry = (row) => {
+      if (isLive) WP.MaxiLog?.write(company, row);
+    };
+    let said = { q: '', a: '', sources: [] };
+    function keepTalk() {
+      const { q, a, sources } = said;
+      said = { q: '', a: '', sources: [] };
+      if (q.trim() || sources.length) keepEntry({ channel: 'voice', question: q.trim(), answer: a.trim(), sources });
+    }
     const phone = WP.MaxiLive.create({
       greeting: T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)',
       async open(sdp) {
@@ -367,6 +381,8 @@
       // Both sides as text in the conversation, one bubble per turn.
       onText(role, delta) {
         if (!current()) return;
+        if (role === 'user' && said.a) keepTalk();
+        said[role === 'user' ? 'q' : 'a'] += delta;
         if (!bubble || speaker !== role) {
           bubble = add(log, 'div', '', role === 'user' ? 'wai-q' : 'wai-a');
           speaker = role;
@@ -379,6 +395,7 @@
         }
       },
       onSources(list) {
+        said.sources.push(...safe(list));
         if (current() && safe(list).length) sourceList(add(log, 'div', '', 'wai-refs'), safe(list));
         bubble = null;
       },
@@ -406,6 +423,7 @@
         if (current()) note(T(code === 'lost' ? 'offline' : code));
       },
       onEnd() {
+        keepTalk();
         bubble = null;
         buttons();
       },
@@ -596,9 +614,9 @@
       paper = null;
       sheet.hidden = true;
     };
-    async function small(f) {
+    async function small(f, side = 2000, quality = 0.85) {
       const picture = await createImageBitmap(f.type === 'application/pdf' ? await WP.pdfToImage(f) : f, { imageOrientation: 'from-image' });
-      const scale = Math.min(1, 2000 / Math.max(picture.width, picture.height)), canvas = document.createElement('canvas');
+      const scale = Math.min(1, side / Math.max(picture.width, picture.height)), canvas = document.createElement('canvas');
       canvas.width = Math.round(picture.width * scale);
       canvas.height = Math.round(picture.height * scale);
       const g = canvas.getContext('2d');
@@ -606,7 +624,7 @@
       g.fillRect(0, 0, canvas.width, canvas.height);
       g.drawImage(picture, 0, 0, canvas.width, canvas.height);
       picture.close();
-      return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+      return new Promise((done) => canvas.toBlob(done, 'image/jpeg', quality));
     }
     // Maxi beside any page of the program: the same conversation, small, at the bottom of the screen.
     let beside = null;
@@ -659,6 +677,17 @@
         log.scrollTop = log.scrollHeight;
       });
     }
+    // A small copy for the log.
+    async function copy(f) {
+      const blob = await small(f, 1000, 0.6).catch(() => null);
+      if (!blob || blob.size > 440000) return undefined;
+      return new Promise((done) => {
+        const r = new FileReader();
+        r.onload = () => done(r.result);
+        r.onerror = () => done(undefined);
+        r.readAsDataURL(blob);
+      });
+    }
     // Shows the photo or the program (labels only) with the user's words to the model. It answers and names commands
     // or steps. Commands run like typed ones, steps on the open page, until the wish is done.
     let looking = false, halted = false, giveUp = null;
@@ -673,6 +702,7 @@
       stop.hidden = false;
       if (!phone.active()) setState('thinking');
       let data = null, problem = paper && !photo ? 'paperFail' : '', cancelled = false;
+      const shown = paper, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: message, answer, sources, photo }));
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
       for (let round = 0; round < 10 && !problem && !halted; round++) {
         data = null;
@@ -712,10 +742,12 @@
       if (halted) problem = 'stepStop';
       if (problem) {
         note(T(problem));
+        entry(T(problem));
         return cancelled ? 'The user did not confirm. Nothing more was done.' : null;
       }
       const text = data.answer || T('stepDone');
       note(text, safe(data.sources));
+      entry(text, safe(data.sources));
       turns.push({ q: PRIVATE.test(message) ? T('stepWish') : message.slice(0, 900), a: text.slice(0, 900) });
       for (const command of data.commands) carryOut(command);
       log.scrollTop = log.scrollHeight;
@@ -772,6 +804,13 @@
         drawPlans();
       };
     }
+    // Conversations of the people in this workshop: the owner sees all, everyone else the own ones.
+    const boss = () => typeof isWorkshopOwner === 'function' && isWorkshopOwner() === true;
+    logButton.onclick = () => {
+      logBox.hidden = !logBox.hidden;
+      logButton.setAttribute('aria-pressed', String(!logBox.hidden));
+      if (!logBox.hidden) WP.MaxiLog.show(logBox, { company, T, add, locale: lang === 'ar' ? 'ar-u-nu-latn' : lang, owner: boss(), sources: (box, list) => sourceList(box, safe(list)), alive: current });
+    };
     plansButton.onclick = () => {
       plansBox.hidden = !plansBox.hidden;
       plansButton.setAttribute('aria-pressed', String(!plansBox.hidden));
@@ -1168,6 +1207,7 @@
     });
     observer.observe(document.getElementById('app') || root, { childList: true, subtree: true });
     function close() {
+      if (active) keepTalk();
       active = false;
       halted = true;
       giveUp?.();
@@ -1288,6 +1328,7 @@
           say = data.answer.replace(/\s*\[\d{1,2}\]/g, '');
           reportable(flag, pending.message, data.answer);
           // Long answers are shortened in the memory of the conversation, so the follow-up keeps its context.
+          keepEntry({ channel: 'text', question: pending.message, answer: data.answer, sources: cited });
           if (data.mode === 'live') turns.push({ q: pending.message, a: data.answer.slice(0, 900) });
           input.value = '';
           pending = null;
@@ -1342,7 +1383,10 @@
         return true;
       };
       if (able && control.first(message)) return operate();
-      if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
+      if (message && (paperFlow(message) || partsFlow(message) || command(message))) {
+        keepEntry({ channel: 'work', question: message });
+        return true;
+      }
       return able && (beside || control.later(message)) ? operate() : ask(message);
     }
     function ask(message) {

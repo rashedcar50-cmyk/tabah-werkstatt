@@ -464,7 +464,7 @@ const fs = require('node:fs');
       assert.deepEqual(await page.locator('.wai-plan').last().evaluate((el) => [el.dataset.level, el.textContent.includes('0 / 500')]), ['ok', true]);
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
-      assert.equal(await page.locator('.wai-plans').isVisible(), false);
+      assert.equal(await page.locator('.wai-plans').first().isVisible(), false);
       await page.locator('.wai-sheet').click();
       // ---- Phones: line breaks and invisible marks must not block a message, Enter sends (owner's iPhone) ----
       {

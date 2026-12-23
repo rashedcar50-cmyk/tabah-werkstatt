@@ -93,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 34);
+  assert.equal(files.length, 35);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -247,6 +247,7 @@ try {
   await setup.unsafe('rollback');
   await setup.unsafe(await migration('0033_repair_diagnoses'));
   await setup.unsafe(await migration('0034_werkstatt_ai_voice'));
+  await setup.unsafe(await migration('0035_maxi_log'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -258,7 +259,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0034 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0035 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -695,6 +696,37 @@ try {
   await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
   await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');
   await sql`delete from public.repairs where company_id='a' and maxi_diagnosen<>'[]'`;
+  // 0035: own entries only, the owner sees and removes all of the own workshop, nobody writes for someone else.
+  {
+    const as = (user, work) =>
+      sql.begin(async (tx) => {
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: 'authenticated' })}, true), set_config('request.jwt.claim.sub', ${user}, true)`;
+        await tx`set local role authenticated`;
+        return await work(tx);
+      });
+    const roles = await sql`select user_id, role from public.company_memberships where company_id='a' and active`;
+    const boss = roles.find((r) => ['developer', 'manager'].includes(r.role))?.user_id ?? actor, worker = people[1];
+    await sql`update public.company_memberships set role='manager' where company_id='a' and user_id=${boss}`;
+    await sql`update public.company_memberships set role='mechanic' where company_id='a' and user_id=${worker}`;
+    assert.notEqual(boss, worker);
+    const photo = 'data:image/jpeg;base64,AAAA';
+    await as(worker, (tx) => tx`insert into public.maxi_log(company_id,user_id,user_name,at,channel,question,photo) values('a',${boss},'Fremd','2020-01-01','photo','P0171',${photo})`);
+    await as(boss, (tx) => tx`insert into public.maxi_log(company_id,channel,question) values('a','text','Umsatz')`);
+    const [kept] = await sql`select user_id, user_name, has_photo, at > now() - interval '1 minute' as fresh from public.maxi_log where question='P0171'`;
+    assert.deepEqual([kept.user_id, kept.user_name === 'Fremd', kept.has_photo, kept.fresh], [worker, false, true, true]);
+    const seen = (user) => as(user, (tx) => tx`select question from public.maxi_log order by question`).then((r) => r.map((x) => x.question));
+    assert.deepEqual([await seen(worker), await seen(boss), await seen(crypto.randomUUID())], [['P0171'], ['P0171', 'Umsatz'], []]);
+    await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel) values('zz','text')`), /row-level security/);
+    await assert.rejects(as(worker, (tx) => tx`update public.maxi_log set question='x'`), /permission denied/);
+    await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel,photo) values('a','photo','https://x')`), (e) => e.code === '23514');
+    assert.equal((await as(worker, (tx) => tx`delete from public.maxi_log returning id`)).length, 0);
+    await sql`update public.maxi_log set at = now() - interval '91 days' where question='P0171'`;
+    await as(boss, (tx) => tx`insert into public.maxi_log(company_id,channel,question) values('a','voice','Neu')`);
+    assert.deepEqual(await seen(boss), ['Neu', 'Umsatz']);
+    assert.equal((await as(boss, (tx) => tx`delete from public.maxi_log returning id`)).length, 2);
+    for (const r of roles) await sql`update public.company_memberships set role=${r.role} where company_id='a' and user_id=${r.user_id}`;
+    console.log('0035 history: own entries, owner sees all, no foreign writes, 90 days OK');
+  }
   await reset();
   // 0031: reports from inside the app.
   const report = (user, company = 'a', reason = 'wrong', question = 'Frage', answer = 'Antwort') =>
