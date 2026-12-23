@@ -118,7 +118,10 @@
       "knownVehicle": "Fahrzeug bekannt (gleiche FIN): wird aktualisiert",
       "scheinPractice": "Probemodus: Es wurde nichts gespeichert.",
       "sources": "Quellen",
-      "webAsk": "Suche im Internet nach diesem Fehler, seinen Ursachen, Prüfschritten und passenden Videos:"
+      "webAsk": "Suche im Internet nach diesem Fehler, seinen Ursachen, Prüfschritten und passenden Videos:",
+      "consentAi": "Für Gespräch und Diktat geht Ihre Stimme direkt an OpenAI (USA) und kommt als Stimme oder Text zurück. Nennen Sie dabei keine Daten von Kunden, die Sie nicht weitergeben dürfen.",
+      "writing": "Ich schreibe mit …",
+      "unclearSpeech": "Ich habe nichts verstanden. Bitte noch einmal."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -235,7 +238,10 @@
       "knownVehicle": "السيارة موجودة (نفس رقم الهيكل): بتتحدّث",
       "scheinPractice": "وضع التجربة: ما انحفظ شي.",
       "sources": "المصادر",
-      "webAsk": "دوّر بالإنترنت على هالعطل وأسبابه وطرق فحصه وفيديوهات مناسبة:"
+      "webAsk": "دوّر بالإنترنت على هالعطل وأسبابه وطرق فحصه وفيديوهات مناسبة:",
+      "consentAi": "للمحادثة والإملاء بيروح صوتك مباشرة لـ OpenAI (أمريكا) وبيرجع صوت أو نص. لا تذكر بيانات زبائن ما بتقدر تشاركها.",
+      "writing": "عم اكتب يلي قلته …",
+      "unclearSpeech": "ما فهمت شي. جرّب مرة تانية."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -352,7 +358,10 @@
       "knownVehicle": "Vehicle known (same VIN): will be updated",
       "scheinPractice": "Practice mode: nothing was saved.",
       "sources": "Sources",
-      "webAsk": "Search the web for this fault, its causes, test steps and fitting videos:"
+      "webAsk": "Search the web for this fault, its causes, test steps and fitting videos:",
+      "consentAi": "For conversation and dictation your voice goes directly to OpenAI (USA) and comes back as speech or text. Do not mention customer data you may not share.",
+      "writing": "Writing it down …",
+      "unclearSpeech": "I did not catch that. Please try again."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -469,7 +478,10 @@
       "knownVehicle": "Araç zaten kayıtlı (aynı şasi numarası). Bilgileri güncellenecek.",
       "scheinPractice": "Deneme modu: hiçbir şey kaydedilmedi.",
       "sources": "Kaynaklar",
-      "webAsk": "Bu arızayı, nedenlerini, test adımlarını ve uygun videoları internette ara:"
+      "webAsk": "Bu arızayı, nedenlerini, test adımlarını ve uygun videoları internette ara:",
+      "consentAi": "Sohbet ve dikte için sesiniz doğrudan OpenAI'ye (ABD) gider, ses veya metin olarak geri gelir. Paylaşamayacağınız müşteri bilgilerini söylemeyin.",
+      "writing": "Yazıya döküyorum …",
+      "unclearSpeech": "Anlayamadım. Lütfen tekrar deneyin."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -586,7 +598,10 @@
       "knownVehicle": "Vozilo je već uneto (isti VIN). Podaci će biti ažurirani.",
       "scheinPractice": "Probni režim: ništa nije sačuvano.",
       "sources": "Izvori",
-      "webAsk": "Potraži na internetu ovaj kvar, uzroke, korake provere i odgovarajuće snimke:"
+      "webAsk": "Potraži na internetu ovaj kvar, uzroke, korake provere i odgovarajuće snimke:",
+      "consentAi": "Za razgovor i diktat vaš glas ide direktno kompaniji OpenAI (SAD) i vraća se kao govor ili tekst. Ne navodite podatke o kupcima koje ne smete da delite.",
+      "writing": "Zapisujem …",
+      "unclearSpeech": "Nisam razumeo. Pokušajte ponovo."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -703,7 +718,10 @@
       "knownVehicle": "Автомобиль с таким VIN уже есть. Его данные будут обновлены.",
       "scheinPractice": "Пробный режим: ничего не сохранено.",
       "sources": "Источники",
-      "webAsk": "Найди в интернете эту неисправность, причины, шаги проверки и подходящие видео:"
+      "webAsk": "Найди в интернете эту неисправность, причины, шаги проверки и подходящие видео:",
+      "consentAi": "Для разговора и диктовки ваш голос отправляется напрямую в OpenAI (США) и возвращается речью или текстом. Не называйте данные клиентов, которыми нельзя делиться.",
+      "writing": "Записываю …",
+      "unclearSpeech": "Не удалось разобрать. Попробуйте ещё раз."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -820,7 +838,10 @@
       "knownVehicle": "Pojazd jest już w bazie (ten sam VIN). Jego dane zostaną zaktualizowane.",
       "scheinPractice": "Tryb próbny: nic nie zapisano.",
       "sources": "Źródła",
-      "webAsk": "Wyszukaj w internecie tę usterkę, przyczyny, kroki sprawdzenia i pasujące filmy:"
+      "webAsk": "Wyszukaj w internecie tę usterkę, przyczyny, kroki sprawdzenia i pasujące filmy:",
+      "consentAi": "Podczas rozmowy i dyktowania Twój głos trafia bezpośrednio do OpenAI (USA) i wraca jako mowa lub tekst. Nie podawaj danych klientów, których nie wolno Ci udostępniać.",
+      "writing": "Zapisuję …",
+      "unclearSpeech": "Nie zrozumiano. Spróbuj ponownie."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -937,7 +958,10 @@
       "knownVehicle": "Ya existe un vehículo con el mismo VIN. Se actualizarán sus datos.",
       "scheinPractice": "Modo de prueba: no se ha guardado nada.",
       "sources": "Fuentes",
-      "webAsk": "Busca en internet esta avería, sus causas, los pasos de prueba y vídeos adecuados:"
+      "webAsk": "Busca en internet esta avería, sus causas, los pasos de prueba y vídeos adecuados:",
+      "consentAi": "Para la conversación y el dictado, su voz va directamente a OpenAI (EE. UU.) y vuelve como voz o texto. No mencione datos de clientes que no pueda compartir.",
+      "writing": "Transcribiendo …",
+      "unclearSpeech": "No se ha entendido. Inténtelo de nuevo."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

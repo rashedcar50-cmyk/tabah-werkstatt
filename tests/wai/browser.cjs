@@ -115,6 +115,13 @@ const fs = require('node:fs');
           },
           functions: {
             async invoke(name, { body, headers }) {
+              if (name === 'maxi-voice') {
+                const b = body instanceof FormData ? Object.fromEntries(body) : body;
+                globalThis.voiceCalls = [...(globalThis.voiceCalls ?? []), b];
+                return b.action === 'start'
+                  ? { data: { request_id: b.request_id, sdp: 'v=0 answer', seconds: 600 } }
+                  : { data: b.action === 'end' ? { state: 'settled' } : { text: 'Radlager vorne links macht Geräusche' } };
+              }
               if (name !== 'werkstatt-ai' || headers.Authorization !== 'Bearer synthetic') throw Error();
               globalThis.calls.push(body);
               const data = {
@@ -134,6 +141,7 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/workshop-features.js' });
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
+      await page.addScriptTag({ path: 'js/maxi-live.js' });
       await page.addScriptTag({ path: 'js/maxi-plans.js' });
       await page.addScriptTag({ path: 'js/teile-katalog.js' });
       await page.addScriptTag({ path: 'js/maxi-teile.js' });
@@ -497,6 +505,80 @@ const fs = require('node:fs');
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => calls.length), at + 4);
         start[0] = at + 4;
+        // ---- Conversation through OpenAI: one tap, both sides as text, commands run here, nothing private goes back ----
+        await page.evaluate(() => {
+          globalThis.live = { sent: [], tracks: [], muted: null };
+          const track = () => {
+            const t = { enabled: true, stopped: false, stop() { t.stopped = true; } };
+            live.tracks.push(t);
+            return t;
+          };
+          globalThis.keptMedia = navigator.mediaDevices;
+          Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => { const t = [track()]; return Promise.resolve({ getTracks: () => t }); } } });
+          globalThis.Audio = class { setAttribute() {} play() { return Promise.resolve(); } };
+          globalThis.RTCPeerConnection = class {
+            constructor() { live.pc = this; this.iceGatheringState = 'complete'; }
+            addTrack() {}
+            createDataChannel() { return live.channel = { readyState: 'open', send: (m) => live.sent.push(JSON.parse(m)) }; }
+            createOffer() { return Promise.resolve({ type: 'offer', sdp: 'v=0 offer' }); }
+            setLocalDescription(d) { this.localDescription = d; return Promise.resolve(); }
+            setRemoteDescription(d) { live.answer = d.sdp; return Promise.resolve(); }
+            close() { live.closed = true; }
+          };
+          globalThis.event = (e) => live.channel?.onmessage?.({ data: JSON.stringify(e) });
+        });
+        const talkButton = page.locator('.wai button').filter({ hasText: /💬|Gespräch beenden|إنهاء المحادثة/ });
+        await talkButton.click();
+        await page.locator('.wai-consent button, .wai .btn.primary').filter({ hasText: /Einverstanden|Zustimmen|موافق/ }).first().click();
+        await page.waitForFunction(() => globalThis.live.answer === 'v=0 answer');
+        assert.deepEqual(await page.evaluate(() => (({ action, company_id, face, sdp }) => [action, company_id, face, sdp])(voiceCalls[0])), ['start', 'a', await page.evaluate(() => WP.maxiFace()), 'v=0 offer']);
+        await page.evaluate(() => {
+          event({ type: 'session.started', session: { id: 's' } });
+          event({ type: 'session.input_transcript.delta', delta: 'في صوت ' });
+          event({ type: 'session.input_transcript.delta', delta: 'صرير' });
+          event({ type: 'session.output_transcript.delta', delta: 'من قدام ولا من ورا؟' });
+        });
+        assert.equal(await page.evaluate(() => live.sent[0].type), 'session.instructions.append');
+        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'speaking');
+        assert.deepEqual(await page.locator('.wai-log > div').evaluateAll((l) => l.slice(-2).map((e) => [e.className, e.textContent])), [['wai-q', 'في صوت صرير'], ['wai-a', 'من قدام ولا من ورا؟']]);
+        await page.evaluate(() => {
+          event({ type: 'session.delegation.created' });
+          event({ type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'function_call', name: 'workshop_command', call_id: 'k1', arguments: JSON.stringify({ command: 'Kunde: Muster' }) } } });
+          event({ type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: 'x', annotations: [{ type: 'url_citation', url: 'https://forum.example/b', title: 'Forum' }, { type: 'url_citation', url: 'javascript:1', title: 'x' }] }] } } });
+        });
+        await page.waitForFunction(() => live.sent.some((m) => m.type === 'response.create'));
+        assert.ok((await page.locator('.wai-log').innerText()).includes('0160 1112223'), 'the record is on the screen');
+        const back = await page.evaluate(() => JSON.stringify(live.sent));
+        assert.ok(back.includes('"call_id":"k1"') && !/0160|Max(?!i)|Muster/.test(back), 'no customer data goes back to the provider');
+        assert.equal(await page.locator('.wai-refs a').last().getAttribute('href'), 'https://forum.example/b');
+        await page.evaluate(() => event({ type: 'session.usage.updated', usage: { seconds: 42 } }));
+        await talkButton.click();
+        await page.evaluate(() => event({ type: 'session.closed', usage: { seconds: 43 } }));
+        await page.waitForFunction(() => globalThis.voiceCalls.length === 2);
+        assert.deepEqual(await page.evaluate(() => [voiceCalls[1].action, voiceCalls[1].seconds, voiceCalls[1].lookups, live.closed, live.tracks.every((t) => t.stopped), voiceCalls[1].request_id === voiceCalls[0].request_id]), ['end', 43, 1, true, true, true]);
+        await page.waitForFunction(() => !db.settings.maxiCall);
+        // Dictation: a recording becomes text in the message box.
+        await page.evaluate(() => {
+          globalThis.keptRecorder = globalThis.MediaRecorder;
+          globalThis.MediaRecorder = class {
+            constructor(stream) { this.stream = stream; this.mimeType = 'audio/mp4;codecs=x'; }
+            start() {}
+            stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); }
+          };
+        });
+        const dictateButton = page.locator('.wai button').filter({ hasText: /🎤|Diktat beenden|إنهاء الإملاء/ }).first();
+        await dictateButton.click();
+        await page.waitForTimeout(50);
+        await dictateButton.click();
+        await page.waitForFunction(() => document.querySelector('.wai textarea').value.includes('Radlager vorne links'));
+        assert.deepEqual(await page.evaluate(() => [voiceCalls[2].action, voiceCalls[2].file.type]), ['dictate', 'audio/mp4']);
+        assert.equal(await page.evaluate(() => calls.length), at + 4);
+        await input.fill('');
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: globalThis.keptMedia });
+          globalThis.MediaRecorder = globalThis.keptRecorder;
+          globalThis.live = globalThis.voiceCalls = undefined;
+        });
         await page.evaluate(() => { globalThis.mode = undefined; globalThis.answerText = undefined; });
       }
       // ---- Registration paper in the conversation: read, show, save only after the yes ----

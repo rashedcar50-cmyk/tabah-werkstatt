@@ -93,7 +93,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 33);
+  assert.equal(files.length, 34);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -246,6 +246,7 @@ try {
   await assert.rejects(setup.unsafe(await migration('0032_werkstatt_ai_web')), /not the version of 0030/);
   await setup.unsafe('rollback');
   await setup.unsafe(await migration('0033_repair_diagnoses'));
+  await setup.unsafe(await migration('0034_werkstatt_ai_voice'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -257,7 +258,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0033 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0034 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -677,7 +678,19 @@ try {
   assert.equal(await db.settle(paid, 58000), 'settled');
   assert.equal((await db.access(ctx(), { ...lease })).state, 'new');
   assert.equal((await rows()).find((r) => r.request_id === paid.id).actual, 58000);
-  console.log('0032 web search: own reservation, exact amount, own model, budget limit OK');
+  // 0034: conversation and dictation, each only with its model and amount.
+  await sql`truncate werkstatt_ai_private.request`;
+  await sql`update werkstatt_ai_private.budget set cap=700000`;
+  const talk = { ...lease, model: 'gpt-live-1.2', tariff: 'voice-2026-12-23-v1', amount: 600000 };
+  const words = { ...lease, model: 'gpt-transcribe', tariff: 'dictation-2026-12-23-v1', amount: 10000 };
+  for (const bad of [{ ...talk, amount: 10000 }, { ...talk, model: 'gpt-transcribe' }, { ...words, amount: 600000 }, { ...words, tariff: lease.tariff }]) {
+    await assert.rejects(db.access(ctx(), bad), /UNAVAILABLE/);
+  }
+  const phone = ctx();
+  assert.equal((await db.access(phone, talk)).state, 'new');
+  assert.equal((await db.access(ctx(), words)).state, 'new');
+  assert.equal(await db.settle(phone, 145000), 'settled');
+  console.log('0032 web search and 0034 voice: own reservation, exact amount, own model, budget limit OK');
   // 0033: the notes are a list of limited size.
   await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
   await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');

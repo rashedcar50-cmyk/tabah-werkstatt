@@ -80,9 +80,20 @@
       pick.onclick = () => {
         keep('maxiFace', key);
         show(key);
+        changeVoice();
       };
       return [key, pick];
     });
+    // The voice belongs to the person: a running conversation starts again with the other voice.
+    function changeVoice() {
+      if (!phone.active()) return;
+      phone.stop();
+      const wait = setInterval(() => {
+        if (phone.active()) return;
+        clearInterval(wait);
+        if (current()) begin('talk');
+      }, 200);
+    }
     function show(key) {
       page.dataset.face = key;
       for (const [k, pick] of faces) pick.setAttribute('aria-pressed', String(k === key));
@@ -304,10 +315,88 @@
       },
     });
     voice.mute(muted);
+    // ---- Live conversation and dictation through OpenAI (js/maxi-live.js, supabase/functions/maxi-voice) ----
+    // The workshop's ledger keeps a conversation open until its length is reported. If the page disappears in the
+    // middle, the note on this device reports it at the next visit.
+    async function voiceCall(body) {
+      const { data: auth } = await sb.auth.getSession();
+      if (!uid || auth.session?.user?.id !== uid) return { problem: 'relogin' };
+      const { data, error } = await sb.functions.invoke('maxi-voice', { body, headers: { Authorization: 'Bearer ' + auth.session.access_token } });
+      if (error) return { problem: { 401: 'relogin', 403: 'denied', 429: 'limit' }[error.context?.status] || 'unavailable' };
+      return data;
+    }
+    async function endCall(id, seconds, lookups) {
+      const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups }).catch(() => null);
+      if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
+    }
+    let bubble = null, speaker = '', noted = 0;
+    const phone = WP.MaxiLive.create({
+      greeting: T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)',
+      async open(sdp) {
+        const old = setting('maxiCall');
+        if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups);
+        const request_id = crypto.randomUUID();
+        keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
+        const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), sdp }).catch(() => null);
+        if (!answer?.sdp) keep('maxiCall', null);
+        return answer?.sdp ? { ...answer, id: request_id } : answer;
+      },
+      end: endCall,
+      onState: setState,
+      // Both sides as text in the conversation, one bubble per turn.
+      onText(role, delta) {
+        if (!current()) return;
+        if (!bubble || speaker !== role) {
+          bubble = add(log, 'div', '', role === 'user' ? 'wai-q' : 'wai-a');
+          speaker = role;
+          delta = delta.trimStart();
+        }
+        bubble.append(delta);
+        if (Date.now() - noted > 5000 && phone.id()) {
+          noted = Date.now();
+          keep('maxiCall', { id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups() });
+        }
+      },
+      onSources(list) {
+        if (current() && safe(list).length) sourceList(add(log, 'div', '', 'wai-refs'), safe(list));
+        bubble = null;
+      },
+      // Runs on this device. OpenAI only learns what kind of thing is on the screen, never names, plates or amounts.
+      onCommand(text) {
+        if (!current()) return 'The page was closed. Nothing was changed.';
+        const cards = log.querySelectorAll('.wai-confirm').length;
+        const known = paperFlow(text) || partsFlow(text) || command(text);
+        bubble = null;
+        if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
+        return log.querySelectorAll('.wai-confirm').length > cards
+          ? 'A card is on the screen. Nothing is saved until the user confirms it there.'
+          : 'The result or a question is on the screen now. You cannot see it. Ask the user to look.';
+      },
+      onProblem(code) {
+        if (current()) note(T(code === 'lost' ? 'offline' : code));
+      },
+      onEnd() {
+        bubble = null;
+        buttons();
+      },
+    });
+    phone.mute(muted);
+    async function dictated(blob, seconds) {
+      const body = new FormData();
+      for (const [k, v] of Object.entries({ action: 'dictate', company_id: company, request_id: crypto.randomUUID(), lang, seconds: String(Math.max(1, Math.round(seconds))) })) body.set(k, v);
+      body.set('file', blob, 'diktat');
+      status.textContent = T('writing');
+      const answer = await voiceCall(body).catch(() => null);
+      if (!current()) return;
+      status.textContent = answer?.text ? T('connected') : T(answer?.problem || 'unclearSpeech');
+      if (answer?.text) input.value = ((base ? base + ' ' : '') + answer.text).slice(0, 1000);
+    }
     function buttons() {
-      const mode = voice.mode();
+      const mode = phone.active() ? 'talk' : voice.mode();
       dictate.textContent = recorder
-        ? T('recordEnd')
+        ? T(isLive ? 'dictateEnd' : 'recordEnd')
+        : isLive
+        ? T('dictate')
         : mode === 'dictate'
         ? T('dictateEnd')
         : T(speech.supported() ? 'dictate' : 'record');
@@ -320,13 +409,13 @@
     // Most browsers recognise speech at their maker. The user agrees once, unless the device does it itself.
     async function begin(kind) {
       if (!current()) return;
-      if (setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
+      if (isLive ? setting('maxiVoiceOk') !== true : setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
         if (!current()) return;
         consent.replaceChildren();
         consent.hidden = false;
-        add(consent, 'p', T('consent'));
+        add(consent, 'p', T(isLive ? 'consentAi' : 'consent'));
         add(consent, 'button', T('agree'), 'btn primary').onclick = () => {
-          keep('maxiSpeechOk', true);
+          keep(isLive ? 'maxiVoiceOk' : 'maxiSpeechOk', true);
           consent.hidden = true;
           consent.replaceChildren();
           begin(kind);
@@ -339,6 +428,13 @@
       }
       if (!current()) return;
       base = input.value.trim();
+      if (isLive) {
+        if (kind === 'dictate') return record();
+        if (!pending) flush();
+        const call = phone.start();
+        buttons();
+        return call;
+      }
       if (kind === 'talk') {
         if (!pending) flush();
         note(T('hello'));
@@ -363,7 +459,7 @@
           stopTracks(stream);
           return;
         }
-        const chunks = [];
+        const chunks = [], since = Date.now();
         recorder = new MediaRecorder(stream);
         recorder.ondataavailable = (e) => chunks.push(e.data);
         recorder.onstop = () => {
@@ -373,6 +469,10 @@
           recorder = null;
           if (!current()) return;
           buttons();
+          if (isLive) {
+            dictated(new Blob(chunks, { type: (type || 'audio/mp4').split(';')[0] }), (Date.now() - since) / 1000);
+            return;
+          }
           if (!pending) flush();
           const audio = add(log, 'audio', '', 'wai-q');
           audio.controls = true;
@@ -382,7 +482,7 @@
         };
         recorder.start();
         buttons();
-        micTimer = setTimeout(() => recorder?.stop(), 60000);
+        micTimer = setTimeout(() => recorder?.stop(), isLive ? 120000 : 60000);
       } catch {
         if (stream) stopTracks(stream);
         recorder = null;
@@ -392,12 +492,16 @@
       }
     }
     dictate.onclick = () => {
-      if (!speech.supported()) record();
+      if (recorder) recorder.stop();
+      else if (isLive) begin('dictate');
+      else if (!speech.supported()) record();
       else if (voice.mode() === 'dictate') voice.stop();
       else begin('dictate');
     };
     talk.onclick = () => {
-      if (!speech.supported()) note(T('noSpeech'));
+      if (phone.active()) phone.stop();
+      else if (isLive && WP.MaxiLive.supported()) begin('talk');
+      else if (!speech.supported()) note(T('noSpeech'));
       else if (voice.mode() === 'talk') voice.stop();
       else begin('talk');
     };
@@ -405,6 +509,7 @@
       muted = !muted;
       keep('maxiMuted', muted);
       voice.mute(muted);
+      phone.mute(muted);
       buttons();
     };
     reconnect.onclick = () => voice.reconnect();
@@ -606,7 +711,7 @@
       input.value = '';
       aloud(present(result));
       // The built-in table answers at once, then the assistant looks the same fault up on the web.
-      if (isLive && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
+      if (isLive && !phone.active() && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
       return true;
     }
     // Codes, vehicle type and the described symptoms. Plate, VIN and owner stay on this device.
@@ -880,6 +985,8 @@
         recorder = null;
       }
       voice.close();
+      phone.close();
+      bubble = null;
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
       // No text, picture or callback stays behind on logout or workshop change.
       page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = null;

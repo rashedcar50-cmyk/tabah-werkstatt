@@ -1,0 +1,217 @@
+// The live conversation with OpenAI (GPT-Live over WebRTC, owner 23.12.2026): sound flows directly between this device
+// and OpenAI, the workshop's server only opens the session (supabase/functions/maxi-voice). Text of both sides, web
+// sources and requests for program commands arrive on the data channel. One conversation lasts at most ten minutes and
+// ends by itself after a minute of silence, because every minute costs money.
+(function (W) {
+  const WP = W.WP = W.WP || {};
+  const QUIET = 60000;
+  // o: open(sdp) -> {sdp, id, seconds}, end(id, seconds, lookups), greeting, onState, onText(role, delta),
+  //    onCommand(text) -> string, onSources(list), onProblem(code), onEnd()
+  function create(o) {
+    let pc, channel, stream, sound, id = null, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false;
+    let closed = false, calls = 0, limit = 600;
+    const active = () => !!pc;
+    const send = (message) => {
+      if (channel?.readyState === 'open') channel.send(JSON.stringify({ event_id: 'c' + (++calls), ...message }));
+    };
+    const used = () => Math.max(seconds, begun ? (Date.now() - begun) / 1000 : 0);
+    function alive() {
+      clearTimeout(quiet);
+      quiet = setTimeout(stop, QUIET);
+    }
+    function speaking() {
+      o.onState('speaking');
+      clearTimeout(idle);
+      idle = setTimeout(() => active() && o.onState('listening'), 1200);
+    }
+    function sources(item) {
+      const list = (item.content || []).flatMap((part) => part.annotations || []).filter((a) => a.type === 'url_citation')
+        .map((a) => ({ url: a.url, title: a.title }));
+      if (list.length) o.onSources(list);
+    }
+    async function backend(event) {
+      if (event?.type !== 'response.output_item.done' || !event.item) return;
+      if (event.item.type === 'message') sources(event.item);
+      if (event.item.type !== 'function_call' || event.item.name !== 'workshop_command') return;
+      let output;
+      try {
+        output = await o.onCommand(String(JSON.parse(event.item.arguments).command || '').slice(0, 500));
+      } catch {
+        output = 'The command failed. Nothing was changed.';
+      }
+      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: event.item.call_id, output: JSON.stringify({ status: output }) } });
+      send({ type: 'response.create' });
+    }
+    function receive(raw) {
+      let e;
+      try {
+        e = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      switch (e.type) {
+        case 'session.started':
+          o.onState('listening');
+          send({ type: 'session.instructions.append', delegation_id: null, content: o.greeting });
+          break;
+        case 'session.input_transcript.delta':
+          alive();
+          o.onText('user', String(e.delta || ''));
+          break;
+        case 'session.output_transcript.delta':
+          alive();
+          speaking();
+          o.onText('maxi', String(e.delta || ''));
+          break;
+        case 'session.delegation.created':
+          alive();
+          lookups++;
+          o.onState('thinking');
+          break;
+        case 'response.event':
+          alive();
+          backend(e.event);
+          break;
+        case 'session.usage.updated':
+          seconds = Number(e.usage?.seconds) || seconds;
+          break;
+        case 'session.closed':
+          seconds = Number(e.usage?.seconds) || seconds;
+          finish();
+          break;
+        case 'error':
+          W.console?.warn('maxi live', e.error?.code, e.error?.param);
+          break;
+      }
+    }
+    // Takes everything down once: microphone, connection, timers. Then the length goes to the ledger.
+    function finish() {
+      if (!pc) return;
+      const call = id, length = used(), count = lookups;
+      clearTimeout(timer);
+      clearTimeout(quiet);
+      clearTimeout(idle);
+      if (channel) channel.onmessage = channel.onclose = null;
+      pc.ontrack = pc.onconnectionstatechange = null;
+      for (const track of stream?.getTracks() || []) track.stop();
+      pc.close();
+      if (sound) sound.srcObject = null;
+      pc = channel = stream = sound = null;
+      id = null;
+      begun = seconds = lookups = 0;
+      if (call) o.end(call, length, count);
+      if (!closed) {
+        o.onState('idle');
+        o.onEnd();
+      }
+    }
+    function stop() {
+      if (!pc) return;
+      if (channel?.readyState === 'open') {
+        send({ type: 'session.close' });
+        for (const track of stream?.getTracks() || []) track.stop();
+        // The last usage arrives with session.closed. Without it the clock of this device counts.
+        clearTimeout(timer);
+        timer = setTimeout(finish, 2500);
+      } else finish();
+    }
+    // Must run inside the tap of the user: phones allow microphone and sound only then.
+    async function start() {
+      if (closed || pc) return;
+      const mine = pc = new W.RTCPeerConnection();
+      const still = () => pc === mine && !closed;
+      o.onState('thinking');
+      try {
+        sound = new W.Audio();
+        sound.autoplay = true;
+        sound.setAttribute('playsinline', '');
+        mine.ontrack = (e) => {
+          if (!still()) return;
+          sound.srcObject = e.streams[0] || new W.MediaStream([e.track]);
+          sound.muted = muted;
+          sound.play?.()?.catch?.(() => {});
+        };
+        mine.onconnectionstatechange = () => {
+          if (mine.connectionState !== 'failed') return;
+          finish();
+          if (!closed) o.onProblem('lost');
+        };
+        let mic;
+        try {
+          mic = await W.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        } catch {
+          if (still()) {
+            finish();
+            o.onProblem('noMic');
+          }
+          return;
+        }
+        if (!still()) {
+          for (const track of mic.getTracks()) track.stop();
+          return;
+        }
+        stream = mic;
+        for (const track of mic.getTracks()) {
+          track.enabled = !muted;
+          mine.addTrack(track, mic);
+        }
+        channel = mine.createDataChannel('oai-events');
+        channel.onmessage = (e) => receive(e.data);
+        channel.onclose = finish;
+        await mine.setLocalDescription(await mine.createOffer());
+        await new Promise((done) => {
+          if (mine.iceGatheringState === 'complete') return done();
+          const wait = setTimeout(done, 2000);
+          mine.onicegatheringstatechange = () => {
+            if (mine.iceGatheringState !== 'complete') return;
+            clearTimeout(wait);
+            done();
+          };
+        });
+        if (!still()) return;
+        const answer = await o.open(mine.localDescription.sdp);
+        if (!still()) {
+          if (answer?.id) o.end(answer.id, 15, 0);
+          return;
+        }
+        if (!answer?.sdp) {
+          finish();
+          o.onProblem(answer?.problem || 'unavailable');
+          return;
+        }
+        id = answer.id;
+        begun = Date.now();
+        limit = answer.seconds || limit;
+        await mine.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+        timer = setTimeout(stop, limit * 1000);
+        alive();
+      } catch {
+        if (!still()) return;
+        finish();
+        o.onProblem('unavailable');
+      }
+    }
+    return {
+      start,
+      stop,
+      active,
+      id: () => id,
+      used,
+      lookups: () => lookups,
+      // Neither listens nor speaks, the conversation goes on.
+      mute(on) {
+        muted = on;
+        for (const track of stream?.getTracks() || []) track.enabled = !on;
+        if (sound) sound.muted = on;
+      },
+      close() {
+        if (channel?.readyState === 'open') send({ type: 'session.close' });
+        closed = true;
+        finish();
+        o = { onState() {}, onEnd() {}, onText() {}, onSources() {}, onProblem() {}, end() {} };
+      },
+    };
+  }
+  WP.MaxiLive = { create, supported: () => !!(W.RTCPeerConnection && W.navigator?.mediaDevices?.getUserMedia) };
+  if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiLive;
+})(typeof window !== 'undefined' ? window : globalThis);

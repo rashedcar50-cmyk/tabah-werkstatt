@@ -1,2 +1,5 @@
 [functions.werkstatt-ai]
 verify_jwt = true
+
+[functions.maxi-voice]
+verify_jwt = true
