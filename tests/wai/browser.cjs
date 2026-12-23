@@ -571,11 +571,7 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.wai-confirm').count(), cardsBefore + 1);
         assert.deepEqual(await page.locator('.wai-confirm').last().locator('input').evaluateAll((l) => l.map((i) => i.value)), ['Karl Karte', '0170 9998887', 'karl@example.org', 'Weg 2, 20095 Hamburg']);
         assert.deepEqual(await page.evaluate(() => { const c = voiceCalls.pop(); return [c.action, c.message, c.file.type, voiceCalls.length]; }), ['look', 'Kunden anlegen', 'image/jpeg', 1]);
-        // Silence: the session rests. Loud workshop: the microphone hears only while the button is held.
-        await page.evaluate(() => event({ type: 'session.paused' }));
-        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'resting');
-        await page.evaluate(() => event({ type: 'session.resumed' }));
-        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'listening');
+        // Loud workshop: the microphone hears only while the button is held.
         const noise = page.locator('.wai button').filter({ hasText: '🏭' }), hold = page.locator('.wai > .wai-hold'), hears = () => page.evaluate(() => live.tracks.at(-1).enabled);
         assert.equal(await hold.isVisible(), false);
         await noise.click();

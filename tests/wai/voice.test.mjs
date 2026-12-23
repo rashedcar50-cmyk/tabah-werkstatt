@@ -31,7 +31,7 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   const f = fixture();
   const r = await f.send(start);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600, rests: true });
+  assert.deepEqual(await r.json(), { request_id: id, sdp: 'v=0 answer', seconds: 600 });
   const known = fixture();
   await known.send({ ...start, memory: 'User: RZ FN 4747' });
   const talk = JSON.parse(known.sent[0][1]).session;
@@ -85,20 +85,11 @@ test('voice: refused costs nothing, unclear keeps the reservation, limits and st
     assert.equal(f.sent.length, 0);
   }
 });
-test('voice: rests in silence, goes on without the rest settings when they are refused, never longer than the package', async () => {
+test('voice: awake from the start, never longer than the package', async () => {
   const f = fixture({ db: { access: () => ({ state: 'new', seconds: 95 }) } });
   assert.equal((await (await f.send(start)).json()).seconds, 95);
   const first = JSON.parse(f.sent[0][1]).session;
-  assert.deepEqual([first.speech_eagerness, first.wake_policy.type, first.idle_timeout_s, first.delegation.responses.service_tier], ['low', 'speech', 25, 'default']);
-  const log = console.error, answers = [() => Response.json({ error: { param: 'session.wake_policy' } }, { status: 400 }), () => Response.json({ transport: { sdp: 'v=0' } }, { status: 201 })];
-  console.error = () => {};
-  try {
-    const g = fixture({ answer: () => answers.shift()() });
-    assert.deepEqual(await (await g.send(start)).json(), { request_id: id, sdp: 'v=0', seconds: 600, rests: false });
-    assert.deepEqual([g.sent.length, JSON.parse(g.sent[1][1]).session.wake_policy, g.events.length], [2, undefined, 1]);
-  } finally {
-    console.error = log;
-  }
+  assert.deepEqual([first.speech_eagerness, first.wake_policy, first.idle_timeout_s, first.delegation.responses.service_tier], ['low', undefined, undefined, 'default']);
 });
 test('dictation: one recording becomes text, charged by its length', async () => {
   const f = fixture({ answer: () => Response.json({ text: 'صوت صرير عند الإطارات', usage: { type: 'duration', seconds: 12 } }) });

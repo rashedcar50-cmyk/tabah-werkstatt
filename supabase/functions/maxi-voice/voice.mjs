@@ -29,11 +29,11 @@ const speech = (lang, face) =>
     'Never say that you cannot see the photo, the screen or the conversation. Look into the memory, or let your backend look at the last photo again or search earlier conversations.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
   ].join('\n');
-// Without speech the session rests at less than half the price until somebody speaks again. Long enough that the answer
-// of a search still comes in time. Speech must be clear to wake it, and Maxi waits a little longer before it answers.
-export const pause = { speech_eagerness: 'low', wake_policy: { type: 'speech', vad_threshold: 0.6 }, idle_timeout_s: 25 };
 export const session = (lang, face, memory) => ({
   model: live.model,
+  // Awake from the start, no wake_policy: on the owner's iPhone a resting session never woke up (23.12.2026). The page
+  // ends the conversation after a minute of silence. Low: waits a little longer before it answers.
+  speech_eagerness: 'low',
   instructions: speech(lang, face) + '\n' + remembered(memory),
   audio: { output: { voice: voices[face] } },
   delegation: {
@@ -113,20 +113,11 @@ async function serve(deps, request, token) {
     // Refused before any work costs nothing. Anything unclear keeps the reservation charged.
     let spent = null, open = false;
     try {
-      const dial = (more) => deps.call('live/sessions', JSON.stringify({ session: { ...session(b.lang, b.face, b.memory), ...more }, transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json');
-      let response = b.action === 'start'
-        ? await dial(pause)
+      const response = b.action === 'start'
+        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
         : b.action === 'look'
         ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));
-      let rests = b.action === 'start';
-      if (rests && response.status === 400) {
-        // The provider does not know one of the rest settings: the conversation works without them.
-        const why = await response.json().catch(() => null);
-        console.error('openai rest', String(why?.error?.code ?? ''), String(why?.error?.param ?? ''), String(why?.error?.message ?? '').slice(0, 200));
-        rests = false;
-        response = await dial({});
-      }
       if (![200, 201].includes(response.status)) {
         const why = await response.json().catch(() => null);
         console.error('openai', b.action, response.status, String(why?.error?.code ?? ''), String(why?.error?.param ?? ''), String(why?.error?.message ?? '').slice(0, 200));
@@ -137,7 +128,7 @@ async function serve(deps, request, token) {
       if (b.action === 'start') {
         if (!text(data?.transport?.sdp, 60000)) fail('UNAVAILABLE');
         open = true;
-        return { request_id: ctx.id, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds), rests };
+        return { request_id: ctx.id, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds) };
       }
       if (b.action === 'look') {
         spent = cost(data);
