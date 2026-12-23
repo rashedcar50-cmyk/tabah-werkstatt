@@ -4,13 +4,14 @@
 // without the user's tap on the card. Not found: Maxi says so and asks where else to look.
 (function (W) {
   const WP = W.WP = W.WP || {};
-  // What the user asks for -> words of the catalogue's (German) category names. First hit wins per entry.
+  // What the user asks for -> the (German) part names of the catalogue. First hit wins per entry. The server finds a
+  // name in its tree and among its part types: "Radlagersatz" stands in no category (owner's test, 23.12.2026).
   const PARTS = [
     [/brems\w*scheibe|brake\s*dis[ck]|ديس?ك|[اأ]قراص|قرص/i, ['bremsscheibe']],
     [/brems\w*bel[aä]g|brems\w*kl[oö]tz|brake\s*pad|فحمات|كولي[هة]|بليت/i, ['bremsbelagsatz']],
     [/brems|brake|فرامل|بريك|مكابح/i, ['bremsscheibe', 'bremsbelagsatz']],
     [/[öo]lfilter|oil\s*filter|فلتر\s*(?:ال)?زيت/i, ['ölfilter']],
-    [/innenraum|pollen|cabin\s*filter|فلتر\s*(?:ال)?مكيف/i, ['innenraum']],
+    [/innenraum|pollen|cabin\s*filter|فلتر\s*(?:ال)?مكيف/i, ['innenraumluftfilter']],
     [/luftfilter|air\s*filter|فلتر\s*(?:ال)?هوا/i, ['luftfilter']],
     [/kraftstofffilter|fuel\s*filter|فلتر\s*(?:ال)?(?:مازوت|بنزين|ديزل|وقود)/i, ['kraftstofffilter']],
     [/z[üu]ndkerze|spark\s*plug|بواجي|بوجي/i, ['zündkerze']],
@@ -21,18 +22,26 @@
     [/batterie|battery|بطاري/i, ['starterbatterie']],
     [/zahnriemen|timing\s*belt|قشاط\s*(?:ال)?(?:تايمن|توقيت|كاتينا)/i, ['zahnriemensatz']],
     [/wasserpumpe|water\s*pump|طرمب[ةه]\s*(?:ال)?مي|مضخ[ةه]\s*(?:ال)?م[اي]/i, ['wasserpumpe']],
-    [/radlager|wheel\s*bearing|رولمان|بيل[ةه]/i, ['radlagersatz']],
+    [/radlager|wheel\s*bearing|رولمان|رومان|راد\s*لا[غج]|بيل[ةه]/i, ['radlagersatz']],
     [/querlenker|control\s*arm|مقص/i, ['lenker, radaufhängung']],
     [/spurstange|tie\s*rod|ذراع\s*(?:ال)?توجيه/i, ['spurstangenkopf']],
   ];
   const FRONT = /vorn|vorder|front|[اأ]مامي|قدام|[اأ]مام/i, REAR = /hinten|hinter|rear|خلفي|ورا|خلف/i;
+  const LEFT = /links|left|يسار|شمال/i, RIGHT = /rechts|right|يمين/i, BOTH = /beid|both|جهتين|طرفين/i;
   const WANT = /brauch|bestell|such|find|order|need|want|search|بدي|اطلب|أطلب|دور|ابحث|أريد|اريد|لازمني/i;
   function wish(raw) {
     const text = String(raw || '');
     if (!WANT.test(text)) return null;
-    const hit = PARTS.find(([re]) => re.test(text));
-    if (!hit) return null;
-    return { words: hit[1], axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '' };
+    const hit = PARTS.find(([re]) => re.test(text)), words = hit ? hit[1] : other(text);
+    if (!words) return null;
+    const left = LEFT.test(text), right = RIGHT.test(text), side = BOTH.test(text) || (left && right) ? 'both' : left ? 'left' : right ? 'right' : '';
+    return { words, axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '', ...(side ? { side } : {}) };
+  }
+  // Any other part in the fixed form of the assistant: "Ich brauche Lichtmaschine für HH-AB 123".
+  function other(text) {
+    const name = text.match(/^\s*ich brauche\s+(.+?)\s+für\s+\S/i)?.[1]
+      ?.replace(/\b(?:vorne|hinten|vorder\w*|hinter\w*|links|rechts|und|beidseitig|beide|ein(?:en?)?|\d+)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    return name && /^[\p{L}][\p{L} ,/-]{2,50}$/u.test(name) && !/termin|rechnung|angebot|hilfe/i.test(name) ? [name.toLowerCase()] : null;
   }
   // The workshop's vehicle named in the message by its plate (spaces and dashes do not matter).
   const flat = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g, '');
@@ -41,15 +50,30 @@
     return (vehicles || []).filter((v) => flat(v.plate).length >= 4 && text.includes(flat(v.plate)))
       .sort((a, b) => flat(b.plate).length - flat(a.plate).length)[0] || null;
   }
+  // A car that is not in the program yet: "HSN 8252 TSN 472 Hyundai Getz 49 kW", as read from its paper.
+  function carIn(raw) {
+    const key = String(raw || '').match(/HSN\W*(\d{4})\W+TSN\W*([A-Z0-9]{3})[A-Z0-9 ]*?(?=\s|$)(.*)/i);
+    if (!key) return null;
+    const kw = key[3].match(/(\d{2,3})\s*kW/i);
+    return { hsn: key[1], tsn: key[2].toUpperCase(), make: key[3].replace(/\d{2,3}\s*kW.*/i, '').trim(), engine_power_kw: kw ? kw[1] : '' };
+  }
+  const handOk = (side, want) => {
+    const s = String(side || '').toLowerCase(), left = /links/.test(s), right = /rechts/.test(s);
+    return !want || want === 'both' || left === right || (want === 'left' ? left : right);
+  };
+  const plain = (s) => String(s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '');
+  // The sizes that tell two articles of one brand apart.
+  const sizeOf = (m) => (m.criteria || []).filter((c) => c && !c.side && /durchmesser|breite|höhe|dicke|stärke|länge|lochzahl|bremsenart|ø/i.test(String(c.name)) && !/verpackung/i.test(String(c.name)))
+    .slice(0, 4).map((c) => c.name + ' ' + c.value);
   const sideOk = (side, axle) => {
     const s = String(side || '').toLowerCase(), front = /vorderachse|vorne/.test(s), rear = /hinterachse|hinten/.test(s);
     return !axle || (!front && !rear) || (axle === 'front' ? front : rear);
   };
-  // One offer per brand and category: the cheapest that can be delivered. Deliverable first, then by price.
+  // One offer per brand, part, side and size: the cheapest that can be delivered. Deliverable first, then by price.
   function choose(rows) {
     const best = new Map();
     for (const r of rows) {
-      const key = r.category + '|' + String(r.brand).toLowerCase(), old = best.get(key);
+      const key = [r.category, String(r.brand).toLowerCase(), r.side, (r.size || []).slice().sort().join()].join('|'), old = best.get(key);
       if (!old || (r.available && !old.available) || (r.available === old.available && r.net < old.net)) best.set(key, r);
     }
     return [...best.values()].sort((a, b) => a.category.localeCompare(b.category) || b.available - a.available || a.net - b.net);
@@ -63,20 +87,25 @@
       if (!/^\d{4}$/.test(hsn) || !/^[A-Z0-9]{3}$/.test(tsn)) return { state: 'noKey' };
       const r = await io.call('/fz/kba?hsn=' + hsn + '&tsn=' + tsn);
       if (!r.ok) return { state: 'error', status: r.status };
-      const hits = ((r.data && r.data.vehicles) || []).filter((v) => v && v.vehicleId);
+      let hits = ((r.data && r.data.vehicles) || []).filter((v) => v && v.vehicleId);
+      const kw = Math.round(Number(vehicle.engine_power_kw)), same = kw ? hits.filter((v) => Math.round(Number(v.kw)) === kw) : [];
+      if (same.length) hits = same;
       if (!hits.length) return { state: 'noKey' };
       if (hits.length > 1) return { state: 'pick', hits: hits.slice(0, 15) };
       id = String(hits[0].vehicleId);
     }
-    const cats = await io.call('/fz/categories?vehicle=' + id);
-    if (!cats.ok || !cats.data) return { state: 'error', status: cats.status };
-    const leaves = io.leaves(cats.data.categories || []), rows = [];
+    const rows = [];
     for (const word of want.words) {
-      const cat = io.findLeaves(leaves, word).sort((a, b) => a.name.length - b.name.length)[0];
-      if (!cat) continue;
-      const parts = await io.call('/fz/parts?vehicle=' + id + '&category=' + cat.id + '&page=1');
-      if (!parts.ok || !parts.data) return { state: 'error', status: parts.status };
-      const found = (parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId)) && sideOk((m.side || []).join(' '), want.axle)).slice(0, 30);
+      let found = [];
+      for (let page = 1, last = 1; page <= last && page <= 4 && found.length < 30; page++) {
+        const parts = await io.call('/fz/search?vehicle=' + id + '&q=' + encodeURIComponent(word) + '&page=' + page);
+        if (!parts.ok || !parts.data) return { state: 'error', status: parts.status };
+        last = Number(parts.data.totalPages) || 1;
+        found = found.concat((parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId))));
+      }
+      // A category can hold more than the part itself: the exact name wins when there is one.
+      const exact = found.filter((m) => plain(m.name).includes(plain(word)));
+      found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side)).slice(0, 30);
       if (!found.length) continue;
       const av = await io.call('/wp/katalog/verfuegbarkeit', {
         method: 'POST',
@@ -88,16 +117,16 @@
       for (const m of found) {
         const a = by.get(String(m.productId)), price = a && (a.werkstattpreis || a.preis);
         if (!a || !price || !/^\d{6,20}$/.test(String(a.variante))) continue;
-        const pair = !!a.paar && !io.oneSide(m), qty = pair ? 2 : 1, st = io.status(a.verfuegbar, qty);
+        const pair = !!a.paar && !io.oneSide(m), twice = want.side === 'both' && !io.oneSide(m) && !/belag|backen|filter/i.test(word), qty = pair || twice ? 2 : 1, st = io.status(a.verfuegbar, qty);
         rows.push({
-          category: cat.name, variant: String(a.variante), brand: String(m.brand || a.marke || ''), no: String(m.articleNo || ''),
+          category: String(m.name || a.titel || word), size: sizeOf(m), variant: String(a.variante), brand: String(m.brand || a.marke || ''), no: String(m.articleNo || ''),
           name: String(m.name || a.titel || ''), side: (m.side || []).join(', '), net: Number(price.netto), gross: Number(price.brutto),
           deposit: a.pfand ? Number(a.pfand) : 0, qty, pair, status: st, available: st.code === 'morgen' || st.code === 'spaeter' ? 1 : 0,
         });
       }
     }
     const list = choose(rows.filter((r) => Number.isFinite(r.net) && r.available));
-    return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 12) } : { state: 'none' };
+    return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 16) } : { state: 'none' };
   }
   const sum = (item) => ({ net: Math.round(item.net * item.qty * 100) / 100, gross: Math.round(item.gross * item.qty * 100) / 100 });
   const orderBody = (item, delivery, note) => ({
@@ -109,6 +138,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { wish, vehicleIn, sideOk, choose, offer, sum, orderBody, elsewhere };
+  WP.MaxiParts = { wish, vehicleIn, carIn, handOk, sideOk, choose, offer, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

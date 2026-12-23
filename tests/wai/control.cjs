@@ -40,6 +40,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
               return q;
             },
             order: () => q,
+            or(text) {
+              const w = text.match(/ilike\.\*([^*]+)\*/)[1];
+              list = list.filter((x) => (x.question + x.answer).includes(w));
+              return q;
+            },
             range(a, b) {
               list = list.slice(a, b + 1);
               return q;
@@ -173,6 +178,49 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.deepEqual(await page.locator('.wai-logbody a').evaluateAll((l) => l.map((a) => a.href)), ['https://forum.example/a']);
       await toggle.click();
       assert.equal(await lines.first().isVisible(), false);
+      // Memory: the content of a photo, offers for a car known only from it, and earlier conversations after a restart.
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, shop = [];
+      await page.route('https://teiltool-fahrzeugsuche.onrender.com/**', (r) => {
+        const url = new URL(r.request().url());
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+        shop.push(url.pathname + url.search);
+        const hub = (productId, brand, articleNo) => ({ productId, brand, articleNo, name: 'Radlagersatz', side: ['Vorderachse'], criteria: [{ name: 'Innendurchmesser', value: '38 mm' }] });
+        const body = {
+          '/fz/kba': { vehicles: [{ vehicleId: 5, kw: 49 }] },
+          '/fz/search': { totalPages: 1, matches: [hub('1000001', 'MEYLE', '37-14 650 0002'), hub('1000002', 'MAXGEAR', '33-0538')] },
+          '/wp/katalog/verfuegbarkeit': { artikel: [['1000001', '15.53'], ['1000002', '7.97']].map(([produkt, netto]) => ({ produkt, variante: '5' + produkt, paar: false, preis: { netto, brutto: '19' }, verfuegbar: { stufen: [{ tage: 1, menge: 10 }] } })) },
+        }[url.pathname];
+        return r.fulfill({ status: body ? 200 : 404, headers: cors, contentType: 'application/json', body: JSON.stringify(body || {}) });
+      });
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+      await page.locator('.wai input[capture]').setInputFiles({ name: 'schein.png', mimeType: 'image/png', buffer: png });
+      await say(lang === 'ar' ? 'شو هالسيارة؟' : 'Welches Auto ist das?', { answer: 'Hyundai Getz.', facts: 'HSN 8252, TSN 472, Kennzeichen RZ-TT 1' });
+      await page.waitForFunction(() => asked.length === 1);
+      await idle();
+      await page.locator('.wai-sheet').click();
+      await say(lang === 'ar' ? 'كم سعر رومان الدولاب إلها؟' : 'Was kosten die Radlager dafür?', { answer: 'Hier sind sie.', commands: ['Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472 Hyundai Getz 49 kW'] });
+      await page.waitForFunction(() => document.querySelectorAll('.wai-part').length === 2);
+      await idle();
+      assert.ok((await page.evaluate(() => asked[0].memory)).includes('HSN 8252, TSN 472, Kennzeichen RZ-TT 1'), 'the photo is remembered');
+      assert.deepEqual(shop.slice(0, 2), ['/fz/kba?hsn=8252&tsn=472', '/fz/search?vehicle=5&q=radlagersatz&page=1']);
+      assert.match(await page.locator('.wai-part').first().innerText(), /MAXGEAR 33-0538[^]*38 mm[^]*2/);
+      await say(lang === 'ar' ? 'شو الفرق بيناتهم؟' : 'Was ist der Unterschied?', { answer: 'Meyle.', commands: ['Bestellen: MEYLE 37-14 650 0002'] });
+      await page.waitForFunction(() => asked.length === 1);
+      await idle();
+      assert.match(await page.evaluate(() => asked[0].memory), /MAXGEAR 33-0538[^]*MEYLE 37-14 650 0002/);
+      assert.match(await page.locator('.wai-confirm').last().innerText(), /MEYLE[^]*31,06/, 'a card, two pieces, nothing ordered');
+      assert.equal(shop.filter((x) => x.includes('bestellen')).length, 0);
+      const kept = await page.evaluate(() => [asked[0].memory.includes('Max Muster'), globalThis.history_.at(-1).answer]);
+      assert.match(kept[1], /Meyle\.[^]*31,06/);
+      await page.evaluate(() => goPage('dashboard'));
+      await page.evaluate(() => goPage('werkstattai'));
+      await page.waitForFunction(() => document.querySelector('#content > .wai')?.textContent.includes('OpenAI'));
+      assert.equal(await page.locator('.wai-part').count(), 0, 'a new conversation');
+      await say(lang === 'ar' ? 'شو كان رقم المفتاح لهديك السيارة؟' : 'Wie war die Schlüsselnummer?', { answer: '8252 472' });
+      await page.waitForFunction(() => asked.length === 1);
+      await idle();
+      assert.match(await page.evaluate(() => asked[0].memory), /HSN 8252, TSN 472[^]*MEYLE 37-14 650 0002/);
+      assert.deepEqual(await page.evaluate(async () => [(await WP.MaxiLog.find(session.company.id, 'u1', 'Kennzeichen')).length > 0, (await WP.MaxiLog.photo(session.company.id, 'u1'))?.type]), [true, 'image/jpeg']);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));

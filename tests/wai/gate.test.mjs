@@ -521,8 +521,7 @@ test('Maxi parts: wish in three languages, vehicle by plate, one deliverable off
   const call = (path, opt) => {
     asked.push(path);
     const data = path.startsWith('/fz/kba') ? { vehicles: [{ vehicleId: 9 }] }
-      : path.startsWith('/fz/categories') ? { categories: [{ name: 'Bremse', children: [{ id: 82, name: 'Bremsscheibe' }, { id: 83, name: 'Bremsscheibe, Feststellbremse' }] }] }
-      : path.startsWith('/fz/parts') ? { matches: [
+      : path.startsWith('/fz/search') ? { matches: path.includes('auspuff') ? [] : [
         { productId: '1000001', brand: 'ATE', articleNo: 'A1', side: ['Vorderachse'] }, { productId: '1000002', brand: 'ATE', articleNo: 'A2', side: ['Vorderachse'] },
         { productId: '1000003', brand: 'Zimmermann', articleNo: 'Z1', side: ['Vorderachse links'] }, { productId: '1000004', brand: 'Brembo', articleNo: 'B1', side: ['Hinterachse'] },
         { productId: '1000005', brand: 'Bosch', articleNo: 'X', side: [] }] }
@@ -534,10 +533,10 @@ test('Maxi parts: wish in three languages, vehicle by plate, one deliverable off
     if (path === '/wp/katalog/verfuegbarkeit') assert.deepEqual([opt.headers.Authorization, JSON.parse(opt.body).produkte], ['Bearer tok', ['1000001', '1000002', '1000003', '1000005']]);
     return Promise.resolve({ ok: true, status: 200, data });
   };
-  const io = { call, token: 'tok', leaves: K.leaves, findLeaves: K.findLeaves, oneSide: K.oneSide, status: K.status };
+  const io = { call, token: 'tok', oneSide: K.oneSide, status: K.status };
   const r = await S.offer({ hsn: '0603', tsn: 'bjm' }, { words: ['bremsscheibe'], axle: 'front' }, io);
   assert.equal(asked[0], '/fz/kba?hsn=0603&tsn=BJM');
-  assert.equal(asked[2], '/fz/parts?vehicle=9&category=82&page=1', 'the plain category, not the parking brake');
+  assert.equal(asked[1], '/fz/search?vehicle=9&q=bremsscheibe&page=1');
   // ATE: the cheaper disc has one piece only, a pair is needed, so the dearer deliverable one is offered.
   assert.deepEqual(r.items.map((i) => [i.brand, i.no, i.net, i.qty, i.status.code]), [['ATE', 'A1', 40, 2, 'morgen'], ['Zimmermann', 'Z1', 45, 1, 'spaeter']]);
   assert.deepEqual(S.sum(r.items[0]), { net: 80, gross: 95.2 });
@@ -548,6 +547,27 @@ test('Maxi parts: wish in three languages, vehicle by plate, one deliverable off
   assert.equal((await S.offer({ catalogVehicleId: '9' }, { words: ['bremsscheibe'], axle: '' }, { ...io, call: () => Promise.resolve({ ok: false, status: 429, data: null }) })).state, 'error');
   const two = await S.offer({ hsn: '0603', tsn: 'BJM' }, { words: ['bremsscheibe'] }, { ...io, call: () => Promise.resolve({ ok: true, data: { vehicles: [{ vehicleId: 1 }, { vehicleId: 2 }] } }) });
   assert.deepEqual([two.state, two.hits.length], ['pick', 2]);
+  // Owner's test 23.12.2026: front wheel bearings left and right for a car known only from its paper.
+  const bearing = S.wish('Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472 Hyundai Getz 49 kW');
+  assert.deepEqual(bearing, { words: ['radlagersatz'], axle: 'front', side: 'both' });
+  assert.deepEqual(S.wish('بدي رومان دولاب امامي'), { words: ['radlagersatz'], axle: 'front' });
+  assert.deepEqual(S.wish('Ich brauche Lichtmaschine für RZ FN 4747').words, ['lichtmaschine']);
+  assert.deepEqual(S.wish('Ich brauche Türgriff vorne links für RZ FN 4747'), { words: ['türgriff'], axle: 'front', side: 'left' });
+  assert.equal(S.wish('Ich brauche einen Termin für HH-AB 123'), null);
+  const getz = S.carIn('Ich brauche Radlagersatz für HSN 8252 TSN 472 Hyundai Getz 49 kW');
+  assert.deepEqual(getz, { hsn: '8252', tsn: '472', make: 'Hyundai Getz', engine_power_kw: '49' });
+  const hub = (productId, brand, articleNo, side, d, name = 'Radlagersatz') => ({ productId, brand, articleNo, side, name, criteria: [{ name: 'Innendurchmesser', value: d }] });
+  const pages = [], shop = (path) => {
+    pages.push(path);
+    const data = path.startsWith('/fz/kba') ? { vehicles: [{ vehicleId: 1, kw: 71 }, { vehicleId: 2, kw: 49 }] }
+      : path.endsWith('page=1') ? { totalPages: 2, matches: [] }
+      : path.startsWith('/fz/search') ? { totalPages: 2, matches: [hub('1000001', 'MEYLE', 'M1', ['Vorderachse'], '37 mm'), hub('1000002', 'MEYLE', 'M2', ['Vorderachse'], '38 mm'), hub('1000003', 'FAG', 'F1', ['Hinterachse'], '30 mm'), hub('1000004', 'X', 'X1', ['Vorderachse'], '1', 'Achsmutter')] }
+      : { artikel: ['1000001', '1000002'].map((produkt) => ({ produkt, variante: '5' + produkt, paar: false, preis: { netto: '10', brutto: '11.9' }, verfuegbar: { stufen: [{ tage: 1, menge: 9 }] } })) };
+    return Promise.resolve({ ok: true, status: 200, data });
+  };
+  const hubs = await S.offer(getz, bearing, { ...io, call: shop });
+  assert.deepEqual([hubs.vehicleId, hubs.items.map((i) => [i.no, i.qty, i.size[0]])], ['2', [['M1', 2, 'Innendurchmesser 37 mm'], ['M2', 2, 'Innendurchmesser 38 mm']]]);
+  assert.deepEqual([S.handOk('Vorderachse links', 'right'), S.handOk('Vorderachse links', 'left'), S.handOk('Vorderachse', 'left'), S.handOk('Vorderachse links', 'both')], [false, true, true, true]);
   for (const [, url] of S.elsewhere({ make: 'VW', model: 'Golf', plate: 'HH-AB 123' }, { words: ['bremsscheibe'], axle: 'front' })) assert.ok(url.startsWith('https://') && !/HH|123/.test(url), url);
 });
 

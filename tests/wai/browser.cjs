@@ -679,8 +679,7 @@ const fs = require('node:fs');
           if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
           shopCalls.push([path, q.postData()]);
           const answers = {
-            '/fz/categories': { categories: [{ name: 'Bremsanlage', children: [{ id: 82, name: 'Bremsscheibe' }, { id: 402, name: 'Bremsbelagsatz, Scheibenbremse' }] }] },
-            '/fz/parts': { totalPages: 1, matches: new URL(q.url()).searchParams.get('category') === '82'
+            '/fz/search': { totalPages: 1, matches: new URL(q.url()).searchParams.get('q') === 'bremsscheibe'
               ? [{ productId: '1000001', brand: 'ATE', articleNo: '24.0125', name: 'Bremsscheibe', side: ['Vorderachse'] }, { productId: '1000002', brand: 'BOSCH', articleNo: '0986', name: 'Bremsscheibe', side: ['Vorderachse'] }, { productId: '1000003', brand: 'ATE', articleNo: '24.0999', name: 'Bremsscheibe', side: ['Hinterachse'] }]
               : [{ productId: '1000004', brand: 'TRW', articleNo: 'GDB1', name: 'Bremsbelagsatz', side: ['Vorderachse'] }] },
             '/wp/katalog/verfuegbarkeit': { artikel: [

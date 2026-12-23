@@ -5,8 +5,7 @@
 //  * a look (act.mjs): a photo of any paper or the program's own screen with an instruction. The answer names commands
 //    and steps, the page carries them out (owner 23.12.2026).
 // Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards.
-import { instructions } from '../werkstatt-ai/provider.mjs';
-import { command, cost, dataUrl, look, question, seen, text } from './act.mjs';
+import { base, command, cost, dataUrl, look, question, remembered, seen, text } from './act.mjs';
 
 export { command, look };
 
@@ -26,19 +25,20 @@ const speech = (lang, face) =>
     'Talk like an experienced, friendly workshop colleague: short sentences, one thought at a time, no lists read aloud, no filler. Let the user interrupt you. If you did not understand, ask briefly.',
     'Workshops are noisy. Ignore background noise and talk that is not meant for you.',
     'Your backend can search the web for faults, trouble codes, test and repair steps, and can run commands in the workshop program: customers, vehicles, appointments, repair orders, estimates, invoices, stock, reports, ordering parts from Teiltool. It can also read a photo of any paper that the user takes with the camera button and act on it, and operate every other part of the program: open pages, change, delete, print or send things. Hand these over at once and say in a few words that you are looking.',
-    'Results of program commands appear on the screen of the user. You do not see them, so never read out or invent names, numbers, amounts or prices. Anything that saves, invoices or orders shows a card that the user must confirm on the screen. Say so, never claim it is done.',
+    'Results of program commands appear on the screen of the user and come back to you as text. Records of customers, invoices and appointments stay on the screen, the text then says so. Speak about the rest: name brand, price, delivery and differences, and advise. Never invent any of it. Anything that saves, invoices or orders shows a card that the user must confirm on the screen. Say so, never claim it is done.',
+    'Never say that you cannot see the photo, the screen or the conversation. Look into the memory, or let your backend look at the last photo again or search earlier conversations.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
   ].join('\n');
-export const session = (lang, face) => ({
+export const session = (lang, face, memory) => ({
   model: live.model,
-  instructions: speech(lang, face),
+  instructions: speech(lang, face) + '\n' + remembered(memory),
   audio: { output: { voice: voices[face] } },
   delegation: {
     type: 'responses',
     responses: {
       model: 'gpt-6.1-terra',
-      instructions: instructions(lang, true) + '\nYour answer is spoken aloud by a voice assistant: at most five short sentences, the most likely cause first. ' +
-        'Use workshop_command for everything that concerns the records of this workshop. Its result only tells what the screen shows. Today is ' + new Date().toISOString().slice(0, 10) + '.',
+      instructions: base(lang) + '\nYour answer is spoken aloud by a voice assistant: at most five short sentences, the most likely cause first. ' +
+        'Use workshop_command for everything that concerns the records of this workshop. Its result is the text on the screen: give the user the brands, prices and delivery from it. Today is ' + new Date().toISOString().slice(0, 10) + '.\n' + remembered(memory),
       reasoning: { effort: 'low' },
       service_tier: 'priority',
       max_output_tokens: 2000,
@@ -53,9 +53,9 @@ function turns(history) {
 function checked(b) {
   if (!b || !/^[A-Za-z0-9_-]{1,64}$/.test(b.company_id ?? '') || !uuid.test(b.request_id ?? '')) fail('BAD_REQUEST');
   const ok = b.action === 'start'
-    ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0')
+    ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0') && (!b.memory || text(b.memory, 9000))
     : b.action === 'look'
-    ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) &&
+    ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) && (!b.memory || text(b.memory, 12000)) &&
       (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
     : b.action === 'end'
     ? Number.isFinite(b.seconds) && b.seconds >= 0 && Number.isSafeInteger(b.lookups) && b.lookups >= 0
@@ -70,7 +70,7 @@ async function read(request) {
   try {
     if (/^multipart\/form-data/i.test(type)) {
       const f = await request.formData();
-      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), history: JSON.parse(f.get('history') || '[]') };
+      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
     }
     if (/^application\/json/i.test(type)) return await request.json();
   } catch { /* below */ }
@@ -110,7 +110,7 @@ async function serve(deps, request, token) {
     let spent = null, open = false;
     try {
       const response = b.action === 'start'
-        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
+        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
         : b.action === 'look'
         ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));

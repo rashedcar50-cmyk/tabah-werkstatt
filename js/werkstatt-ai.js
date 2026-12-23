@@ -354,12 +354,33 @@
       const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups }).catch(() => null);
       if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
     }
-    let bubble = null, speaker = '', noted = 0;
+    let noted = 0;
+    // Memory (owner 23.12.2026): everything of this conversation, before it what was said in earlier ones.
+    let earlier = [], lastPaper = null;
+    const memo = [];
+    if (uid && WP.MaxiLog?.recent) WP.MaxiLog.recent(company, uid).then((list) => { earlier = list; });
+    function memory(most) {
+      const list = [...earlier, ...memo], out = [];
+      let size = 0;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const text = list[i].slice(0, 2500);
+        size += text.length + 1;
+        if (size > most) break;
+        out.unshift(text);
+      }
+      return out.join('\n');
+    }
     // For the log of the workshop: one entry per question and answer.
     const keepEntry = (row) => {
-      if (isLive) WP.MaxiLog?.write(company, row);
+      if (!isLive) return;
+      memo.push('User: ' + String(row.question || '') + (row.answer ? '\nMaxi: ' + row.answer : ''));
+      WP.MaxiLog?.write(company, row);
     };
-    let said = { q: '', a: '', sources: [] };
+    // What a command put on the screen, as text: part offers, papers, answers. Not the spoken bubbles, and not records of
+    // customers, invoices or appointments that the program looked up: those stay on this device.
+    const shownSince = (mark) => [...log.children].slice(mark).filter((el) => !el.dataset.spoken && !el.dataset.local && !el.matches('.wai-q, .wai-flag, .wai-pic'))
+      .map((el) => (el.innerText || '').replace(/\s*\n\s*/g, ' · ').trim()).filter(Boolean).join('\n').slice(0, 3500);
+    let said = { q: '', a: '', sources: [] }, spokenAt = { user: 0, maxi: 0 }, bubbles = {};
     function keepTalk() {
       const { q, a, sources } = said;
       said = { q: '', a: '', sources: [] };
@@ -372,7 +393,7 @@
         if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups);
         const request_id = crypto.randomUUID();
         keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
-        const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), sdp }).catch(() => null);
+        const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), sdp, memory: memory(7000) }).catch(() => null);
         if (!answer?.sdp) keep('maxiCall', null);
         return answer?.sdp ? { ...answer, id: request_id } : answer;
       },
@@ -381,14 +402,17 @@
       // Both sides as text in the conversation, one bubble per turn.
       onText(role, delta) {
         if (!current()) return;
-        if (role === 'user' && said.a) keepTalk();
+        // Both can speak at once. A new turn begins only after the other side was quiet for a moment.
+        const now = Date.now(), other = role === 'user' ? 'maxi' : 'user';
+        if (role === 'user' && said.a && now - spokenAt.maxi > 1500 && now - spokenAt.user > 1500) keepTalk();
         said[role === 'user' ? 'q' : 'a'] += delta;
-        if (!bubble || speaker !== role) {
-          bubble = add(log, 'div', '', role === 'user' ? 'wai-q' : 'wai-a');
-          speaker = role;
+        if (!bubbles[role] || (spokenAt[other] > spokenAt[role] && now - spokenAt[role] > 1500)) {
+          bubbles[role] = add(log, 'div', '', role === 'user' ? 'wai-q' : 'wai-a');
+          bubbles[role].dataset.spoken = '1';
           delta = delta.trimStart();
         }
-        bubble.append(delta);
+        spokenAt[role] = now;
+        bubbles[role].append(delta);
         if (Date.now() - noted > 5000 && phone.id()) {
           noted = Date.now();
           keep('maxiCall', { id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups() });
@@ -397,34 +421,39 @@
       onSources(list) {
         said.sources.push(...safe(list));
         if (current() && safe(list).length) sourceList(add(log, 'div', '', 'wai-refs'), safe(list));
-        bubble = null;
+        bubbles = {};
       },
-      // Runs on this device. OpenAI only learns what kind of thing is on the screen, never names, plates or amounts.
-      onCommand(text) {
+      // Runs on this device. The text of the result goes back, so that Maxi can speak about it (owner 23.12.2026).
+      async onCommand(text) {
         if (!current()) return 'The page was closed. Nothing was changed.';
-        const cards = log.querySelectorAll('.wai-confirm').length;
-        const photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
-        if (photo) {
-          if (!paper && /foto/i.test(photo[1])) return 'There is no photo yet. Ask the user to tap the camera button.';
-          bubble = null;
-          return look(photo[2], true).then((answer) => {
-            bubble = null;
-            return answer ? answer.slice(0, 1800) + '\nAny cards or forms for this are on the screen now and wait for the confirmation of the user.' : 'That did not work. The screen says why.';
-          });
+        const recall = text.match(/^\s*erinnern\s*:\s*([^]+)/i);
+        if (recall) return (await WP.MaxiLog?.find(company, uid, recall[1]) || []).join('\n').slice(0, 5000) || 'Nothing about this in earlier conversations.';
+        const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
+        bubbles = {};
+        try {
+          if (photo) {
+            const again = /foto/i.test(photo[1]);
+            if (again && !paper && !lastPaper) lastPaper = await WP.MaxiLog?.photo(company, uid);
+            if (again && !paper && !lastPaper) return 'There is no photo yet. Ask the user to tap the camera button.';
+            const answer = await look(photo[2], true, again);
+            return answer ? answer.slice(0, 5000) : 'That did not work: ' + shownSince(mark);
+          }
+          const known = await carryOut(text);
+          if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
+          const shown = shownSince(mark), card = [...log.children].slice(mark).some((el) => el.matches('.wai-confirm'));
+          keepEntry({ channel: 'work', question: text, answer: shown });
+          return (shown ? 'On the screen now:\n' + shown : 'The result is on the screen. It holds records of the workshop that are not sent to you, the user reads them.') +
+            (card ? '\nA card is on the screen. Nothing is saved or ordered until the user confirms it there.' : '');
+        } finally {
+          bubbles = {};
         }
-        const known = carryOut(text);
-        bubble = null;
-        if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
-        return log.querySelectorAll('.wai-confirm').length > cards
-          ? 'A card is on the screen. Nothing is saved until the user confirms it there.'
-          : 'The result or a question is on the screen now. You cannot see it. Ask the user to look.';
       },
       onProblem(code) {
         if (current()) note(T(code === 'lost' ? 'offline' : code));
       },
       onEnd() {
         keepTalk();
-        bubble = null;
+        bubbles = {};
         buttons();
       },
     });
@@ -600,7 +629,7 @@
       }
       if (isLive && f.type !== 'text/plain') {
         // Any paper: it stays with the conversation until the next one or until the user puts it away.
-        paper = f;
+        paper = lastPaper = f;
         sheet.hidden = false;
         note(T('paperAsk'));
         phone.tell('The user has just taken a photo of a paper. To read it or to act on it use workshop_command with "Foto: " and the instruction of the user. If the user has not said what to do, ask.');
@@ -691,24 +720,25 @@
     // Shows the photo or the program (labels only) with the user's words to the model. It answers and names commands
     // or steps. Commands run like typed ones, steps on the open page, until the wish is done.
     let looking = false, halted = false, giveUp = null;
-    async function look(message, silent) {
+    async function look(message, silent, again) {
       if (looking) return null;
+      const sheetNow = paper || (again ? lastPaper : null);
       looking = true;
       halted = false;
       if (!pending) flush();
       if (!silent) add(log, 'div', message, 'wai-q');
-      const wait = add(log, 'div', T(paper ? 'paperReading' : 'stepWork'), 'wai-a'), done = [], photo = paper && await small(paper).catch(() => null);
+      const wait = add(log, 'div', T(sheetNow ? 'paperReading' : 'stepWork'), 'wai-a'), done = [], photo = sheetNow && await small(sheetNow).catch(() => null);
       send.disabled = true;
       stop.hidden = false;
       if (!phone.active()) setState('thinking');
-      let data = null, problem = paper && !photo ? 'paperFail' : '', cancelled = false;
-      const shown = paper, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: message, answer, sources, photo }));
+      let data = null, problem = sheetNow && !photo ? 'paperFail' : '', cancelled = false;
+      const shown = sheetNow, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: message, answer, sources, photo }));
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
       for (let round = 0; round < 10 && !problem && !halted; round++) {
         data = null;
         try {
           const body = new FormData();
-          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), done: done.join('\n').slice(-5900) };
+          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), memory: memory(9000), done: done.join('\n').slice(-5900) };
           for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
           if (photo) body.set('file', photo, 'papier.jpg');
           data = await voiceCall(body);
@@ -743,22 +773,35 @@
       if (problem) {
         note(T(problem));
         entry(T(problem));
+        if (!silent && !cancelled && !input.value) input.value = message;
         return cancelled ? 'The user did not confirm. Nothing more was done.' : null;
       }
       const text = data.answer || T('stepDone');
       note(text, safe(data.sources));
-      entry(text, safe(data.sources));
-      turns.push({ q: PRIVATE.test(message) ? T('stepWish') : message.slice(0, 900), a: text.slice(0, 900) });
-      for (const command of data.commands) carryOut(command);
+      reportable(add(log, 'div', '', 'wai-flag'), message, text);
+      const mark = log.children.length;
+      for (const command of data.commands) await carryOut(command);
+      if (!current()) return null;
+      // Everything legible on the photo and what the commands showed stays in the memory, not only the short answer.
+      const all = [text, data.facts && '📄 ' + data.facts, shownSince(mark)].filter(Boolean).join('\n');
+      entry(all, safe(data.sources));
+      turns.push({ q: message.slice(0, 900), a: text.slice(0, 900) });
       log.scrollTop = log.scrollHeight;
-      return text;
+      return all;
     }
     // One command in a fixed form, from the photo or from the conversation.
     function carryOut(text) {
+      const pick = text.match(/^\s*bestellen\s*:\s*(.+)/i);
+      if (pick) {
+        const no = pick[1].toLowerCase().replace(/[^a-z0-9]/g, ''), hit = offered.find((o) => no.includes(o.item.no.toLowerCase().replace(/[^a-z0-9]/g, '')));
+        if (hit) orderCard(hit.item, hit.vehicle, hit.token);
+        else note(T('partsPickOne'));
+        return true;
+      }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
-      if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text);
-      if (!receipt && !bill) return paperFlow(text) || partsFlow(text) || command(text);
+      if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text, true);
+      if (!receipt && !bill) return paperFlow(text) || partsFlow(text) || command(text, true);
       const open = receipt ? W.scanExpenseDocument : W.scanPurchaseDocument, section = receipt ? 'expenses' : 'purchases';
       if (!paper || typeof open !== 'function') return false;
       if (call('canEdit') !== true || roleCan(section) !== true) note(T('denied'));
@@ -928,17 +971,21 @@
       return result.title + ' ' + T('confirmScreen');
     }
     // A recognised command never goes to the server. Reading answers at once, writing shows a card first.
-    function command(message) {
+    function command(message, fixed) {
       const ctx = actionCtx();
       const intent = acts.parse(message, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
       const result = intent && acts.plan(intent, ctx);
       if (!result) return false;
+      // Nothing found on this device: the assistant knows the conversation and answers, instead of "nothing found".
+      if (isLive && !fixed && WP.MaxiLog && acts.empty(result, lang)) return false;
       // "My car has a fault" is no search. Without a hit the assistant answers, a number plate stays on the device.
       if (isLive && intent.tool === 'vehicle_find' && acts.empty(result, lang) && !/\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}/u.test(message)) return false;
       flush();
+      const mark = log.children.length;
       add(log, 'div', message, 'wai-q');
       input.value = '';
       aloud(present(result));
+      for (const el of [...log.children].slice(mark)) el.dataset.local = '1';
       // The built-in table answers at once, then the assistant looks the same fault up on the web.
       if (isLive && !phone.active() && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
       return true;
@@ -1010,7 +1057,10 @@
       const done = (text) => {
         yes.remove();
         no.remove();
-        if (current()) note(text);
+        if (!current()) return;
+        note(text);
+        phone.tell('The user tapped the card. On the screen: ' + text);
+        memo.push('Maxi: ' + text);
       };
       yes.onclick = async () => {
         if (!current() || yes.disabled) return;
@@ -1036,11 +1086,12 @@
       if (!paper) {
         note(T('scheinNoFile'));
         aloud(T('scheinNoFile'));
-      } else registerPaper();
+      } else return registerPaper().then(() => true);
       return true;
     }
     // ---- Parts by chat (js/maxi-teile.js): Teiltool only, the user picks, a card to confirm, then the order ----
     const shop = WP.MaxiParts;
+    let offered = []; // the last offers, so that "take the Meyle" works by voice
     async function shopCall(path, opt) {
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
       try {
@@ -1077,7 +1128,10 @@
       const done = (text) => {
         yes.remove();
         no.remove();
-        if (current()) note(text);
+        if (!current()) return;
+        note(text);
+        phone.tell('The user tapped the card. On the screen: ' + text);
+        memo.push('Maxi: ' + text);
       };
       yes.onclick = async () => {
         if (!current() || yes.disabled) return;
@@ -1123,11 +1177,12 @@
       }
       if (r.state !== 'ok') return note(T(r.state === 'noKey' ? 'partsNoKey' : 'partsError'));
       note(T('partsFound'));
+      offered = r.items.map((item) => ({ item, vehicle, token }));
       for (const item of r.items) {
         const row = add(log, 'div', '', 'wai-part');
         add(row, 'strong', item.brand + ' ' + item.no);
-        add(row, 'span', [item.category, item.side, item.pair ? '2 ' + T('pieces') : ''].filter(Boolean).join(' · '));
-        add(row, 'span', money(item.net) + ' ' + T('net') + ' · ' + (K.statusText ? K.statusText(item.status).text : ''));
+        add(row, 'span', [item.category, item.side, ...item.size, item.qty > 1 ? item.qty + ' ' + T('pieces') : ''].filter(Boolean).join(' · '));
+        add(row, 'span', money(item.net) + ' ' + T('net') + (item.qty > 1 ? ' / 1' : '') + ' · ' + (K.statusText ? K.statusText(item.status).text : ''));
         add(row, 'button', T('choose'), 'btn ghost').onclick = () => {
           if (current()) orderCard(item, vehicle, token);
         };
@@ -1139,7 +1194,7 @@
       if (!shop || !WP.Katalog || roleCan('ttKatalog') !== true) return false;
       const want = shop.wish(message) || (wanted && shop.vehicleIn(message, live('vehicles')) ? wanted : null);
       if (!want) return false;
-      const vehicle = shop.vehicleIn(message, live('vehicles')) || live('vehicles').find((v) => v.id === lastVehicle);
+      const vehicle = shop.vehicleIn(message, live('vehicles')) || shop.carIn(message) || live('vehicles').find((v) => v.id === lastVehicle);
       flush();
       add(log, 'div', message, 'wai-q');
       input.value = '';
@@ -1150,9 +1205,8 @@
         return true;
       }
       wanted = null;
-      lastVehicle = vehicle.id;
-      findParts(vehicle, want);
-      return true;
+      if (vehicle.id) lastVehicle = vehicle.id;
+      return findParts(vehicle, want).then(() => true);
     }
     let active = true, controller, pending, canRetry = false;
     const turns = []; // earlier turns of this page, memory only
@@ -1225,7 +1279,7 @@
       }
       voice.close();
       phone.close();
-      bubble = null;
+      bubbles = {};
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
       // No text, picture or callback stays behind on logout or workshop change.
       page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = snap.onchange = null;
@@ -1379,15 +1433,18 @@
       const operate = () => {
         if (looking || !navigator.onLine) return false;
         input.value = base = '';
-        look(message);
+        // "What stood on the photo?" shows the last photo again.
+        look(message, false, /\bfoto|\bphoto|\bbild|fahrzeugschein|صور|الورق|ورقة/i.test(message));
         return true;
       };
       if (able && control.first(message)) return operate();
-      if (message && (paperFlow(message) || partsFlow(message) || command(message))) {
-        keepEntry({ channel: 'work', question: message });
+      const mark = log.children.length, known = message && (paperFlow(message) || partsFlow(message) || command(message));
+      if (known) {
+        Promise.resolve(known).then(() => keepEntry({ channel: 'work', question: message, answer: shownSince(mark) }));
         return true;
       }
-      return able && (beside || control.later(message)) ? operate() : ask(message);
+      // With a memory every other message goes the same way, so that nothing said before is forgotten.
+      return able && (beside || control.later(message)) || isLive && message && WP.MaxiLog && control ? operate() : ask(message);
     }
     function ask(message) {
       if (!navigator.onLine) return false;

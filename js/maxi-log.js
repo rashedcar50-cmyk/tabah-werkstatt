@@ -84,5 +84,39 @@
     }
     await load();
   }
-  WP.MaxiLog = { write, show };
+  // Memory (owner 23.12.2026): what this person and Maxi talked about before, on any device. Own entries only.
+  const line = (x, most) => '[' + String(x.at).slice(0, 16).replace('T', ' ') + (x.has_photo ? ' photo' : '') + '] User: ' + String(x.question).slice(0, 300) + (x.answer ? '\nMaxi: ' + String(x.answer).slice(0, most) : '');
+  const own = (company, user) => client().from('maxi_log').select('at,question,answer,has_photo').eq('company_id', company).eq('user_id', user);
+  async function recent(company, user) {
+    try {
+      const { data } = await own(company, user).order('at', { ascending: false }).range(0, 39);
+      return (data || []).reverse().map((x) => line(x, x.has_photo ? 1500 : 500));
+    } catch {
+      return [];
+    }
+  }
+  async function find(company, user, words) {
+    const list = [...new Set(String(words).match(/[\p{L}\p{N}]{3,30}/gu) || [])].slice(0, 4), rows = new Map();
+    try {
+      for (const w of list) {
+        const { data } = await own(company, user).or('question.ilike.*' + w + '*,answer.ilike.*' + w + '*').order('at', { ascending: false }).range(0, 7);
+        for (const x of data || []) rows.set(x.at, x);
+      }
+    } catch { /* what was found so far */ }
+    return [...rows.values()].sort((a, b) => a.at < b.at ? -1 : 1).slice(-12).map((x) => line(x, 1500));
+  }
+  // The last photo of this person, for "look at the photo I sent you".
+  async function photo(company, user) {
+    try {
+      const { data } = await client().from('maxi_log').select('photo').eq('company_id', company).eq('user_id', user).eq('has_photo', true)
+        .order('at', { ascending: false }).range(0, 0);
+      const url = data?.[0]?.photo || '';
+      if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(url)) return null;
+      const bytes = Uint8Array.from(W.atob(url.slice(23)), (c) => c.charCodeAt(0));
+      return new W.File([bytes], 'foto.jpg', { type: 'image/jpeg' });
+    } catch {
+      return null;
+    }
+  }
+  WP.MaxiLog = { write, show, recent, find, photo };
 })(window);
