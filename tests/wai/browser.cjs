@@ -514,15 +514,15 @@ const fs = require('node:fs');
             return t;
           };
           globalThis.keptMedia = navigator.mediaDevices;
-          Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { const t = [track()]; return { getTracks: () => t }; } } });
+          Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => { const t = [track()]; return Promise.resolve({ getTracks: () => t }); } } });
           globalThis.Audio = class { setAttribute() {} play() { return Promise.resolve(); } };
           globalThis.RTCPeerConnection = class {
             constructor() { live.pc = this; this.iceGatheringState = 'complete'; }
             addTrack() {}
             createDataChannel() { return live.channel = { readyState: 'open', send: (m) => live.sent.push(JSON.parse(m)) }; }
-            async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
-            async setLocalDescription(d) { this.localDescription = d; }
-            async setRemoteDescription(d) { live.answer = d.sdp; }
+            createOffer() { return Promise.resolve({ type: 'offer', sdp: 'v=0 offer' }); }
+            setLocalDescription(d) { this.localDescription = d; return Promise.resolve(); }
+            setRemoteDescription(d) { live.answer = d.sdp; return Promise.resolve(); }
             close() { live.closed = true; }
           };
           globalThis.event = (e) => live.channel?.onmessage?.({ data: JSON.stringify(e) });
