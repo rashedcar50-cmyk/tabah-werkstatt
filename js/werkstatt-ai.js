@@ -225,6 +225,27 @@
     sheet.hidden = true;
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
+    // A long conversation (owner 23.12.2026): the page opens at its end, where one writes, and stays there while it
+    // grows. Whoever scrolls up gets an arrow back to the message box.
+    const downButton = add(page, 'button', '↓', 'wai-down');
+    downButton.hidden = true;
+    downButton.setAttribute('aria-label', T('toEnd'));
+    let atEnd = true;
+    const toEnd = (behavior = 'instant') => {
+      if (page.isConnected && !page.closest('#maxiDock')) status.scrollIntoView({ block: 'end', behavior });
+    };
+    downButton.onclick = () => {
+      atEnd = true;
+      toEnd('smooth');
+    };
+    const endSeen = new IntersectionObserver(([e]) => {
+      if (!page.isConnected) return;
+      atEnd = e.isIntersecting;
+      downButton.hidden = atEnd || e.boundingClientRect.top < 0;
+    }, { rootMargin: '0px 0px -80px 0px' });
+    endSeen.observe(actions);
+    const growth = new ResizeObserver(() => atEnd && toEnd());
+    growth.observe(log);
     // The large picture, its small form at the bottom of the screen, and a viewer for pictures of the conversation.
     const stage = add(page, 'div', '', 'wai-stage');
     stage.hidden = true;
@@ -399,6 +420,7 @@
       for (const el of old.children) el.dataset.local = '1';
       log.prepend(old);
       log.scrollTop = log.scrollHeight;
+      if (atEnd || W.scrollY < 80) toEnd();
     }
     function memory(most) {
       const list = [...earlier, ...memo], out = [];
@@ -1455,6 +1477,8 @@
       }
       page.replaceChildren();
       observer.disconnect();
+      endSeen.disconnect();
+      growth.disconnect();
       W.removeEventListener('offline', dropped);
       W.removeEventListener('online', online);
       W.removeEventListener('pagehide', close);
@@ -1484,6 +1508,7 @@
       if (draw) {
         comeBack();
         document.getElementById('content').replaceChildren(page);
+        requestAnimationFrame(() => atEnd && toEnd());
         bind();
       }
       return true;

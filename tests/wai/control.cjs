@@ -221,6 +221,25 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => document.querySelector('#content > .wai')?.textContent.includes('OpenAI'));
       assert.equal(await page.locator('.wai-part').count(), 0, 'a new conversation');
       await page.locator('.wai-earlier').first().waitFor();
+      // A long conversation opens at its end. Scrolled up, an arrow leads back to the message box.
+      const box = page.locator('.wai textarea'), arrow = page.locator('.wai-down'), inView = () => page.waitForFunction(() => {
+        const r = document.querySelector('.wai textarea').getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      });
+      await page.evaluate(() => { document.querySelector('.wai-log').style.paddingTop = '2500px'; });
+      await inView();
+      assert.equal(await arrow.isVisible(), false);
+      await page.evaluate(() => scrollTo(0, 0));
+      await arrow.waitFor();
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + lang + '.png' });
+      await page.evaluate(() => { document.querySelector('.wai-log').append(document.createElement('div')); });
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => scrollY), 0, 'whoever reads above is left there');
+      await arrow.click();
+      await inView();
+      await arrow.waitFor({ state: 'hidden' });
+      await page.evaluate(() => { document.querySelector('.wai-log').style.paddingTop = ''; });
+      assert.ok(await box.isVisible());
       assert.match(await page.locator('.wai-log').innerText(), /Meyle\./, 'the earlier conversation stands above');
       await say(lang === 'ar' ? 'شو كان رقم المفتاح لهديك السيارة؟' : 'Wie war die Schlüsselnummer?', { answer: '8252 472' });
       await page.waitForFunction(() => asked.length === 1);
