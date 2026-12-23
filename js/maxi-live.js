@@ -5,7 +5,7 @@
 (function (W) {
   const WP = W.WP = W.WP || {};
   const QUIET = 60000;
-  // o: open(sdp) -> {sdp, id, seconds}, end(id, seconds, lookups), greeting, onState, onText(role, delta),
+  // o: open(sdp) -> {sdp, id, seconds}, end(id, seconds, lookups), onState, onText(role, delta),
   //    onCommand(text) -> string, onSources(list), onProblem(code), onEnd()
   function create(o) {
     let pc, channel, stream, sound, id = null, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false;
@@ -56,7 +56,6 @@
       switch (e.type) {
         case 'session.started':
           o.onState('listening');
-          send({ type: 'session.instructions.append', delegation_id: null, content: typeof o.greeting === 'function' ? o.greeting() : o.greeting });
           break;
         case 'session.input_transcript.delta':
           alive();

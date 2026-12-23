@@ -29,12 +29,22 @@ const speech = (lang, face) =>
     'Never say that you cannot see the photo, the screen or the conversation. Look into the memory, or let your backend look at the last photo again or search earlier conversations.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
   ].join('\n');
-export const session = (lang, face, memory) => ({
+// Maxi speaks first, as the first message of the session. New: a greeting. Back or dropped: goes on where it stopped.
+const begins = {
+  new: 'say your name and ask what you can do',
+  back: 'do not introduce yourself, say what you were just doing together according to MEMORY and go on with it',
+  dropped: 'do not introduce yourself, say that the connection is back and what you were just doing together according to MEMORY',
+};
+export const session = (lang, face, memory, begin = 'new') => ({
   model: live.model,
-  // Awake from the start, no wake_policy: on the owner's iPhone a resting session never woke up (23.12.2026). The page
-  // ends the conversation after a minute of silence. Low: waits a little longer before it answers.
-  speech_eagerness: 'low',
+  // No wake_policy: on the owner's iPhone a resting session never woke up (23.12.2026). The page ends the conversation
+  // after a minute of silence.
   instructions: speech(lang, face) + '\n' + remembered(memory),
+  input: [{
+    type: 'message',
+    role: 'developer',
+    content: [{ type: 'input_text', text: 'The user has just opened the conversation and hears you. Speak first, now, in ' + langs[lang] + ', one short sentence: ' + begins[begin] + '. Then pause and listen.' }],
+  }],
   audio: { output: { voice: voices[face] } },
   delegation: {
     type: 'responses',
@@ -56,7 +66,7 @@ function turns(history) {
 function checked(b) {
   if (!b || !/^[A-Za-z0-9_-]{1,64}$/.test(b.company_id ?? '') || !uuid.test(b.request_id ?? '')) fail('BAD_REQUEST');
   const ok = b.action === 'start'
-    ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0') && (!b.memory || text(b.memory, 9000))
+    ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0') && (b.begin == null || Object.hasOwn(begins, b.begin)) && (!b.memory || text(b.memory, 9000))
     : b.action === 'look'
     ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) && (!b.memory || text(b.memory, 12000)) &&
       (b.part == null || b.part === '1') && (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
@@ -114,7 +124,7 @@ async function serve(deps, request, token) {
     let spent = null, open = false;
     try {
       const response = b.action === 'start'
-        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
+        ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory, b.begin ?? 'new'), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
         : b.action === 'look'
         ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));

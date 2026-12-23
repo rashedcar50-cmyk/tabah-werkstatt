@@ -428,21 +428,16 @@
       if (q.trim() || sources.length) keepEntry({ channel: 'voice', question: q.trim(), answer: a.trim(), sources });
     }
     const phone = WP.MaxiLive.create({
-      // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
-      greeting: () => {
-        const recent = memo.length || Date.now() - lastTalk < 18e5, dropped = lostAt && Date.now() - lostAt < 18e5;
-        lostAt = 0;
-        if (!recent) return T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)';
-        return (dropped ? 'The connection was lost and is back. ' : 'The user comes back to the same conversation. ') +
-          'Do not introduce yourself again. Say in one short sentence, in the language of the conversation, what you were just doing together according to MEMORY and go on with it, then listen.';
-      },
       async open(sdp) {
         const old = setting('maxiCall');
         if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups);
         await remembering;
         const request_id = crypto.randomUUID();
         keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
-        const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), sdp, memory: memory(7000) }).catch(() => null);
+        // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
+        const begin = lostAt && Date.now() - lostAt < 18e5 ? 'dropped' : memo.length || Date.now() - lastTalk < 18e5 ? 'back' : 'new';
+        lostAt = 0;
+        const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), begin, sdp, memory: memory(7000) }).catch(() => null);
         if (!answer?.sdp) keep('maxiCall', null);
         return answer?.sdp ? { ...answer, id: request_id } : answer;
       },
