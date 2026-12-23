@@ -224,6 +224,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => asked.length === 1);
       await idle();
       assert.match(await page.evaluate(() => asked[0].memory), /HSN 8252, TSN 472[^]*MEYLE 37-14 650 0002/);
+      // The photo of an earlier conversation is looked at again, and "the same car" is left to the assistant.
+      await say(lang === 'ar' ? 'شو مكتوب بورقتها؟' : 'Was steht auf dem Foto?', { answer: 'Getz' });
+      await page.waitForFunction(() => asked.length === 1);
+      await idle();
+      assert.equal(await page.evaluate(() => asked[0].file?.type), 'image/jpeg');
+      await say(lang === 'ar' ? 'بدي فرامل أمامية لنفس السيارة' : 'Ich brauche Bremsen vorne', { answer: 'Moment.' });
+      await page.waitForFunction(() => asked.length === 1);
+      await idle();
       assert.deepEqual(await page.evaluate(async () => [(await WP.MaxiLog.find(session.company.id, 'u1', 'Kennzeichen')).length > 0, (await WP.MaxiLog.photo(session.company.id, 'u1'))?.type]), [true, 'image/jpeg']);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
