@@ -4,11 +4,11 @@
 // ends by itself after a minute of silence, because every minute costs money. In a loud workshop the microphone is open only while the user holds the button (hold, press).
 (function (W) {
   const WP = W.WP = W.WP || {};
-  const QUIET = 60000;
-  // o: open(sdp) -> {sdp, id, seconds}, end(id, seconds, lookups), onState, onText(role, delta),
+  const QUIET = 60000, BEAT = 40000;
+  // o: open(sdp) -> {sdp, id, live, seconds}, end(id, seconds, lookups, live), beat(id) -> false when the server ended it, onState, onText(role, delta),
   //    onCommand(text) -> string, onSources(list), onProblem(code), onEnd()
   function create(o) {
-    let pc, channel, stream, sound, id = null, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false;
+    let pc, channel, stream, sound, id = null, live = null, pulse, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false;
     let closed = false, calls = 0, limit = 600;
     const active = () => !!pc;
     const send = (message) => {
@@ -90,7 +90,8 @@
     // Takes everything down once: microphone, connection, timers. Then the length goes to the ledger.
     function finish() {
       if (!pc) return;
-      const call = id, length = used(), count = lookups;
+      const call = id, length = used(), count = lookups, name = live;
+      clearInterval(pulse);
       clearTimeout(timer);
       clearTimeout(quiet);
       clearTimeout(idle);
@@ -100,9 +101,9 @@
       pc.close();
       if (sound) sound.srcObject = null;
       pc = channel = stream = sound = null;
-      id = null;
+      id = live = null;
       begun = seconds = lookups = 0;
-      if (call) o.end(call, length, count);
+      if (call) o.end(call, length, count, name);
       if (!closed) {
         o.onState('idle');
         o.onEnd();
@@ -172,7 +173,7 @@
         if (!still()) return;
         const answer = await o.open(mine.localDescription.sdp);
         if (!still()) {
-          if (answer?.id) o.end(answer.id, 15, 0);
+          if (answer?.id) o.end(answer.id, 15, 0, answer.live);
           return;
         }
         if (!answer?.sdp) {
@@ -181,7 +182,15 @@
           return;
         }
         id = answer.id;
+        live = answer.live || null;
         begun = Date.now();
+        // The server hangs up a conversation whose page gives no signs of life, and says so when it did.
+        pulse = setInterval(async () => {
+          const mineNow = id;
+          if (!mineNow || await o.beat?.(mineNow) !== false || id !== mineNow) return;
+          o.onProblem('callTime');
+          finish();
+        }, BEAT);
         limit = answer.seconds || limit;
         await mine.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
         timer = setTimeout(() => {

@@ -111,6 +111,44 @@ test('workshop with an owner section choice: denied for every role, also with al
   assert.equal(w.can(), false);
 });
 
+test('running Maxi package: opens also with chosen sections, with the parts catalogue, for the manager only (review A08)', async () => {
+  for (const features of [['customers'], null]) {
+    const w = world();
+    w.ctx.WP.features.werkstattAI = true;
+    w.ctx.session.user.role = 'manager';
+    w.rows.a = { data: features ? [{ features }] : [], error: null };
+    w.ctx.supabaseClient.rpc = () => Promise.resolve({ data: { open: true }, error: null });
+    w.can();
+    await w.settle();
+    await w.settle();
+    assert.deepEqual([w.can(), w.can('ttKatalog'), w.can('customers'), w.can('invoices')], [true, true, true, !features]);
+    w.ctx.session.user.role = 'mechanic';
+    assert.deepEqual([w.can(), w.can('ttKatalog')], [false, !!features]);
+  }
+});
+test('order by words: only the whole number, never a part of it, two equal ones are asked (review A17)', async () => {
+  globalThis.window = globalThis;
+  globalThis.WP = globalThis.WP || {};
+  const { createRequire } = await import('node:module');
+  const P = createRequire(import.meta.url)('../../js/maxi-teile.js'), o = (brand, no) => ({ item: { brand, no } });
+  const list = [o('A', '12'), o('MEYLE', '37-14 650 0002'), o('X', '33-0538'), o('Y', '33 0538'), o('Z', '33-0538-1')];
+  const pick = (text) => P.named(text, list)?.item.brand ?? null;
+  assert.deepEqual(['MEYLE 37-14 650 0002', '37146500002 (2 Stück)', '123', '312', '33-0538', 'Y 33-0538', '33-0538-1', '12', ''].map(pick), ['MEYLE', 'MEYLE', null, null, null, 'Y', 'Z', 'A', null]);
+});
+test('unpaid invoices: what is still open, not the full amount (review A14)', async () => {
+  globalThis.window = globalThis;
+  globalThis.WP = globalThis.WP || {};
+  const { createRequire } = await import('node:module');
+  const load = createRequire(import.meta.url);
+  load('../../js/payments.js');
+  const A = load('../../js/maxi-actions.js');
+  const issued = [{ number: 'R1', date: '2026-12-01', total: 100, payment: 'transfer', payments: [{ amount: 60 }] }, { number: 'R2', date: '2026-12-02', total: 50, paid: true, payment: 'transfer' }, { number: 'R3', date: '2026-12-03', total: 20.1, payment: 'transfer', payments: [] }, { number: 'R4', total: 70, status: 'storno', payments: [] }];
+  const out = A.plan({ tool: 'invoice_unpaid', args: {} }, { lang: 'de', can: () => true, canEdit: true, issued: () => issued, store: { rows: () => [] } }).text;
+  assert.match(out, /60,10/);
+  assert.match(out, /R1[^\n]*40,00/);
+  assert.doesNotMatch(out, /R2|R4|100,00/);
+});
+
 test('failed read, missing client or missing workshop: denied', async () => {
   const w = world();
   w.ctx.WP.features.werkstattAI = true;

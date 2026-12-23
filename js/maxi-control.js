@@ -32,6 +32,8 @@
   }
   const personal = (text, names) => {
     const p = ' ' + plain(text) + ' ';
+    // A vehicle without a plate stands in lists with its identification number.
+    if (/(?<![\p{L}\p{N}])(?=[A-HJ-NPR-Z]*\d)[A-HJ-NPR-Z0-9]{17}(?![\p{L}\p{N}])/iu.test(text)) return true;
     if (/\S@\S|\d[\d ./-]{5,}\d|\d,\d\d/.test(text)) return true;
     for (const n of names) if (p.includes(' ' + n + ' ')) return true;
     return false;
@@ -130,6 +132,21 @@
     if (RISK.test(label)) return true;
     return !SAFE.test(label) && !(!el.closest('#modalRoot') && (OPENS.test(label) || here() === 'dashboard'));
   };
+  // Fields that save as soon as they change, without a button: they are asked first like a button that saves.
+  // tests/wai/control.cjs fills every field of every page and fails when one is missing here.
+  const DIRECT = '#fmk, #cashRegister, #tbForm, #tbVa, #tbMethod, #tbMail, .st-role, [onchange], [onclick], [data-direct]';
+  // Leaves a window the way the user does: an invoice that is not saved asks first. False: it stays open.
+  async function shut() {
+    const box = dialog();
+    if (!box) return true;
+    const out = box.querySelector('#invRows') && box.querySelector('#mcancel, #xmod');
+    if (out) {
+      out.click();
+      await answered();
+    } else W.closeModal?.();
+    return dialog() !== box;
+  }
+  const STAYS = { ok: false, stop: true, text: 'the user keeps the open invoice, it is not saved yet' };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   const settled = () => pause(350);
   // The program's own questions belong to the user. Its short messages tell why a save was refused.
@@ -143,18 +160,18 @@
     if (s.do === 'page') {
       const page = pages().find(([k, l]) => k === s.target || plain(l) === plain(s.target));
       if (!page) return { ok: false, text: 'this page is not available' };
-      if (dialog()) W.closeModal?.();
       o.leave();
+      if (!await shut()) return STAYS;
       W.goPage(page[0]);
       await settled();
       return { ok: here() === page[0], text: 'open' };
     }
     if (s.do === 'close') {
-      W.closeModal?.();
-      return { ok: true, text: 'closed' };
+      return await shut() ? { ok: true, text: 'closed' } : STAYS;
     }
     if (s.do === 'back') {
       o.leave();
+      if (!await shut()) return STAYS;
       W.goBack();
       await settled();
       return { ok: true, text: 'back' };
@@ -181,6 +198,10 @@
       return { ok: true, text: 'pressed' + await answered() };
     }
     if (el.readOnly) return { ok: false, text: 'this field only shows something' };
+    if (el.matches(DIRECT)) {
+      const yes = await o.ask(hit.label + (s.row ? ' · ' + s.row : '') + ': ' + s.value, () => el.isConnected);
+      if (yes !== true) return { ok: false, stop: true, text: yes === false ? 'the user said no' : 'practice mode, nothing was done' };
+    }
     if (/^(?:checkbox|radio)$/.test(el.type)) {
       const on = !/^(?:aus|off|nein|no|false|0)$/i.test(s.value.trim());
       if (el.checked !== on) el.click();
@@ -201,5 +222,5 @@
     await settled();
     return { ok: true, text: 'filled' };
   }
-  WP.MaxiControl = { screen, step, first: (t) => FIRST.test(t), later: (t) => LATER.test(t), needsYes, pages };
+  WP.MaxiControl = { screen, step, first: (t) => FIRST.test(t), later: (t) => LATER.test(t), needsYes, controls, DIRECT, pages };
 })(window);

@@ -4,8 +4,10 @@
 //  * dictation: one recording is turned into text;
 //  * a look (act.mjs): a photo of any paper or the program's own screen with an instruction. The answer names commands
 //    and steps, the page carries them out (owner 23.12.2026).
-// Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards.
-import { base, command, cost, dataUrl, look, question, remembered, seen, text } from './act.mjs';
+// Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards. The length
+// comes from the clock of the database, the page only corrects it a little. The page gives a sign of life ('beat'); a
+// conversation that nobody ends is hung up by the server ('hangup', asked by the database, migration 0037).
+import { base, berlin, command, cost, dataUrl, look, question, remembered, seen, text } from './act.mjs';
 
 export { command, look };
 
@@ -14,6 +16,7 @@ export const dictation = { model: 'gpt-transcribe', tariff: 'dictation-2026-12-2
 export const voices = { frau: 'marin', mann: 'cedar' };
 const langs = { de: 'German', ar: 'Arabic', en: 'English', tr: 'Turkish', sr: 'Serbian', ru: 'Russian', pl: 'Polish', es: 'Spanish' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const sessionId = /^[A-Za-z0-9_-]{1,128}$/;
 class Failure extends Error {}
 const fail = (code) => {
   throw new Failure(code);
@@ -51,7 +54,7 @@ export const session = (lang, face, memory, begin = 'new') => ({
     responses: {
       model: 'gpt-6.1-terra',
       instructions: base(lang) + '\nYour answer is spoken aloud by a voice assistant: at most five short sentences, the most likely cause first. ' +
-        'Use workshop_command for everything that concerns the records of this workshop. Its result is the text on the screen: give the user the brands, prices and delivery from it. Today is ' + new Date().toISOString().slice(0, 10) + '.\n' + remembered(memory),
+        'Use workshop_command for everything that concerns the records of this workshop. Its result is the text on the screen: give the user the brands, prices and delivery from it. Today is ' + berlin() + '.\n' + remembered(memory),
       reasoning: { effort: 'low' },
       service_tier: 'default',
       max_output_tokens: 2000,
@@ -69,7 +72,9 @@ function checked(b) {
     ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0') && (b.begin == null || Object.hasOwn(begins, b.begin)) && (!b.memory || text(b.memory, 9000))
     : b.action === 'look'
     ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) && (!b.memory || text(b.memory, 12000)) &&
-      (b.part == null || b.part === '1') && (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
+      (b.part == null || b.part === '1') && (b.parent == null || uuid.test(b.parent)) && (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
+    : b.action === 'beat'
+    ? true
     : b.action === 'end'
     ? Number.isFinite(b.seconds) && b.seconds >= 0 && Number.isSafeInteger(b.lookups) && b.lookups >= 0
     : b.action === 'dictate' && Object.hasOwn(langs, b.lang) && Number.isFinite(b.seconds) && b.seconds > 0 && b.seconds <= dictation.seconds + 5 &&
@@ -83,7 +88,7 @@ async function read(request) {
   try {
     if (/^multipart\/form-data/i.test(type)) {
       const f = await request.formData();
-      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang', 'part'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
+      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang', 'part', 'parent'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
     }
     if (/^application\/json/i.test(type)) return await request.json();
   } catch { /* below */ }
@@ -93,15 +98,27 @@ async function hash(value) {
   const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(sum)].map((n) => n.toString(16).padStart(2, '0')).join('');
 }
+// Ends a conversation at the provider. One that is over already is refused there, which is fine.
+async function hangup(deps, name) {
+  try {
+    await (await deps.call('live/sessions/' + encodeURIComponent(name) + '/hangup', null, undefined, 8000)).body?.cancel();
+  } catch { /* over or not reachable, the database asks again */ }
+}
 async function serve(deps, request, token) {
-  const b = checked(await read(request));
+  const raw = await read(request);
+  if (raw?.action === 'hangup') return hangups(deps, raw);
+  const b = checked(raw);
   const leave = deps.enter?.();
   if (leave === null) fail('BUSY');
   try {
     const user = await deps.verify(token);
     if (typeof user !== 'string' || !uuid.test(user)) fail('AUTH');
     const db = deps.forUser(token, user), ctx = { company: b.company_id, user, id: b.request_id.toLowerCase() };
+    // Without a state the server has ended this conversation already, the page then closes it.
+    if (b.action === 'beat') return { state: await db.beat(ctx) ?? 'missing' };
     if (b.action === 'end') {
+      // Whatever the page says, the conversation is over at the provider now.
+      if (sessionId.test(b.live ?? '')) await hangup(deps, b.live);
       // At least the 15 seconds that the provider charges for opening a session.
       const used = Math.ceil(Math.max(15, Math.min(b.seconds, live.seconds + 60)) * live.minute / 60) + Math.min(b.lookups, 20) * live.lookup;
       const state = await db.settle(ctx, Math.min(live.amount, used), Math.min(live.seconds, Math.ceil(b.seconds)));
@@ -110,10 +127,12 @@ async function serve(deps, request, token) {
     const admission = await db.admit(user, ctx);
     if (admission === 'DISABLED') fail('DISABLED');
     if (admission !== true) fail('LIMIT');
-    const kind = { start: live, dictate: dictation, look }[b.action];
+    const kind = { start: live, dictate: dictation, look }[b.action], further = b.action === 'look' && b.part && b.parent;
     const reserved = await db.access(ctx, {
       model: kind.model,
-      tariff: b.part ? kind.step ?? kind.tariff : kind.tariff,
+      // A further step names its wish. Without it the look counts as a request of its own.
+      tariff: further ? kind.step : kind.tariff,
+      ...(further ? { parent: b.parent.toLowerCase() } : {}),
       amount: kind.amount,
       ...(b.action === 'look' && b.file ? { photo: true } : {}),
       fingerprint: await hash([ctx.company, user, ctx.id, b.action].join('|')),
@@ -138,7 +157,18 @@ async function serve(deps, request, token) {
       if (b.action === 'start') {
         if (!text(data?.transport?.sdp, 60000)) fail('UNAVAILABLE');
         open = true;
-        return { request_id: ctx.id, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds) };
+        const name = sessionId.test(data.session?.id ?? '') ? data.session.id : null;
+        // The server must be able to end what it opened. If its name cannot be kept, the conversation does not begin.
+        let kept = false;
+        try {
+          kept = !!name && await db.beat(ctx, name) === 'reserved';
+        } catch { /* not kept */ }
+        if (!kept) {
+          open = false;
+          if (name) await hangup(deps, name);
+          fail('UNAVAILABLE');
+        }
+        return { request_id: ctx.id, live: name, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds) };
       }
       if (b.action === 'look') {
         spent = cost(data);
@@ -163,7 +193,15 @@ function form(b) {
   f.set('prompt', 'Car workshop in Germany. Vehicle faults, parts and trouble codes such as P0171. Arabic is Levantine dialect, with German part names.');
   return f;
 }
-const statuses = { BAD_REQUEST: 400, BODY_LIMIT: 413, AUTH: 401, DENIED: 403, CONFLICT: 409, DUPLICATE: 409, LIMIT: 429, PACKAGE_FULL: 429, PACKAGE_MISSING: 429, PACKAGE_EXPIRED: 429, DISABLED: 503, BUSY: 503, UNAVAILABLE: 503 };
+// Asked by the database (migration 0037), signed with the key that both sides already share. It can only end conversations.
+async function hangups(deps, b) {
+  if (!text(b.p_body, 8000) || !/^[a-f0-9]{64}$/.test(b.p_mac ?? '') || !await deps.signed?.(b.p_body, b.p_mac)) fail('AUTH');
+  const { op, ids, exp } = JSON.parse(b.p_body);
+  if (op !== 'hangup' || !(exp > Date.now() / 1000) || !Array.isArray(ids) || ids.length > 20 || !ids.every((x) => sessionId.test(x))) fail('BAD_REQUEST');
+  await Promise.all(ids.map((x) => hangup(deps, x)));
+  return { ended: ids.length };
+}
+const statuses = { BAD_REQUEST: 400, BODY_LIMIT: 413, AUTH: 401, DENIED: 403, CONFLICT: 409, DUPLICATE: 409, LIMIT: 429, PACKAGE_FULL: 429, PACKAGE_MINUTES: 429, PACKAGE_MISSING: 429, PACKAGE_EXPIRED: 429, DISABLED: 503, BUSY: 503, UNAVAILABLE: 503 };
 export function handler(deps) {
   return async (request) => {
     const origin = request.headers.get('origin');

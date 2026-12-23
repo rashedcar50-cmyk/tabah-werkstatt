@@ -21,6 +21,8 @@
       out.meters[meter] = { used, limit, percent, level: level(percent) };
       if (rank.indexOf(level(percent)) > rank.indexOf(out.level)) out.level = level(percent);
     }
+    // The money limit of the package month, reached before the counted units (migration 0037).
+    if (state.full === true) out.level = 'full';
     return out;
   }
   // The next larger package when this one is nearly used up.

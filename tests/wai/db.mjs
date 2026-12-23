@@ -48,7 +48,8 @@ const client = (user) => ledger(user, secret, (p) => invoke(user, p));
 const db = {
   admit: (user, c = ctx('a', user)) => client(user).admit(user, c),
   access: (c, l, s) => client(c.user).access(c, l, s),
-  settle: (c, a) => client(c.user).settle(c, a),
+  settle: (c, a, s) => client(c.user).settle(c, a, s),
+  beat: (c, l) => client(c.user).beat(c, l),
 };
 const uuid = () => crypto.randomUUID();
 const actor = uuid();
@@ -93,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 36);
+  assert.equal(files.length, 38);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -251,6 +252,11 @@ try {
   await setup.unsafe(await migration('0036_maxi_package'));
   await assert.rejects(setup.unsafe(await migration('0036_maxi_package')));
   await setup.unsafe('rollback');
+  await setup.unsafe(await migration('0037_maxi_guard'));
+  await assert.rejects(setup.unsafe(await migration('0037_maxi_guard')));
+  await setup.unsafe('rollback');
+  // Without pg_cron nothing is scheduled and nothing fails.
+  await setup.unsafe(await migration('0038_maxi_schedule'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -262,7 +268,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0036 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0038 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -321,6 +327,11 @@ try {
     from unnest(array['','a','b']) c`;
   assert.equal((await reserve(ctx())).code, 'DISABLED');
   await reset();
+  // 0037: without a package nothing runs, not even with permission and budget.
+  assert.equal((await reserve(ctx())).code, 'PACKAGE_MISSING');
+  const wide = () => sql`insert into werkstatt_ai_private.package(company_id,plan,starts,ends,extra_requests,extra_minutes,cap,staff)
+    select c,'live',now()-interval '90 days',now()+interval '90 days',100000,100000,1000000000,true from unnest(array['a','b']) c`;
+  await wide();
   await assert.rejects(
     restricted`update werkstatt_ai_private.budget set enabled=false`,
     (e) => e.code === '42501',
@@ -701,7 +712,7 @@ try {
     const fresh = async (plan, over = {}) => {
       await sql`truncate werkstatt_ai_private.request`;
       await sql`truncate werkstatt_ai_private.package`;
-      await sql`insert into werkstatt_ai_private.package ${sql({ company_id: 'a', plan, starts: new Date(Date.now() - 864e5), ends: new Date(Date.now() + 864e5), ...over })}`;
+      await sql`insert into werkstatt_ai_private.package ${sql({ company_id: 'a', plan, starts: new Date(Date.now() - 864e5), ends: new Date(Date.now() + 864e5), cap: 1000000000, staff: true, ...over })}`;
     };
     const fill = (n, tariff, actual, seconds = null) =>
       sql`insert into werkstatt_ai_private.request(company_id,actor,request_id,fingerprint,period,model,tariff,reserved,actual,seconds,state,created_at,finished_at)
@@ -711,16 +722,19 @@ try {
     await sql`update werkstatt_ai_private.budget set cap=50000000`;
     const [caps] = await sql`select min(turn_cap) as n from werkstatt_ai_private.budget`;
     await sql`update werkstatt_ai_private.budget set turn_cap=1900`;
-    const photo = { ...web, photo: true }, further = { ...web, tariff: 'step-2026-12-23-v1' };
+    const photo = { ...web, photo: true };
+    const next = (parent, over = {}) => ({ ...web, tariff: 'step-2026-12-23-v1', parent: parent?.id, ...over });
+    const older = () => sql`update werkstatt_ai_private.request set created_at=created_at-interval '2 minutes'`;
     await fresh('text');
     await fill(299, 'web-2026-12-23-v1', 100);
     await fill(5, 'web-2026-12-23-v1', 0);
     await fill(50, 'step-2026-12-23-v1', 100);
     assert.deepEqual([(await state()).requests, (await state()).request_limit], [299, 300]);
     for (const no of [photo, talk, words]) assert.equal((await db.access(ctx(), no)).code, 'PACKAGE_MISSING');
-    const race = await Promise.all([db.access(ctx(), web), db.access(ctx(), web)]);
+    const pair = [ctx(), ctx()], race = await Promise.all(pair.map((c) => db.access(c, web)));
+    const wish = pair[race.findIndex((r) => r.state === 'new')];
     assert.deepEqual(race.map((r) => r.code ?? r.state).sort(), ['PACKAGE_FULL', 'new'], 'the last request goes to one of two');
-    assert.equal((await db.access(ctx(), further)).state, 'new', 'a begun wish may be finished');
+    assert.equal((await db.access(ctx(), next(wish))).state, 'new', 'a begun wish may be finished');
     await sql`update werkstatt_ai_private.package set extra_requests=100`;
     await sql`update werkstatt_ai_private.request set state='settled',actual=1 where state='reserved'`;
     await sql`update werkstatt_ai_private.request set created_at=created_at-interval '5 minutes'`;
@@ -735,12 +749,30 @@ try {
     // Reported longer than the server saw: only the real time counts.
     assert.equal(await db.settle(call, 1000, 500), 'settled');
     assert.ok((await state()).seconds <= 17400 + 5);
+    // 0037: a page that reports too little is corrected by the clock of the server, also in money.
+    await fresh('live');
+    const liar = ctx();
+    assert.equal((await db.access(liar, talk)).state, 'new');
+    assert.equal((await state()).seconds, 600, 'a running call holds its minutes');
+    await sql`update werkstatt_ai_private.request set created_at=now()-interval '300 seconds' where request_id=${liar.id}`;
+    assert.equal(await db.settle(liar, 12500, 0), 'settled');
+    const told = (await rows()).find((r) => r.request_id === liar.id);
+    assert.ok(told.seconds >= 280 && told.seconds <= 285 && told.actual >= 233333 + 30000 && told.actual <= 270000, JSON.stringify(told));
+    // Two calls at once cannot share the last minutes.
+    await fresh('live');
+    await fill(28, 'voice-2026-12-23-v1', 100, 600);
+    await fill(1, 'voice-2026-12-23-v1', 100, 540);
+    const both = await Promise.all([db.access(ctx(), talk), db.access(ctx(), talk)]);
+    const lengths = both.map((r) => r.seconds ?? 0).sort((a, b) => a - b);
+    assert.ok(lengths[0] + lengths[1] <= 660, 'together never more than what is left: ' + lengths);
+    await fresh('live');
+    await fill(29, 'voice-2026-12-23-v1', 100, 600);
     await fill(1, 'voice-2026-12-23-v1', 100, 480);
     const last = ctx(), short = await db.access(last, talk);
     assert.ok(short.seconds > 60 && short.seconds <= 120, 'a call never gets more than what is left');
     await db.settle(last, 0, 0);
     await fill(1, 'voice-2026-12-23-v1', 100, 70);
-    assert.equal((await db.access(ctx(), talk)).code, 'PACKAGE_FULL');
+    assert.equal((await db.access(ctx(), talk)).code, 'PACKAGE_MINUTES');
     assert.equal((await db.access(ctx(), web)).state, 'new', 'without minutes the questions go on');
     await fresh('live', { starts: new Date(Date.now() - 9e8), ends: new Date(Date.now() - 1000) });
     assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_EXPIRED');
@@ -750,6 +782,85 @@ try {
         await tx`set local role authenticated`;
         return (await tx`select public.maxi_package(${company}) as s`)[0].s;
       });
+    // 0037: steps need a paid, recent wish of the same person and end after ten.
+    await fresh('pro');
+    const first = ctx(), foreign = { ...ctx(), id: crypto.randomUUID() };
+    assert.equal((await db.access(first, web)).state, 'new');
+    for (const wrong of [undefined, foreign]) assert.equal((await db.access(ctx(), next(wrong))).code, 'LIMIT');
+    await db.settle(first, 24000);
+    for (let i = 0; i < 10; i++) {
+      const c = ctx();
+      assert.equal((await db.access(c, next(first))).state, 'new', 'step ' + i);
+      await db.settle(c, 180000);
+      if (i === 4) await older();
+    }
+    assert.equal((await db.access(ctx(), next(first))).code, 'LIMIT', 'the eleventh step');
+    assert.equal((await state()).cost, 1824000, 'more than the reservation is recorded');
+    assert.equal((await state()).requests, 1);
+    await older();
+    const free = ctx();
+    await db.access(free, web);
+    await db.settle(free, 0);
+    assert.equal((await db.access(ctx(), next(free))).code, 'LIMIT', 'a wish that failed has no steps');
+    // Money of the package month.
+    await fresh('pro', { cap: 200000 });
+    const costly = ctx();
+    assert.equal((await db.access(costly, web)).state, 'new');
+    assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_FULL');
+    await db.settle(costly, 60000);
+    assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_FULL');
+    // Signs of life, hanging up and settling what nobody ended.
+    const reap = async () => (await sql`select werkstatt_ai_private.reap() as r`)[0].r;
+    const age = (c, seconds) => sql`update werkstatt_ai_private.request set created_at=created_at-make_interval(secs=>${seconds}),beat_at=beat_at-make_interval(secs=>${seconds}) where request_id=${c.id}`;
+    await fresh('live');
+    const quiet = ctx(), dead = ctx();
+    await db.access(quiet, talk);
+    assert.equal(await db.beat(quiet, 'live_abc'), 'reserved');
+    assert.equal(await db.beat(ctx()), undefined, 'an unknown call has no life');
+    assert.deepEqual([(await rows())[0].live_id, (await rows())[0].beat_at], ['live_abc', null]);
+    await age(quiet, 300);
+    assert.equal((await reap()).settled, 0, 'a page that gives no signs may use its time');
+    await age(quiet, 380);
+    assert.equal((await reap()).settled, 1);
+    assert.deepEqual([(await rows())[0].seconds, (await rows())[0].actual, (await rows())[0].state], [600, 575000, 'settled']);
+    assert.equal(await db.beat(quiet), undefined, 'the page hears that the call is over');
+    await fresh('live');
+    await db.access(dead, talk);
+    await age(dead, 60);
+    assert.equal(await db.beat(dead), 'reserved');
+    await age(dead, 110);
+    assert.equal((await reap()).settled, 0);
+    await age(dead, 60);
+    assert.equal((await reap()).settled, 1);
+    assert.ok(Math.abs((await rows())[0].seconds - 105) <= 2, 'charged until the last sign of life');
+    // Opening, following, changing. The staff switch.
+    await fresh('text');
+    await sql`truncate werkstatt_ai_private.package`;
+    const open = async (...a) => (await sql`select werkstatt_ai_private.package_open('a',${a[0]},${actor},${a[1] ?? 1},${a[2] ?? null}) as r`)[0].r;
+    const one = await open('text', 2), two = await open('pro');
+    assert.equal(Date.parse(two.from), Date.parse(one.to), 'a renewal starts when the running time ends');
+    assert.deepEqual([(await state()).plan, (await sql`select count(*)::int as n from werkstatt_ai_private.package`)[0].n], ['text', 3]);
+    await assert.rejects(open('pro', 1, new Date(Date.now() + 5 * 864e5)), /already has a package/);
+    await assert.rejects(open('gold'), /plan text/);
+    const months = await sql`select period from werkstatt_ai_private.budget where scope='a' and period>=${new Date(one.from)}::date`;
+    assert.ok(months.length >= 3 && one.platform_budget_missing.length >= 2, 'budgets of all months, the missing platform limit is told');
+    await fill(0, 'web-2026-12-23-v1', 100);
+    await sql`update werkstatt_ai_private.package set starts=now()-interval '1 day' where plan='text' and starts<=now()`;
+    await fill(299, 'web-2026-12-23-v1', 100);
+    const [{ r: bigger }] = await sql`select werkstatt_ai_private.package_change('a','live',50,10) as r`;
+    assert.deepEqual([bigger.plan, bigger.requests, bigger.request_limit, bigger.second_limit, bigger.cap], ['live', 299, 650, 18600, 48000000 + 2250000 + 1000000]);
+    const role = (await sql`select role from public.company_memberships where company_id='a' and user_id=${actor}`)[0].role;
+    await sql`update public.company_memberships set role='mechanic' where company_id='a' and user_id=${actor}`;
+    assert.equal((await db.access(ctx(), web)).code, 'DENIED', 'staff only when the package says so');
+    await sql`select werkstatt_ai_private.package_change('a',null,0,0,true)`;
+    assert.equal((await db.access(ctx(), web)).state, 'new');
+    await sql`update public.company_memberships set role=${role} where company_id='a' and user_id=${actor}`;
+    const page = await read(actor, 'a');
+    assert.deepEqual([page.full, 'cost' in page, 'cap' in page], [false, false, false]);
+    await fresh('live');
+    const [{ r: tidied }] = await sql`select werkstatt_ai_private.tidy() as r`;
+    assert.ok('log' in tidied && 'report' in tidied && 'reserved_stuck' in tidied);
+    console.log('0037 guard: server clock, held minutes, steps, money, signs of life, renewal, change, staff OK');
     assert.deepEqual([(await read(actor, 'a')).plan, await read(crypto.randomUUID(), 'a'), await read(actor, 'zz')], ['live', null, null]);
     await assert.rejects(sql.begin(async (tx) => {
       await tx`set local role authenticated`;
@@ -817,7 +928,7 @@ try {
   assert.equal(await report(second, 'b'), 'ok');
   assert.equal((await sql`select count(*)::int as n from werkstatt_ai_private.report`)[0].n, 21);
   await sql`update werkstatt_ai_private.budget set turn_cap=2000 where scope='a'`;
-  await assert.rejects(sql`update werkstatt_ai_private.budget set turn_cap=2001 where scope='a'`, (e) => e.code === '23514');
+  await assert.rejects(sql`update werkstatt_ai_private.budget set turn_cap=20001 where scope='a'`, (e) => e.code === '23514');
   console.log('0031 reports: members only, checked fields, 20 per day also in parallel, 180 days, no table access OK');
 } finally {
   await restricted.end();

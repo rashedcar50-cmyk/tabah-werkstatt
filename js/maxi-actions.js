@@ -344,8 +344,10 @@
         return card([[p.vehicle, label(vehicle)], [p.parts, eur(a.parts)], [p.labor, eur(a.labor)], [p.net, eur(net)], [p.vat, eur(net * 0.19)], [p.total, eur(net * 1.19)]]);
       }
       case 'invoice_unpaid': {
-        const hits = ctx.issued().filter((x) => !x.paid && Number(x.total) > 0 && x.status !== 'storno');
-        return say(hits.length ? list(p, fill(p.unpaid, hits.length, eur(hits.reduce((s, x) => s + Number(x.total || 0), 0))), hits, (x) => '• ' + [x.number, String(x.date || '').slice(0, 10), eur(x.total)].join(' · ')) : p.none);
+        // What is still open after part payments, not the full amount of the invoice.
+        const open = (x) => W.WP?.Payments ? W.WP.Payments.balance(x).openAmount : x.paid || x.status === 'storno' ? 0 : Number(x.total || 0);
+        const hits = ctx.issued().filter((x) => open(x) > 0);
+        return say(hits.length ? list(p, fill(p.unpaid, hits.length, eur(hits.reduce((s, x) => s + Math.round(open(x) * 100), 0) / 100)), hits, (x) => '• ' + [x.number, String(x.date || '').slice(0, 10), eur(open(x))].join(' · ')) : p.none);
       }
       case 'stock_find': {
         const q = String(a.query || '').toLowerCase();

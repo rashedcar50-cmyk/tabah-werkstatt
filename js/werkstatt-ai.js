@@ -384,7 +384,7 @@
     const packProblem = async (error) => {
       if (error.context?.status !== 429) return '';
       const why = await error.context.json?.().catch(() => null);
-      return { PACKAGE_FULL: 'packFull', PACKAGE_MISSING: 'packMissing', PACKAGE_EXPIRED: 'packExpired' }[why?.code] || '';
+      return { PACKAGE_FULL: 'packFull', PACKAGE_MINUTES: 'packMinutes', PACKAGE_MISSING: 'packMissing', PACKAGE_EXPIRED: 'packExpired' }[why?.code] || '';
     };
     async function voiceCall(body) {
       const { data: auth } = await sb.auth.getSession();
@@ -393,8 +393,8 @@
       if (error) return { problem: await packProblem(error) || { 401: 'relogin', 403: 'denied', 429: 'limit' }[error.context?.status] || 'unavailable' };
       return data;
     }
-    async function endCall(id, seconds, lookups) {
-      const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups }).catch(() => null);
+    async function endCall(id, seconds, lookups, live) {
+      const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups, ...(live ? { live } : {}) }).catch(() => null);
       if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
       readPack();
     }
@@ -482,7 +482,7 @@
     const phone = WP.MaxiLive.create({
       async open(sdp) {
         const old = setting('maxiCall');
-        if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups);
+        if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups, old.live);
         await remembering;
         const request_id = crypto.randomUUID();
         keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
@@ -490,10 +490,13 @@
         const begin = lostAt && Date.now() - lostAt < 18e5 ? 'dropped' : memo.length || Date.now() - lastTalk < 18e5 ? 'back' : 'new';
         lostAt = 0;
         const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), begin, sdp, memory: memory(7000) }).catch(() => null);
-        if (!answer?.sdp) keep('maxiCall', null);
+        if (answer?.sdp) keep('maxiCall', { id: request_id, live: answer.live, company, seconds: 60, lookups: 0 });
+        else keep('maxiCall', null);
         return answer?.sdp ? { ...answer, id: request_id } : answer;
       },
       end: endCall,
+      // Only a clear answer of the server ends the conversation, a gap in the network does not.
+      beat: async (id) => (await voiceCall({ action: 'beat', company_id: company, request_id: id }).catch(() => null))?.state !== 'missing',
       onState: setState,
       // Both sides as text in the conversation, one bubble per turn.
       onText(role, delta) {
@@ -511,7 +514,7 @@
         bubbles[role].append(delta);
         if (Date.now() - noted > 5000 && phone.id()) {
           noted = Date.now();
-          keep('maxiCall', { id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups() });
+          keep('maxiCall', { ...setting('maxiCall'), id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups() });
         }
       },
       onSources(list) {
@@ -869,14 +872,17 @@
       const shown = sheetNow, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: (silent ? '⚙️ ' : '') + message, answer, sources, photo }));
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
       const ran = new Set();
+      // The steps that follow belong to the first request, or to the conversation that asked for them.
+      let wish = silent ? phone.id() : null;
       let early = '';
       for (let round = 0; round < 10 && !problem && !halted; round++) {
         data = null;
         try {
           const body = new FormData();
-          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), memory: memory(9000), part: round || silent ? '1' : '', done: done.join('\n').slice(-5900) };
+          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), memory: memory(9000), part: wish ? '1' : '', parent: wish || '', done: done.join('\n').slice(-5900) };
           for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
           if (photo) body.set('file', photo, 'papier.jpg');
+          wish ||= parts.request_id;
           data = await voiceCall(body);
         } catch { /* below */ }
         if (!current()) return null;
@@ -955,7 +961,7 @@
     function perform(text) {
       const pick = text.match(/^\s*bestellen\s*:\s*(.+)/i);
       if (pick) {
-        const no = pick[1].toLowerCase().replace(/[^a-z0-9]/g, ''), hit = offered.find((o) => no.includes(o.item.no.toLowerCase().replace(/[^a-z0-9]/g, '')));
+        const hit = shop.named(pick[1], offered);
         if (hit) orderCard(hit.item, hit.vehicle, hit.token);
         else note(T('partsPickOne'));
         return true;
@@ -1095,8 +1101,19 @@
       practice.textContent = T(test ? 'practiceOn' : 'practiceOff');
       practice.setAttribute('aria-pressed', String(!test));
     }
+    // A card belongs to the mode in which it was made. After a change nothing old can be confirmed any more.
+    function expire() {
+      const open = [...log.querySelectorAll('.wai-confirm')].filter((card) => card.querySelector('button'));
+      giveUp?.();
+      for (const card of open) {
+        for (const b of card.querySelectorAll('button')) b.remove();
+        for (const field of card.querySelectorAll('input')) field.disabled = true;
+      }
+      if (open.length) note(T('cardOld'));
+    }
     practice.onclick = () => {
       keep('maxiPractice', setting('maxiPractice') === false);
+      expire();
       box = {};
       practiceText();
     };
@@ -1131,7 +1148,7 @@
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', result.title);
       for (const line of result.lines) add(card, 'div', line);
-      const values = editable(card, result.fields || []);
+      const values = editable(card, result.fields || []), mode = setting('maxiPractice') !== false;
       if (result.note) add(card, 'small', result.note);
       add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + (isLive ? '' : ' · ' + T('localNote')));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
@@ -1143,6 +1160,7 @@
       yes.onclick = () => {
         if (!current()) return;
         const action = { ...result.action, args: { ...result.action.args, ...values } };
+        if (mode !== (setting('maxiPractice') !== false)) return finish(T('cardOld'));
         if (values.name === '') return card.querySelector('input')?.focus();
         yes.disabled = true;
         const done = acts.apply(action, actionCtx());
@@ -1256,7 +1274,8 @@
       };
       yes.onclick = async () => {
         if (!current() || yes.disabled) return;
-        yes.disabled = true;
+        yes.disabled = no.disabled = true;
+        if (test !== (setting('maxiPractice') !== false)) return done(T('cardOld'));
         if (test) return done(T('scheinPractice'));
         if (call('canEdit') !== true || roleCan('customers') !== true || roleCan('vehicles') !== true) return done(T('denied'));
         const saved = await WP.ScheinWizard.executeSave({ form: f, vehicleDecision: d.vehicleDecision, customerDecision: d.customerDecision });
@@ -1310,6 +1329,7 @@
       add(card, 'strong', T('partsOrder'));
       add(card, 'div', [item.brand, item.no, item.name, item.side].filter(Boolean).join(' · '));
       add(card, 'div', item.qty + ' ' + T('pieces') + ' · ' + money(total.net) + ' ' + T('net') + ' · ' + money(total.gross) + ' ' + T('gross'));
+      if (item.deposit > 0) add(card, 'div', '+ ' + T('deposit') + ' ' + item.qty + ' × ' + money(item.deposit));
       const where = add(card, 'div', '');
       add(card, 'small', T('partsExtra'));
       const test = setting('maxiPractice') !== false;
@@ -1336,7 +1356,9 @@
       };
       yes.onclick = async () => {
         if (!current() || yes.disabled) return;
-        yes.disabled = true;
+        if (test !== (setting('maxiPractice') !== false)) return done(T('cardOld'));
+        // From here on the order is on its way, it can no longer be cancelled here.
+        yes.disabled = no.disabled = true;
         if (test) return done(T('partsPractice'));
         const r = await shopCall('/wp/katalog/bestellen', {
           method: 'POST',
@@ -1347,7 +1369,8 @@
           call('audit', 'maxi.parts.order', String(r.data.bestellung || ''));
           return done(T('partsOrdered') + ' ' + ltr(String(r.data.bestellung || '')));
         }
-        done(r.data?.message && [400, 409, 422].includes(r.status) ? r.data.message : T('partsError'));
+        // Without a clear answer the order may have arrived: look first, never order twice.
+        done(r.data?.message && [400, 409, 422].includes(r.status) ? r.data.message : T(!r.status || r.status >= 500 ? 'partsUnsure' : 'partsError'));
       };
       no.onclick = () => done(T('cancelled'));
     }
