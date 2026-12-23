@@ -70,6 +70,27 @@ test('unconfigured workshop: hidden until its row was read, then allowed roles o
   }
 });
 
+test('Maxi package: opens for the manager of that workshop only, closed when it ended, failed or belongs to another one', async () => {
+  const pack = (data, error = null) => ({ data, error });
+  for (const [answer, ok] of [[pack({ open: true }), true], [pack({ open: false }), false], [pack(null), false], [pack(null, { message: 'x' }), false], [null, false]]) {
+    const w = world(), asked = [];
+    w.ctx.WP.features.werkstattAI = true;
+    w.ctx.session.user.role = 'manager';
+    w.ctx.supabaseClient.rpc = (name, args) => (asked.push([name, args.p_company]), answer ? Promise.resolve(answer) : Promise.reject(Error('offline')));
+    assert.equal(w.can(), false, 'closed until the answer is there');
+    await w.settle();
+    await w.settle();
+    assert.equal(w.can(), ok);
+    assert.deepEqual(asked, [['maxi_package', 'a']]);
+    for (const role of ['office', 'mechanic', 'accountant', 'warehouse']) {
+      w.ctx.session.user.role = role;
+      assert.equal(w.can(), false, role);
+    }
+    w.ctx.session.user.role = 'manager';
+    w.ctx.session.company = { id: 'b' };
+    assert.equal(w.can(), false, 'another workshop is not open because of this one');
+  }
+});
 test('workshop with an owner section choice: denied for every role, also with all sections ticked', async () => {
   const w = world();
   w.ctx.WP.features.werkstattAI = true;

@@ -18,7 +18,7 @@
   const KEYS=FEATURES.map(f=>f[0]);
   // Always there, whatever was ticked: Teiltool is part of every workshop (owner 20.12.2026).
   const ALWAYS=['dashboard','help','settings','company','ttBelege','ttKatalog'];
-  const state={cid:'', list:null, loaded:false, loading:false, ok:false};
+  const state={cid:'', list:null, loaded:false, loading:false, ok:false, maxi:false};
   // The app keeps `session` as a script variable, not on window.
   const cidNow=()=>{ try{ return (typeof session!=='undefined'&&session&&session.company&&session.company.id)||''; }catch(x){ return ''; } };
 
@@ -50,19 +50,31 @@
   const aiAllowed=()=>{ const cid=cidNow(); allowed('werkstattai');
     return !!cid && cid===state.cid && state.loaded && !state.loading && state.ok===true && state.list===null; };
 
+  // Maxi for the manager of a workshop with a running package (owner 23.12.2026). The server counts and refuses anyway
+  // (migration 0036); this only shows the button. Anything unclear hides it.
+  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && state.maxi===true; };
+  async function readMaxi(sb, cid){
+    try{
+      if(WP.features?.werkstattAI!==true || session.user.role!=='manager') return false;
+      const r=await sb.rpc('maxi_package',{p_company:cid});
+      return !r.error && r.data?.open===true;
+    }catch(e){ return false; }
+  }
+
   async function load(){
     const sb=W.supabaseClient, cid=cidNow();
     state.loaded=false;
-    if(!sb||!cid){ state.cid=''; state.list=null; state.ok=false; state.loaded=true; return false; }
+    if(!sb||!cid){ state.cid=''; state.list=null; state.ok=false; state.maxi=false; state.loaded=true; return false; }
     state.loading=true;
-    const before=JSON.stringify([state.cid,state.list]);
+    const before=JSON.stringify([state.cid,state.list,state.maxi]), maxi=readMaxi(sb,cid);
     try{
       const r=await sb.from('workshop_features').select('features').eq('company_id',cid).limit(1);
       if(r.error) throw r.error;
       state.cid=cid; state.list=r.data&&r.data[0]?clean(r.data[0].features):null; state.ok=true;
     }catch(e){ state.cid=cid; state.list=null; state.ok=false; }   // table not there yet or offline: nothing hidden
+    state.maxi=await maxi;
     state.loaded=true; state.loading=false;
-    return before!==JSON.stringify([state.cid,state.list]);
+    return before!==JSON.stringify([state.cid,state.list,state.maxi]);
   }
 
   const lang=()=>{ try{ return (db.settings||{}).uiLang==='ar'?'ar':'de'; }catch(x){ return 'de'; } };
@@ -91,7 +103,7 @@
   }
   const label=k=>{ const f=FEATURES.find(x=>x[0]===k); return f?(lang()==='ar'?f[2]:f[1]):k; };
 
-  WP.Features={FEATURES, KEYS, ALWAYS, clean, allowedBy, allowed, chosen, aiAllowed, load, pickerHtml, bindPicker, readPicker, label, state};
+  WP.Features={FEATURES, KEYS, ALWAYS, clean, allowedBy, allowed, chosen, aiAllowed, maxiOpen, load, pickerHtml, bindPicker, readPicker, label, state};
   if(WP.hook) WP.hook('afterLogin', function(){ load().then(changed=>{ if(changed && typeof render==='function') try{ render(); }catch(e){} }); });
   if(typeof module!=='undefined' && module.exports) module.exports=WP.Features;
 })(typeof window!=='undefined'?window:globalThis);
