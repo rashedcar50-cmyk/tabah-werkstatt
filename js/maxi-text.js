@@ -16,7 +16,7 @@
       "thinking": "Denkt nach …",
       "speaking": "Spricht …",
       "lost": "Verbindung unterbrochen",
-      "hintLive": "Maxi ist eine KI und kann sich irren. Ihre Nachricht geht an OpenAI. Keine Namen, Kennzeichen, FIN oder Zahlungsdaten eingeben. Kein Zugriff auf Werkstattdaten.",
+      "hintLive": "Maxi ist eine KI und kann sich irren. Nachrichten, Sprache und Fotos verarbeitet OpenAI.",
       "hintMock": "Maxi ist eine KI-Assistenz im Probebetrieb. Es ist noch kein Sprachmodell verbunden, Antworten sind Beispiele.",
       "report": "⚑ Antwort melden",
       "reportWhy": "Frage und Antwort werden an Teiltool gesendet. Grund:",
@@ -119,9 +119,14 @@
       "scheinPractice": "Probemodus: Es wurde nichts gespeichert.",
       "sources": "Quellen",
       "webAsk": "Suche im Internet nach diesem Fehler, seinen Ursachen, Prüfschritten und passenden Videos:",
-      "consentAi": "Für Gespräch und Diktat geht Ihre Stimme direkt an OpenAI (USA) und kommt als Stimme oder Text zurück. Nennen Sie dabei keine Daten von Kunden, die Sie nicht weitergeben dürfen.",
       "writing": "Ich schreibe mit …",
-      "unclearSpeech": "Ich habe nichts verstanden. Bitte noch einmal."
+      "unclearSpeech": "Ich habe nichts verstanden. Bitte noch einmal.",
+      "camera": "📷 Kamera",
+      "paperHere": "📄 Foto ist dabei  ✕",
+      "paperAsk": "Foto ist da. Was soll ich damit machen?",
+      "paperReading": "Ich sehe es mir an …",
+      "paperFail": "Das Foto konnte ich nicht auswerten. Bitte noch einmal, möglichst scharf und ohne Schatten.",
+      "paperWhat": "Was ist das und was kann ich damit tun?"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -136,7 +141,7 @@
       "thinking": "يفكّر …",
       "speaking": "يتكلم …",
       "lost": "انقطع الاتصال",
-      "hintLive": "ماكسي ذكاء اصطناعي وممكن يغلط. رسالتك تُرسل إلى OpenAI. لا تُدخل أسماء أو لوحات أو رقم الهيكل أو بيانات دفع. لا يصل ماكسي إلى بيانات الورشة.",
+      "hintLive": "ماكسي ذكاء اصطناعي وممكن يغلط. الرسائل والصوت والصور بتعالجها OpenAI.",
       "hintMock": "ماكسي مساعد ذكاء اصطناعي في مرحلة التجربة. النموذج الحقيقي غير مربوط بعد، والردود أمثلة.",
       "report": "⚑ إبلاغ عن الرد",
       "reportWhy": "يُرسل السؤال والرد إلى Teiltool. السبب:",
@@ -239,9 +244,14 @@
       "scheinPractice": "وضع التجربة: ما انحفظ شي.",
       "sources": "المصادر",
       "webAsk": "دوّر بالإنترنت على هالعطل وأسبابه وطرق فحصه وفيديوهات مناسبة:",
-      "consentAi": "للمحادثة والإملاء بيروح صوتك مباشرة لـ OpenAI (أمريكا) وبيرجع صوت أو نص. لا تذكر بيانات زبائن ما بتقدر تشاركها.",
       "writing": "عم اكتب يلي قلته …",
-      "unclearSpeech": "ما فهمت شي. جرّب مرة تانية."
+      "unclearSpeech": "ما فهمت شي. جرّب مرة تانية.",
+      "camera": "📷 كاميرا",
+      "paperHere": "📄 الصورة معنا  ✕",
+      "paperAsk": "وصلت الصورة. شو بدك أعمل فيها؟",
+      "paperReading": "عم شوف الصورة …",
+      "paperFail": "ما قدرت أقرأ الصورة. صوّرها مرة تانية واضحة وبدون ظل.",
+      "paperWhat": "شو هي هالورقة وشو بقدر أعمل فيها؟"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -256,7 +266,7 @@
       "thinking": "Thinking …",
       "speaking": "Speaking …",
       "lost": "Connection lost",
-      "hintLive": "Maxi is an AI and can be wrong. Your message goes to OpenAI. Do not enter names, plates, VINs or payment data. No access to workshop data.",
+      "hintLive": "Maxi is an AI and can be wrong. Messages, voice and photos are processed by OpenAI.",
       "hintMock": "Maxi is an AI assistant in trial mode. No language model is connected yet, answers are examples.",
       "report": "⚑ Report answer",
       "reportWhy": "Question and answer are sent to Teiltool. Reason:",
@@ -359,9 +369,14 @@
       "scheinPractice": "Practice mode: nothing was saved.",
       "sources": "Sources",
       "webAsk": "Search the web for this fault, its causes, test steps and fitting videos:",
-      "consentAi": "For conversation and dictation your voice goes directly to OpenAI (USA) and comes back as speech or text. Do not mention customer data you may not share.",
       "writing": "Writing it down …",
-      "unclearSpeech": "I did not catch that. Please try again."
+      "unclearSpeech": "I did not catch that. Please try again.",
+      "camera": "📷 Camera",
+      "paperHere": "📄 Photo attached  ✕",
+      "paperAsk": "Got the photo. What should I do with it?",
+      "paperReading": "Looking at it …",
+      "paperFail": "I could not read the photo. Please take it again, sharp and without shadows.",
+      "paperWhat": "What is this and what can I do with it?"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -376,7 +391,7 @@
       "thinking": "Düşünüyor …",
       "speaking": "Konuşuyor …",
       "lost": "Bağlantı kesildi",
-      "hintLive": "Maxi bir yapay zekâ asistanıdır ve hata yapabilir. Servis verilerine erişemez. Mesajınız OpenAI'ye gönderilir. Ad, plaka, şasi numarası veya ödeme bilgisi girmeyin.",
+      "hintLive": "Maxi bir yapay zekâdır ve hata yapabilir. Mesajları, sesi ve fotoğrafları OpenAI işler.",
       "hintMock": "Maxi, deneme aşamasında bir yapay zekâ asistanıdır. Henüz bir dil modeline bağlı değil. Yanıtlar yalnızca örnektir.",
       "report": "⚑ Yanıtı bildir",
       "reportWhy": "Soru ve yanıt Teiltool'a gönderilir. Neden:",
@@ -479,9 +494,14 @@
       "scheinPractice": "Deneme modu: hiçbir şey kaydedilmedi.",
       "sources": "Kaynaklar",
       "webAsk": "Bu arızayı, nedenlerini, test adımlarını ve uygun videoları internette ara:",
-      "consentAi": "Sohbet ve dikte için sesiniz doğrudan OpenAI'ye (ABD) gider, ses veya metin olarak geri gelir. Paylaşamayacağınız müşteri bilgilerini söylemeyin.",
       "writing": "Yazıya döküyorum …",
-      "unclearSpeech": "Anlayamadım. Lütfen tekrar deneyin."
+      "unclearSpeech": "Anlayamadım. Lütfen tekrar deneyin.",
+      "camera": "📷 Kamera",
+      "paperHere": "📄 Fotoğraf ekli  ✕",
+      "paperAsk": "Fotoğraf geldi. Onunla ne yapayım?",
+      "paperReading": "Bakıyorum …",
+      "paperFail": "Fotoğrafı okuyamadım. Lütfen net ve gölgesiz olarak yeniden çekin.",
+      "paperWhat": "Bu nedir ve bununla ne yapabilirim?"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -496,7 +516,7 @@
       "thinking": "Razmišlja …",
       "speaking": "Govori …",
       "lost": "Veza je prekinuta",
-      "hintLive": "Maxi je AI asistent i može da pogreši. Nema pristup podacima servisa. Vaša poruka se šalje kompaniji OpenAI. Ne unosite imena, registarske oznake, brojeve šasija ni podatke o plaćanju.",
+      "hintLive": "Maxi je AI i može da pogreši. Poruke, glas i fotografije obrađuje OpenAI.",
       "hintMock": "Maxi je AI asistent u probnom radu. Jezički model još nije povezan pa su odgovori samo primeri.",
       "report": "⚑ Prijavi odgovor",
       "reportWhy": "Pitanje i odgovor se šalju firmi Teiltool. Razlog:",
@@ -599,9 +619,14 @@
       "scheinPractice": "Probni režim: ništa nije sačuvano.",
       "sources": "Izvori",
       "webAsk": "Potraži na internetu ovaj kvar, uzroke, korake provere i odgovarajuće snimke:",
-      "consentAi": "Za razgovor i diktat vaš glas ide direktno kompaniji OpenAI (SAD) i vraća se kao govor ili tekst. Ne navodite podatke o kupcima koje ne smete da delite.",
       "writing": "Zapisujem …",
-      "unclearSpeech": "Nisam razumeo. Pokušajte ponovo."
+      "unclearSpeech": "Nisam razumeo. Pokušajte ponovo.",
+      "camera": "📷 Kamera",
+      "paperHere": "📄 Fotografija je tu  ✕",
+      "paperAsk": "Fotografija je stigla. Šta da uradim s njom?",
+      "paperReading": "Gledam …",
+      "paperFail": "Nisam mogao da pročitam fotografiju. Slikajte ponovo, oštro i bez senki.",
+      "paperWhat": "Šta je ovo i šta mogu da uradim s tim?"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -616,7 +641,7 @@
       "thinking": "Думает …",
       "speaking": "Говорит …",
       "lost": "Связь прервана",
-      "hintLive": "Maxi — это ИИ, и он может ошибаться. У него нет доступа к данным автосервиса. Ваше сообщение отправляется в OpenAI. Не вводите имена, госномера, VIN и платёжные данные.",
+      "hintLive": "Maxi — это ИИ, и он может ошибаться. Сообщения, голос и фото обрабатывает OpenAI.",
       "hintMock": "Maxi — ИИ-ассистент в тестовом режиме. Языковая модель ещё не подключена. Все ответы — примеры.",
       "report": "⚑ Пожаловаться на ответ",
       "reportWhy": "Вопрос и ответ будут отправлены в Teiltool. Причина:",
@@ -719,9 +744,14 @@
       "scheinPractice": "Пробный режим: ничего не сохранено.",
       "sources": "Источники",
       "webAsk": "Найди в интернете эту неисправность, причины, шаги проверки и подходящие видео:",
-      "consentAi": "Для разговора и диктовки ваш голос отправляется напрямую в OpenAI (США) и возвращается речью или текстом. Не называйте данные клиентов, которыми нельзя делиться.",
       "writing": "Записываю …",
-      "unclearSpeech": "Не удалось разобрать. Попробуйте ещё раз."
+      "unclearSpeech": "Не удалось разобрать. Попробуйте ещё раз.",
+      "camera": "📷 Камера",
+      "paperHere": "📄 Фото прикреплено  ✕",
+      "paperAsk": "Фото получено. Что с ним сделать?",
+      "paperReading": "Смотрю …",
+      "paperFail": "Не удалось прочитать фото. Снимите ещё раз, чётко и без теней.",
+      "paperWhat": "Что это и что я могу с этим сделать?"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -736,7 +766,7 @@
       "thinking": "Myśli …",
       "speaking": "Mówi …",
       "lost": "Połączenie przerwane",
-      "hintLive": "Maxi to asystent AI i może się mylić. Nie ma dostępu do danych warsztatu. Twoja wiadomość trafia do OpenAI. Nie podawaj imion, nazwisk, numerów rejestracyjnych, numerów VIN ani danych płatniczych.",
+      "hintLive": "Maxi to AI i może się mylić. Wiadomości, głos i zdjęcia przetwarza OpenAI.",
       "hintMock": "Maxi to asystent AI w trybie próbnym. Model językowy nie jest jeszcze podłączony, odpowiedzi są przykładowe.",
       "report": "⚑ Zgłoś odpowiedź",
       "reportWhy": "Pytanie i odpowiedź trafią do Teiltool. Powód:",
@@ -839,9 +869,14 @@
       "scheinPractice": "Tryb próbny: nic nie zapisano.",
       "sources": "Źródła",
       "webAsk": "Wyszukaj w internecie tę usterkę, przyczyny, kroki sprawdzenia i pasujące filmy:",
-      "consentAi": "Podczas rozmowy i dyktowania Twój głos trafia bezpośrednio do OpenAI (USA) i wraca jako mowa lub tekst. Nie podawaj danych klientów, których nie wolno Ci udostępniać.",
       "writing": "Zapisuję …",
-      "unclearSpeech": "Nie zrozumiano. Spróbuj ponownie."
+      "unclearSpeech": "Nie zrozumiano. Spróbuj ponownie.",
+      "camera": "📷 Aparat",
+      "paperHere": "📄 Zdjęcie dołączone  ✕",
+      "paperAsk": "Mam zdjęcie. Co mam z nim zrobić?",
+      "paperReading": "Patrzę …",
+      "paperFail": "Nie udało się odczytać zdjęcia. Zrób je ponownie, ostro i bez cieni.",
+      "paperWhat": "Co to jest i co mogę z tym zrobić?"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -856,7 +891,7 @@
       "thinking": "Pensando …",
       "speaking": "Hablando …",
       "lost": "Conexión interrumpida",
-      "hintLive": "Maxi es una IA y puede equivocarse. No tiene acceso a los datos del taller. Su mensaje se envía a OpenAI. No introduzca nombres, matrículas, VIN ni datos de pago.",
+      "hintLive": "Maxi es una IA y puede equivocarse. OpenAI procesa los mensajes, la voz y las fotos.",
       "hintMock": "Maxi es un asistente de IA en pruebas. Aún no hay ningún modelo de lenguaje conectado. Las respuestas son ejemplos.",
       "report": "⚑ Denunciar respuesta",
       "reportWhy": "La pregunta y la respuesta se envían a Teiltool. Motivo:",
@@ -959,9 +994,14 @@
       "scheinPractice": "Modo de prueba: no se ha guardado nada.",
       "sources": "Fuentes",
       "webAsk": "Busca en internet esta avería, sus causas, los pasos de prueba y vídeos adecuados:",
-      "consentAi": "Para la conversación y el dictado, su voz va directamente a OpenAI (EE. UU.) y vuelve como voz o texto. No mencione datos de clientes que no pueda compartir.",
       "writing": "Transcribiendo …",
-      "unclearSpeech": "No se ha entendido. Inténtelo de nuevo."
+      "unclearSpeech": "No se ha entendido. Inténtelo de nuevo.",
+      "camera": "📷 Cámara",
+      "paperHere": "📄 Foto adjunta  ✕",
+      "paperAsk": "Ya tengo la foto. ¿Qué hago con ella?",
+      "paperReading": "La estoy mirando …",
+      "paperFail": "No he podido leer la foto. Repítala, nítida y sin sombras.",
+      "paperWhat": "¿Qué es esto y qué puedo hacer con ello?"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

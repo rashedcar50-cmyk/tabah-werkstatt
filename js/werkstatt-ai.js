@@ -31,6 +31,8 @@
     if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
     const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
     const ui = db.settings.uiLang, lang = WP.MaxiText[ui] ? ui : 'de';
+    // Free questions with contact, bank or vehicle numbers stay on this device.
+    const PRIVATE = /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu;
     const T = (key) => WP.MaxiText[lang][key] || WP.MaxiText.de[key];
     const speech = WP.MaxiVoice;
     const root = document.getElementById('content');
@@ -188,11 +190,19 @@
     const mute = add(voiceRow, 'button', '', 'btn ghost');
     const reconnect = add(voiceRow, 'button', T('reconnect'), 'btn ghost');
     reconnect.hidden = true;
+    const shoot = add(voiceRow, 'button', T('camera'), 'btn ghost');
+    const snap = add(voiceRow, 'input', '');
+    snap.type = 'file';
+    snap.accept = 'image/*';
+    snap.setAttribute('capture', 'environment');
+    snap.hidden = true;
     const clip = add(voiceRow, 'button', T('attach'), 'btn ghost');
     const file = add(voiceRow, 'input', '');
     file.type = 'file';
     file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain';
     file.hidden = true;
+    const sheet = add(page, 'button', T('paperHere'), 'wai-sheet');
+    sheet.hidden = true;
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     // The large picture, its small form at the bottom of the screen, and a viewer for pictures of the conversation.
@@ -279,6 +289,7 @@
       stateText.textContent = stageState.textContent = s === 'idle' ? '' : T(s);
       reconnect.hidden = s !== 'lost';
     }
+    let paper = null;
     let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
     function note(text, sources) {
@@ -365,7 +376,16 @@
       onCommand(text) {
         if (!current()) return 'The page was closed. Nothing was changed.';
         const cards = log.querySelectorAll('.wai-confirm').length;
-        const known = paperFlow(text) || partsFlow(text) || command(text);
+        const photo = text.match(/^\s*foto\s*:\s*([^]+)/i);
+        if (photo) {
+          if (!paper) return 'There is no photo yet. Ask the user to tap the camera button.';
+          bubble = null;
+          return look(photo[1], true).then((answer) => {
+            bubble = null;
+            return answer ? answer.slice(0, 1800) + '\nAny cards or forms for this are on the screen now and wait for the confirmation of the user.' : 'The photo could not be read. Ask for a sharper one.';
+          });
+        }
+        const known = carryOut(text);
         bubble = null;
         if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
         return log.querySelectorAll('.wai-confirm').length > cards
@@ -409,13 +429,14 @@
     // Most browsers recognise speech at their maker. The user agrees once, unless the device does it itself.
     async function begin(kind) {
       if (!current()) return;
-      if (isLive ? setting('maxiVoiceOk') !== true : setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
+      // Through OpenAI there is no extra question (owner 23.12.2026): the line above the chat and the privacy page say it.
+      if (!isLive && setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
         if (!current()) return;
         consent.replaceChildren();
         consent.hidden = false;
-        add(consent, 'p', T(isLive ? 'consentAi' : 'consent'));
+        add(consent, 'p', T('consent'));
         add(consent, 'button', T('agree'), 'btn primary').onclick = () => {
-          keep(isLive ? 'maxiVoiceOk' : 'maxiSpeechOk', true);
+          keep('maxiSpeechOk', true);
           consent.hidden = true;
           consent.replaceChildren();
           begin(kind);
@@ -515,11 +536,19 @@
     reconnect.onclick = () => voice.reconnect();
     // Pictures and documents of the conversation. They stay on this device and open inside the page.
     clip.onclick = () => file.click();
-    file.onchange = () => {
-      const f = file.files[0];
-      file.value = '';
-      if (!f || !current()) return;
-      if (f.size > 15e6 || !file.accept.split(',').includes(f.type)) {
+    // Phones open their own camera, computers the camera window of the program.
+    shoot.onclick = () => {
+      if (typeof W.openCameraForPurchase === 'function' && !W.matchMedia?.('(pointer: coarse)').matches) {
+        W.openCameraForPurchase((f) => current() && take(f));
+      } else snap.click();
+    };
+    file.onchange = snap.onchange = (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f && current()) take(f);
+    };
+    function take(f) {
+      if (f.size > 15e6 || !(f.type.startsWith('image/') || file.accept.split(',').includes(f.type))) {
         note(T('attachBad'));
         return;
       }
@@ -540,10 +569,79 @@
         doc.target = '_blank';
         doc.rel = 'noopener';
       }
+      if (isLive && f.type !== 'text/plain') {
+        // Any paper: it stays with the conversation until the next one or until the user puts it away.
+        paper = f;
+        sheet.hidden = false;
+        note(T('paperAsk'));
+        phone.tell('The user has just taken a photo of a paper. To read it or to act on it use workshop_command with "Foto: " and the instruction of the user. If the user has not said what to do, ask.');
+        return;
+      }
       note(T('attachNote'));
       offerScan(f);
       if (f.type !== 'text/plain') offerSchein(f);
+    }
+    sheet.onclick = () => {
+      paper = null;
+      sheet.hidden = true;
     };
+    async function small(f) {
+      const picture = await createImageBitmap(f.type === 'application/pdf' ? await WP.pdfToImage(f) : f, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, 2000 / Math.max(picture.width, picture.height)), canvas = document.createElement('canvas');
+      canvas.width = Math.round(picture.width * scale);
+      canvas.height = Math.round(picture.height * scale);
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      picture.close();
+      return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+    }
+    // Shows the paper with the user's words to the model. It answers and names the commands of the program that carry
+    // the instruction out. Those run here like typed ones: a card or a form, saved only by the user's tap.
+    let looking = false;
+    async function look(message, silent) {
+      if (looking) return null;
+      looking = true;
+      if (!pending) flush();
+      if (!silent) add(log, 'div', message, 'wai-q');
+      const wait = add(log, 'div', T('paperReading'), 'wai-a');
+      send.disabled = true;
+      if (!phone.active()) setState('thinking');
+      let data = null;
+      try {
+        const body = new FormData(), past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
+        for (const [k, v] of Object.entries({ action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past) })) body.set(k, v);
+        body.set('file', await small(paper), 'papier.jpg');
+        data = await voiceCall(body);
+      } catch { /* below */ }
+      looking = false;
+      if (!current()) return null;
+      wait.remove();
+      send.disabled = false;
+      if (!phone.active()) setState('idle');
+      if (!data?.answer) {
+        note(T(data?.problem || 'paperFail'));
+        return null;
+      }
+      note(data.answer, safe(data.sources));
+      turns.push({ q: PRIVATE.test(message) ? 'Foto' : message.slice(0, 900), a: data.answer.slice(0, 900) });
+      for (const text of data.commands) carryOut(text);
+      return data.answer;
+    }
+    // One command in a fixed form, from the photo or from the conversation.
+    function carryOut(text) {
+      const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
+      if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
+      if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text);
+      if (!receipt && !bill) return paperFlow(text) || partsFlow(text) || command(text);
+      const open = receipt ? W.scanExpenseDocument : W.scanPurchaseDocument, section = receipt ? 'expenses' : 'purchases';
+      if (!paper || typeof open !== 'function') return false;
+      if (call('canEdit') !== true || roleCan(section) !== true) note(T('denied'));
+      else if (setting('maxiPractice') !== false) note(T('scheinPractice'));
+      else open(paper);
+      return true;
+    }
     buttons();
     // ---- Packages (js/maxi-plans.js): the rules in a simulation, kept in memory. No purchase, nothing on the server ----
     // In Arabic text amounts and dates keep their left-to-right order.
@@ -557,7 +655,7 @@
       for (const name of packs.order) {
         const p = packs.plans[name], row = add(plansBox, 'div', '', 'wai-plan');
         add(row, 'strong', 'Maxi ' + name[0].toUpperCase() + name.slice(1));
-        add(row, 'span', money(p.net) + ' ' + T('net') + ' · ' + money(packs.gross(p.net)) + ' ' + T('gross') + ' · ' + T('perMonth'));
+        add(row, 'span', money(p.net) + ' netto · ' + T('perMonth'));
         add(row, 'span', [[p.messages, 'messages'], [p.dictation, 'dictation'], [p.images, 'images'], [p.live, 'liveMin']]
           .filter(([n]) => n).map(([n, key]) => n + ' ' + T(key)).join(' · '));
         add(row, 'button', T(pack && pack.plan === name ? 'renew' : 'choose'), 'btn ghost').onclick = () => {
@@ -683,7 +781,7 @@
       add(card, 'strong', result.title);
       for (const line of result.lines) add(card, 'div', line);
       if (result.note) add(card, 'small', result.note);
-      add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + ' · ' + T('localNote'));
+      add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + (isLive ? '' : ' · ' + T('localNote')));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
       const finish = (text) => {
         yes.remove();
@@ -749,9 +847,9 @@
     // Registration paper (owner 23.12.2026): the program's own scan wizard reads it, the user checks the fields,
     // then customer and vehicle are saved with the usual matching. The vehicle is remembered for the next wish.
     let lastVehicle = null, wanted = null;
-    let paper = null;
     function offerSchein(f) {
       paper = f;
+      sheet.hidden = false;
       if (WP.OCR?.read || WP.maxiPaper) note(T('scheinHint'));
     }
     const readPaper = async (f) => WP.maxiPaper ? WP.maxiPaper(f) : WP.OCR.read(WP.pdfToImage ? await WP.pdfToImage(f) : f);
@@ -791,6 +889,7 @@
         const saved = await WP.ScheinWizard.executeSave({ form: f, vehicleDecision: d.vehicleDecision, customerDecision: d.customerDecision });
         lastVehicle = saved.vehicle.id;
         paper = null;
+        sheet.hidden = true;
         done(T('scheinDone') + ' ' + [saved.customer.name, saved.vehicle.plate, saved.vehicle.make, saved.vehicle.model].filter(Boolean).join(' · '));
       };
       no.onclick = () => done(T('cancelled'));
@@ -989,7 +1088,8 @@
       bubble = null;
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
       // No text, picture or callback stays behind on logout or workshop change.
-      page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = null;
+      page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = snap.onchange = null;
+      paper = null;
       for (const el of page.querySelectorAll('*')) {
         el.onclick = el.onpointerdown = el.onpointermove = el.onpointerup = el.onpointercancel = null;
         if ('value' in el) el.value = '';
@@ -1121,15 +1221,24 @@
       // Phones add line breaks and invisible direction marks (dictation, Arabic keyboards). They are not personal
       // data and must not block the message (owner's iPhone, 23.12.2026).
       const message = input.value.replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}+/gu, '').replace(/ {2,}/g, ' ').trim();
+      // With a photo at hand every message is about it, except the plate that Maxi has just asked for.
+      if (isLive && paper && message && wanted && partsFlow(message)) return true;
+      // "Register customer and vehicle" needs no second look: the program reads the registration paper itself.
+      if (isLive && paper && /schein|zulassung|استمار|(?=[^]*(?:kunde|customer|زبون|عميل))(?=[^]*(?:fahrzeug|auto\b|vehicle|car\b|سيار))/i.test(message) &&
+        !/rechnung|beleg|invoice|receipt|فاتور|إيصال|وصل/i.test(message) && paperFlow(message)) return true;
+      if (isLive && paper) {
+        if (looking || !navigator.onLine) return false;
+        input.value = base = '';
+        look(message || T('paperWhat'));
+        return true;
+      }
       if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
       return ask(message);
     }
     function ask(message) {
       if (!navigator.onLine) return false;
       if (
-        !message ||
-        /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu
-          .test(message.normalize('NFKC'))
+        !message || PRIVATE.test(message.normalize('NFKC'))
       ) {
         status.textContent = invalid;
         return false;

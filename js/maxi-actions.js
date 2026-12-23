@@ -41,7 +41,7 @@
       exists: 'Diesen Kunden gibt es schon: {0}',
       clash: 'Zu dieser Zeit gibt es schon einen Termin.',
       billed: 'Dieser Auftrag hat schon die Rechnung {0}.',
-      customer: 'Kunde', phone: 'Telefon', vehicle: 'Fahrzeug', date: 'Datum', time: 'Uhrzeit', note: 'Notiz',
+      customer: 'Kunde', phone: 'Telefon', address: 'Adresse', vehicle: 'Fahrzeug', date: 'Datum', time: 'Uhrzeit', note: 'Notiz',
       complaint: 'Beanstandung', status: 'Status', parts: 'Teile', labor: 'Arbeit', net: 'Netto', vat: 'MwSt 19 %',
       total: 'Gesamt', order: 'Auftrag',
       t_customer_create: 'Neuen Kunden anlegen?', t_appointment_create: 'Termin eintragen?',
@@ -72,7 +72,7 @@
       exists: 'هالزبون موجود: {0}',
       clash: 'في موعد بنفس الوقت.',
       billed: 'هالأمر إله فاتورة {0}.',
-      customer: 'الزبون', phone: 'الهاتف', vehicle: 'السيارة', date: 'التاريخ', time: 'الساعة', note: 'ملاحظة',
+      customer: 'الزبون', phone: 'الهاتف', address: 'العنوان', vehicle: 'السيارة', date: 'التاريخ', time: 'الساعة', note: 'ملاحظة',
       complaint: 'الشكوى', status: 'الحالة', parts: 'قطع', labor: 'أجرة', net: 'الصافي', vat: 'ضريبة 19 %',
       total: 'المجموع', order: 'أمر الإصلاح',
       t_customer_create: 'أضيف زبون جديد؟', t_appointment_create: 'أسجّل الموعد؟',
@@ -103,7 +103,7 @@
       exists: 'This customer already exists: {0}',
       clash: 'There is already an appointment at that time.',
       billed: 'This order already has invoice {0}.',
-      customer: 'Customer', phone: 'Phone', vehicle: 'Vehicle', date: 'Date', time: 'Time', note: 'Note',
+      customer: 'Customer', phone: 'Phone', address: 'Address', vehicle: 'Vehicle', date: 'Date', time: 'Time', note: 'Note',
       complaint: 'Complaint', status: 'Status', parts: 'Parts', labor: 'Labour', net: 'Net', vat: 'VAT 19 %',
       total: 'Total', order: 'Repair order',
       t_customer_create: 'Create the new customer?', t_appointment_create: 'Enter the appointment?',
@@ -234,7 +234,16 @@
         const m = raw.match(/(?:kunden?|kundin|customer|زبون|عميل)\s*:?\s*(.*)$/i), phone = raw.match(/\+?\d[\d /-]{5,}\d/);
         const name = (m ? m[1] : '').split(/[,;\n]|\s(?:tel\.?|telefon|phone|handy|mobil|هاتف|رقم|موبايل|تلفون)(?=[\s:]|$)/i)[0]
           .replace(/^(?:anlegen|neu|new|add|جديد)\s+/i, '').replace(/\+?\d[\d /-]{5,}\d.*/, '').trim();
-        return { tool: 'customer_create', args: { name, phone: phone ? phone[0].trim() : '' } };
+        const email = raw.match(/[^\s,;:]+@[^\s,;]+\.[a-z]{2,}/i), address = raw.match(/(?:adresse|anschrift|address|العنوان|عنوان)\s*:?\s*([^;\n]+)/i);
+        return {
+          tool: 'customer_create',
+          args: {
+            name: name.replace(/\s*(?:mail|e-mail|adresse|anschrift|address)$/i, ''),
+            phone: phone ? phone[0].trim() : '',
+            ...(email ? { email: email[0] } : {}),
+            ...(address ? { address: address[1].trim().slice(0, 200) } : {}),
+          },
+        };
       }
       const q = customer ? customer.name : raw.replace(/.*(?:kunden?|kundin|customer|زبون|عميل)\s*:?/i, '').trim();
       return { tool: 'customer_find', args: { query: q } };
@@ -289,7 +298,7 @@
         if (!a.name) return ask(p.needName);
         const twin = rows('customers').find((c) => String(c.name || '').trim().toLowerCase() === a.name.toLowerCase() || (digits(a.phone).length >= 6 && digits(c.phone) === digits(a.phone)));
         if (twin) return say(fill(p.exists, [twin.name, twin.phone].filter(Boolean).join(' · ')));
-        return card([[p.customer, a.name], [p.phone, a.phone]]);
+        return card([[p.customer, a.name], [p.phone, a.phone], ['E-Mail', a.email], [p.address, a.address]]);
       }
       case 'vehicle_find': {
         const q = plateKey(a.query), hits = vehicle ? [vehicle] : rows('vehicles').filter((v) => q.length >= 2 && (plateKey(v.plate).includes(q) || plateKey(v.make + v.model).includes(q)));
@@ -387,7 +396,7 @@
     const done = (what) => ({ ok: true, text: fill(ctx.practice ? p.practice : p.done, what) });
     switch (tool) {
       case 'customer_create': {
-        const c = { id: ctx.newId('c'), companyId: ctx.companyId, type: 'person', salutation: '', name: a.name, contact: a.name, companyName: '', country: 'DE', taxId: '', phone: a.phone || '', email: '', address: '', kdNr: ctx.kdNr() };
+        const c = { id: ctx.newId('c'), companyId: ctx.companyId, type: 'person', salutation: '', name: a.name, contact: a.name, companyName: '', country: 'DE', taxId: '', phone: a.phone || '', email: a.email || '', address: a.address || '', kdNr: ctx.kdNr() };
         ctx.store.add('customers', c, a.name);
         return done(p.customer + ' ' + a.name);
       }

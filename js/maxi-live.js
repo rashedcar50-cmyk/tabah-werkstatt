@@ -198,6 +198,8 @@
       id: () => id,
       used,
       lookups: () => lookups,
+      // Something the assistant should know now, for example that a photo was taken.
+      tell: (content) => send({ type: 'session.thinking.append', delegation_id: null, content }),
       // Neither listens nor speaks, the conversation goes on.
       mute(on) {
         muted = on;
