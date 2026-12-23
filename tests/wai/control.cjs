@@ -198,12 +198,16 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => asked.length === 1);
       await idle();
       await page.locator('.wai-sheet').click();
-      await say(lang === 'ar' ? 'كم سعر رومان الدولاب إلها؟' : 'Was kosten die Radlager dafür?', { answer: 'Hier sind sie.', commands: ['Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472 Hyundai Getz 49 kW'] });
+      await say(lang === 'ar' ? 'كم سعر رومان الدولاب إلها؟' : 'Was kosten die Radlager dafür?', { answer: 'Hier sind sie.', commands: ['Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472 Hyundai Getz 49 kW'] }, { answer: 'MAXGEAR ist am günstigsten.' });
       await page.waitForFunction(() => document.querySelectorAll('.wai-part').length === 2);
       await idle();
       assert.ok((await page.evaluate(() => asked[0].memory)).includes('HSN 8252, TSN 472, Kennzeichen RZ-TT 1'), 'the photo is remembered');
       assert.deepEqual(shop.slice(0, 2), ['/fz/kba?hsn=8252&tsn=472', '/fz/search?vehicle=5&q=radlagersatz&page=1']);
       assert.match(await page.locator('.wai-part').first().innerText(), /MAXGEAR 33-0538[^]*38 mm[^]*2/);
+      // Maxi sees the offers and speaks about them. The command itself is not shown as if the user had said it.
+      assert.match(await page.evaluate(() => asked[1].done), /Offers on the screen[^]*MAXGEAR 33-0538[^]*7,97/);
+      assert.equal(await last(), 'MAXGEAR ist am günstigsten.');
+      assert.ok(!(await page.locator('.wai-log').innerText()).includes('Ich brauche'));
       await say(lang === 'ar' ? 'شو الفرق بيناتهم؟' : 'Was ist der Unterschied?', { answer: 'Meyle.', commands: ['Bestellen: MEYLE 37-14 650 0002'] });
       await page.waitForFunction(() => asked.length === 1);
       await idle();
