@@ -1,6 +1,6 @@
 const CACHE='baymeister-v1.78.43';
 const PRECACHE=[
-  './js/maxi-text.js?v=1.78.43','./js/maxi-voice.js?v=1.78.43','./js/maxi-live.js?v=1.78.43','./js/maxi-plans.js?v=1.78.43','./js/maxi-teile.js?v=1.78.43','./js/maxi-schein.js?v=1.78.43','./js/maxi-quellen.js?v=1.78.43','./js/maxi-diagnose.js?v=1.78.43','./js/maxi-actions.js?v=1.78.43','./js/werkstatt-ai.js?v=1.78.43','./css/werkstatt-ai.css?v=1.78.43',
+  './js/maxi-text.js?v=1.78.43','./js/maxi-voice.js?v=1.78.43','./js/maxi-live.js?v=1.78.43','./js/maxi-control.js?v=1.78.43','./js/maxi-plans.js?v=1.78.43','./js/maxi-teile.js?v=1.78.43','./js/maxi-schein.js?v=1.78.43','./js/maxi-quellen.js?v=1.78.43','./js/maxi-diagnose.js?v=1.78.43','./js/maxi-actions.js?v=1.78.43','./js/werkstatt-ai.js?v=1.78.43','./css/werkstatt-ai.css?v=1.78.43',
   './','./index.html','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png',
   './css/app.css?v=1.78.43','./i18n.js?v=1.78.43','./js/vendor/supabase-2.120.0.js','./supabase-config.js',
   './js/config.js?v=1.78.43','./js/diagnostics.js?v=1.78.43','./js/engine.js?v=1.78.43','./js/payments.js?v=1.78.43','./js/core.js?v=1.78.43','./js/autosiastik.js?v=1.78.43','./js/ocr.js?v=1.78.43','./js/cloud.js?v=1.78.43',

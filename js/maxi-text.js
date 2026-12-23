@@ -126,7 +126,17 @@
       "paperAsk": "Foto ist da. Was soll ich damit machen?",
       "paperReading": "Ich sehe es mir an …",
       "paperFail": "Das Foto konnte ich nicht auswerten. Bitte noch einmal, möglichst scharf und ohne Schatten.",
-      "paperWhat": "Was ist das und was kann ich damit tun?"
+      "paperWhat": "Was ist das und was kann ich damit tun?",
+      "fold": "Einklappen",
+      "bigView": "Maxi groß öffnen",
+      "endDock": "Maxi schließen",
+      "stepAsk": "Soll ich das ausführen?",
+      "stepPractice": "Der Probemodus 🧪 ist an, darum habe ich hier angehalten. Zum echten Arbeiten auf der Seite von Maxi ausschalten.",
+      "stepWork": "Ich mache das …",
+      "stepLong": "Das ist zu lang geworden, ich habe angehalten. Bitte in kleineren Schritten sagen.",
+      "stepStop": "Angehalten. Weiter wurde nichts gemacht.",
+      "stepDone": "Erledigt. Bitte auf dem Bildschirm prüfen.",
+      "stepWish": "Auftrag im Programm"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -251,7 +261,17 @@
       "paperAsk": "وصلت الصورة. شو بدك أعمل فيها؟",
       "paperReading": "عم شوف الصورة …",
       "paperFail": "ما قدرت أقرأ الصورة. صوّرها مرة تانية واضحة وبدون ظل.",
-      "paperWhat": "شو هي هالورقة وشو بقدر أعمل فيها؟"
+      "paperWhat": "شو هي هالورقة وشو بقدر أعمل فيها؟",
+      "fold": "تصغير",
+      "bigView": "فتح ماكسي كبير",
+      "endDock": "إغلاق ماكسي",
+      "stepAsk": "أنفّذ هالخطوة؟",
+      "stepPractice": "وضع التجربة 🧪 شغّال، لهيك وقفت هون. لتشتغل عن جد طفّيه من صفحة ماكسي.",
+      "stepWork": "عم نفّذ …",
+      "stepLong": "طوّلت كتير ووقفت. قلّي ياها بخطوات أصغر.",
+      "stepStop": "وقفت. ما انعمل شي زيادة.",
+      "stepDone": "تم. شوف الشاشة وتأكد.",
+      "stepWish": "أمر بالبرنامج"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -376,7 +396,17 @@
       "paperAsk": "Got the photo. What should I do with it?",
       "paperReading": "Looking at it …",
       "paperFail": "I could not read the photo. Please take it again, sharp and without shadows.",
-      "paperWhat": "What is this and what can I do with it?"
+      "paperWhat": "What is this and what can I do with it?",
+      "fold": "Fold",
+      "bigView": "Open Maxi large",
+      "endDock": "Close Maxi",
+      "stepAsk": "Shall I do this?",
+      "stepPractice": "Practice mode 🧪 is on, so I stopped here. Turn it off on the Maxi page to work for real.",
+      "stepWork": "Working on it …",
+      "stepLong": "This got too long and I stopped. Please say it in smaller steps.",
+      "stepStop": "Stopped. Nothing more was done.",
+      "stepDone": "Done. Please check on the screen.",
+      "stepWish": "Task in the program"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -501,7 +531,17 @@
       "paperAsk": "Fotoğraf geldi. Onunla ne yapayım?",
       "paperReading": "Bakıyorum …",
       "paperFail": "Fotoğrafı okuyamadım. Lütfen net ve gölgesiz olarak yeniden çekin.",
-      "paperWhat": "Bu nedir ve bununla ne yapabilirim?"
+      "paperWhat": "Bu nedir ve bununla ne yapabilirim?",
+      "fold": "Küçült",
+      "bigView": "Maxi'yi büyük aç",
+      "endDock": "Maxi'yi kapat",
+      "stepAsk": "Bunu yapayım mı?",
+      "stepPractice": "Deneme modu 🧪 açık, bu yüzden burada durdum. Gerçekten çalışmak için Maxi sayfasında kapatın.",
+      "stepWork": "Yapıyorum …",
+      "stepLong": "Çok uzadı ve durdum. Lütfen daha küçük adımlarla söyleyin.",
+      "stepStop": "Durdum. Başka bir şey yapılmadı.",
+      "stepDone": "Tamam. Lütfen ekrandan kontrol edin.",
+      "stepWish": "Programda görev"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -626,7 +666,17 @@
       "paperAsk": "Fotografija je stigla. Šta da uradim s njom?",
       "paperReading": "Gledam …",
       "paperFail": "Nisam mogao da pročitam fotografiju. Slikajte ponovo, oštro i bez senki.",
-      "paperWhat": "Šta je ovo i šta mogu da uradim s tim?"
+      "paperWhat": "Šta je ovo i šta mogu da uradim s tim?",
+      "fold": "Smanji",
+      "bigView": "Otvori Maxi veliko",
+      "endDock": "Zatvori Maxi",
+      "stepAsk": "Da li da to uradim?",
+      "stepPractice": "Probni režim 🧪 je uključen, zato sam ovde stao. Za pravi rad ga isključite na stranici Maxi.",
+      "stepWork": "Radim na tome …",
+      "stepLong": "Ovo je predugo, stao sam. Recite u manjim koracima.",
+      "stepStop": "Zaustavljeno. Ništa više nije urađeno.",
+      "stepDone": "Gotovo. Proverite na ekranu.",
+      "stepWish": "Zadatak u programu"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -751,7 +801,17 @@
       "paperAsk": "Фото получено. Что с ним сделать?",
       "paperReading": "Смотрю …",
       "paperFail": "Не удалось прочитать фото. Снимите ещё раз, чётко и без теней.",
-      "paperWhat": "Что это и что я могу с этим сделать?"
+      "paperWhat": "Что это и что я могу с этим сделать?",
+      "fold": "Свернуть",
+      "bigView": "Открыть Maxi крупно",
+      "endDock": "Закрыть Maxi",
+      "stepAsk": "Выполнить это?",
+      "stepPractice": "Включён пробный режим 🧪, поэтому я остановился. Для настоящей работы отключите его на странице Maxi.",
+      "stepWork": "Выполняю …",
+      "stepLong": "Получилось слишком долго, я остановился. Скажите меньшими шагами.",
+      "stepStop": "Остановлено. Больше ничего не сделано.",
+      "stepDone": "Готово. Проверьте на экране.",
+      "stepWish": "Задание в программе"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -876,7 +936,17 @@
       "paperAsk": "Mam zdjęcie. Co mam z nim zrobić?",
       "paperReading": "Patrzę …",
       "paperFail": "Nie udało się odczytać zdjęcia. Zrób je ponownie, ostro i bez cieni.",
-      "paperWhat": "Co to jest i co mogę z tym zrobić?"
+      "paperWhat": "Co to jest i co mogę z tym zrobić?",
+      "fold": "Zwiń",
+      "bigView": "Otwórz Maxi w pełnym widoku",
+      "endDock": "Zamknij Maxi",
+      "stepAsk": "Czy mam to zrobić?",
+      "stepPractice": "Tryb próbny 🧪 jest włączony, dlatego się zatrzymałem. Aby pracować naprawdę, wyłącz go na stronie Maxi.",
+      "stepWork": "Robię to …",
+      "stepLong": "To trwało zbyt długo, zatrzymałem się. Podaj mniejsze kroki.",
+      "stepStop": "Zatrzymano. Nic więcej nie zrobiono.",
+      "stepDone": "Gotowe. Sprawdź na ekranie.",
+      "stepWish": "Zadanie w programie"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1001,7 +1071,17 @@
       "paperAsk": "Ya tengo la foto. ¿Qué hago con ella?",
       "paperReading": "La estoy mirando …",
       "paperFail": "No he podido leer la foto. Repítala, nítida y sin sombras.",
-      "paperWhat": "¿Qué es esto y qué puedo hacer con ello?"
+      "paperWhat": "¿Qué es esto y qué puedo hacer con ello?",
+      "fold": "Plegar",
+      "bigView": "Abrir Maxi en grande",
+      "endDock": "Cerrar Maxi",
+      "stepAsk": "¿Hago esto?",
+      "stepPractice": "El modo de prueba 🧪 está activo, por eso me he detenido. Para trabajar de verdad, desactívelo en la página de Maxi.",
+      "stepWork": "Lo estoy haciendo …",
+      "stepLong": "Se ha alargado demasiado y me he detenido. Dígalo en pasos más pequeños.",
+      "stepStop": "Detenido. No se ha hecho nada más.",
+      "stepDone": "Hecho. Compruébelo en la pantalla.",
+      "stepWish": "Tarea en el programa"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

@@ -158,7 +158,7 @@ function settings(){
  <div class="field"><label>${t('font')}</label><input id="font" class="latnum" inputmode="decimal" lang="de" min="13" max="22" value="${db.settings.font}"></div>
  <div class="field"><label>${t('hourly')}</label><input id="hrate" class="latnum" inputmode="decimal" lang="de" step="0.01" value="${w.hourlyRate||85}"></div>
  <div class="field span2"><label>${t('laborTextLbl')}</label><input id="wlabortext" maxlength="200" placeholder="Arbeitswert: Aus- und Einbau, Funktionsprüfung" value="${esc(w.laborText||'')}"><div class="hint">${t('laborTextHint')}</div></div>
- <div class="field"><label>${t('phone')}</label><input id="wphone" value="${esc(w.workshopPhone||'')}"></div>
+ <div class="field"><label>${t('wsPhone')}</label><input id="wphone" value="${esc(w.workshopPhone||'')}"></div>
  <div class="field"><label>${((db.settings||{}).uiLang==='ar')?'بلد الفاتورة (DE = ألمانيا)':'Rechnungsland (DE = Deutschland)'}</label><input id="wcountry" maxlength="2" value="${esc(w.workshopCountry||'DE')}"></div>
  <div class="field span2"><label>${t('invAddr')}</label><input id="waddr" value="${esc(w.workshopAddress||'')}"></div>
  <div class="field span2"><label>${t('invTpl')}</label><div class="tpl-row" style="display:flex;gap:8px;align-items:center"><select id="itpl" style="flex:1">

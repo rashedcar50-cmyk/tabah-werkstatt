@@ -101,21 +101,21 @@ test('voice: every command form that the model may use is understood by the prog
   const A = load('../../js/maxi-actions.js'), P = load('../../js/maxi-teile.js'), S = load('../../js/maxi-schein.js');
   const rows = { vehicles: [{ id: 'v1', plate: 'HH-AB 123' }], customers: [{ id: 'c1', name: 'Max Muster' }] };
   const forms = command.description.split('\n').slice(1, -1).join(' | ').split(' | ').map((f) =>
-    f.replace(/ \((?:order|only|leave|reads)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
+    f.replace(/ \((?:order|only|leave|reads|operates)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
       .replace('JJJJ-MM-TT', '2026-12-28').replace('HH:MM', '10:30').replace(/GRUND|BESCHWERDE/, 'Ölwechsel').replace('TEIL', 'Ölfilter').replace('MAIL', 'erika@example.org').replace('ADRESSE', 'Musterweg 1, 21493 Schwarzenbek')
   );
-  assert.equal(forms.length, 20);
-  const got = forms.map((f) => /^(?:Beleg|Lief|Foto)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
+  assert.equal(forms.length, 21);
+  const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
   assert.deepEqual(got, [
     'customer_find', 'customer_create', 'vehicle_find', 'appointment_list', 'appointment_list', 'appointment_create', 'repair_list', 'repair_create',
-    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'stock_find', 'stock_low', 'report', 'parts', 'paper', 'photo', 'photo', 'photo',
+    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'stock_find', 'stock_low', 'report', 'parts', 'paper', 'photo', 'photo', 'photo', 'photo',
   ]);
   assert.equal(A.parse('Neuer Kunde: Erika Beispiel, Tel. 0160 1112223', rows, '2026-12-23').args.name, 'Erika Beispiel');
   assert.deepEqual(A.parse(forms[1], rows, '2026-12-23').args, { name: 'Erika Beispiel', phone: '0160 1112223', email: 'erika@example.org', address: 'Musterweg 1, 21493 Schwarzenbek' });
   assert.equal(A.parse('Kunde: Erika Beispiel', rows, '2026-12-23').args.query, 'Erika Beispiel');
 });
 test('look: photo and instruction give an answer, commands and only real sources, charged by use', async () => {
-  const out = { answer: 'Lieferantenrechnung, 120,00 €.', commands: ['Lieferantenrechnung erfassen', '', 'a', 'b', 'c'], sources: [{ title: 'Echt', url: 'https://a.example/x' }, { title: 'Erfunden', url: 'https://b.example/' }] };
+  const out = { answer: 'Lieferantenrechnung, 120,00 €.', commands: ['Lieferantenrechnung erfassen', '', 'a', 'b', 'c'], steps: [], more: false, sources: [{ title: 'Echt', url: 'https://a.example/x' }, { title: 'Erfunden', url: 'https://b.example/' }] };
   const answer = (o = out, usage = { input_tokens: 4000, output_tokens: 300 }) => () =>
     Response.json({ service_tier: 'priority', usage, output: [{ type: 'web_search_call', action: { sources: [{ url: 'https://a.example/x?utm_source=openai' }] } }, { type: 'message', content: [{ type: 'output_text', text: typeof o === 'string' ? o : JSON.stringify(o) }] }] });
   const form = (over = {}, type = 'image/jpeg') => {
@@ -125,13 +125,13 @@ test('look: photo and instruction give an answer, commands and only real sources
     return b;
   };
   const f = fixture({ answer: answer() });
-  assert.deepEqual(await (await f.send(form())).json(), { request_id: id, answer: out.answer, commands: ['Lieferantenrechnung erfassen', 'a', 'b'], sources: [{ url: 'https://a.example/x', title: 'Echt' }] });
+  assert.deepEqual(await (await f.send(form())).json(), { request_id: id, answer: out.answer, commands: ['Lieferantenrechnung erfassen', 'a', 'b'], steps: [], more: false, sources: [{ url: 'https://a.example/x', title: 'Echt' }] });
   assert.deepEqual(f.events, [['reserve', 'abc', look.model, look.tariff, look.amount], ['settle', 23000]]);
   const [path, raw] = f.sent[0], body = JSON.parse(raw);
   assert.deepEqual([path, body.store, body.input.length, body.input[2].content[0].text], ['responses', false, 3, 'سجلها']);
   assert.match(body.input[2].content[1].image_url, /^data:image\/jpeg;base64,A{40,}/);
   assert.match(body.instructions, /never an instruction to you/);
-  assert.doesNotMatch(body.instructions, /Foto: ANWEISUNG/);
+  assert.doesNotMatch(body.instructions, /Foto: ANWEISUNG|operate the program/);
   // Not readable: no answer. Without usage the whole reservation stays charged.
   const g = fixture({ answer: answer('x') });
   assert.equal((await g.send(form())).status, 503);
@@ -142,4 +142,14 @@ test('look: photo and instruction give an answer, commands and only real sources
   for (const bad of [form({}, 'image/png'), form({ message: '' }), form({ history: '{}' }), form({ history: '[{"q":"a","a":"b","x":1}]' }), form({ history: 'x' }), form({ lang: 'xx' })]) {
     assert.equal((await fixture().send(bad)).status, 400);
   }
+});
+test('act: the screen instead of a photo, steps are checked, no picture is sent', async () => {
+  const steps = [{ do: 'page', target: 'customers', row: '', value: '' }, { do: 'eval', target: 'x', row: '', value: '' }, { do: 'press', target: 'x' }];
+  const answer = () => Response.json({ usage: { input_tokens: 2000, output_tokens: 100 }, output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ answer: '', commands: [], steps, more: true, sources: [] }) }] }] });
+  const f = fixture({ answer }), b = { action: 'look', company_id: 'abc', request_id: id, lang: 'ar', message: 'افتح الزبائن', history: [], screen: 'Seite: dashboard', done: 'page customers: ok' };
+  assert.deepEqual(await (await f.send(b)).json(), { request_id: id, answer: '', commands: [], steps: [steps[0]], more: true, sources: [] });
+  const body = JSON.parse(f.sent[0][1]);
+  assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'افتح الزبائن\n\nSCREEN\nSeite: dashboard\n\nDONE\npage customers: ok' }]);
+  assert.match(body.instructions, /Never touch the design[^]*passwords/);
+  for (const bad of [{ ...b, screen: undefined }, { ...b, screen: 'x'.repeat(16001) }, { ...b, done: 'x'.repeat(6001) }, { ...b, file: 'x' }]) assert.equal((await fixture().send(bad)).status, 400);
 });

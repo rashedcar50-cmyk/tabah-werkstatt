@@ -85,4 +85,5 @@ jobs:
           bash tests/wai/db.sh
           bash tests/wai/tls.sh
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/browser.cjs
+          CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/control.cjs
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/stage-a/browser.cjs

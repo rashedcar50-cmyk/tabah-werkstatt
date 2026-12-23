@@ -1,4 +1,4 @@
-#content .wai {
+:is(#content, #maxiDock) .wai {
   max-width: 48rem;
   margin: 1.5rem auto;
   display: grid;
@@ -31,7 +31,7 @@
   gap: .5rem;
   font-weight: 600;
 }
-#content .wai textarea {
+:is(#content, #maxiDock) .wai textarea {
   width: 100%;
   min-height: 7rem;
   resize: vertical;
@@ -104,7 +104,7 @@
 .wai[data-face='mann'] :is(.wai-portrait, .wai-mini) { background-image: url('../img/maxi-mann.jpg'); }
 .wai[data-face='frau'] .wai-stage:not([hidden]) .wai-big { background-image: url('../img/maxi-frau-gross.jpg'); }
 .wai[data-face='mann'] .wai-stage:not([hidden]) .wai-big { background-image: url('../img/maxi-mann-gross.jpg'); }
-#content .wai :is(.wai-portrait, .wai-mini) {
+:is(#content, #maxiDock) .wai :is(.wai-portrait, .wai-mini) {
   width: 96px;
   height: 96px;
   min-height: 0;
@@ -149,7 +149,7 @@
   font-size: .9rem;
 }
 /* The large picture floats over a corner of the page. No backdrop: the page stays visible and usable (owner 22.12.2026). */
-#content .wai .wai-stage {
+:is(#content, #maxiDock) .wai .wai-stage {
   position: fixed;
   z-index: 60;
   inset-inline-end: .75rem;
@@ -168,7 +168,7 @@
   box-shadow: 0 12px 32px #0b1a2855;
 }
 /* Double tap: the frame fills the screen. */
-#content .wai .wai-stage.wai-full {
+:is(#content, #maxiDock) .wai .wai-stage.wai-full {
   inset: 0 !important;
   width: auto !important;
   justify-content: center;
@@ -199,11 +199,11 @@
   align-self: stretch;
   justify-content: space-between;
 }
-#content .wai .wai-stage .btn {
+:is(#content, #maxiDock) .wai .wai-stage .btn {
   min-height: 2.4rem;
   padding: .3rem .7rem;
 }
-#content .wai .wai-view .btn {
+:is(#content, #maxiDock) .wai .wai-view .btn {
   color: #fff;
   border-color: #ffffff88;
   background: #ffffff14;
@@ -219,7 +219,7 @@
   border-radius: .9rem;
   border: 4px solid var(--line);
 }
-#content .wai .wai-mini {
+:is(#content, #maxiDock) .wai .wai-mini {
   position: fixed;
   z-index: 30;
   width: 68px;
@@ -228,14 +228,14 @@
   bottom: calc(5.2rem + env(safe-area-inset-bottom));
   box-shadow: 0 6px 18px #0b1a2855;
 }
-#content .wai.wai-docked {
+:is(#content, #maxiDock) .wai.wai-docked {
   padding-bottom: 11rem;
 }
 /* Room to scroll every control out from under the large picture. */
-#content .wai.wai-open {
+:is(#content, #maxiDock) .wai.wai-open {
   padding-bottom: calc(min(92vw, 440px, 64vh) + 9rem);
 }
-#content .wai .wai-view {
+:is(#content, #maxiDock) .wai .wai-view {
   position: fixed;
   inset: 0;
   z-index: 70;
@@ -250,7 +250,7 @@
   width: 100%;
   background: center / contain no-repeat;
 }
-#content .wai .wai-pic {
+:is(#content, #maxiDock) .wai .wai-pic {
   justify-self: end;
   width: 9rem;
   height: 9rem;
@@ -283,7 +283,7 @@
   border: 1px solid var(--line);
   border-radius: 1rem;
 }
-#content .wai .wai-plan .btn {
+:is(#content, #maxiDock) .wai .wai-plan .btn {
   justify-self: start;
 }
 .wai [data-level='warn70'] { border-color: #ca8a04; }
@@ -303,7 +303,7 @@
   border-radius: 1rem;
   overflow-wrap: anywhere;
 }
-#content .wai .wai-confirm .btn {
+:is(#content, #maxiDock) .wai .wai-confirm .btn {
   justify-self: start;
 }
 .wai-a {
@@ -330,7 +330,7 @@
   display: flex;
   gap: .5rem;
 }
-#content .wai button.wai-face {
+:is(#content, #maxiDock) .wai button.wai-face {
   border: 1px solid var(--line);
   border-radius: 2rem;
   padding: .35rem 1rem;
@@ -338,7 +338,7 @@
   background: none;
   cursor: pointer;
 }
-#content .wai button.wai-face[aria-pressed='true'] {
+:is(#content, #maxiDock) .wai button.wai-face[aria-pressed='true'] {
   border-color: var(--pri);
   box-shadow: 0 0 0 2px var(--pri);
 }
@@ -352,7 +352,7 @@
 .wai-flag:empty {
   display: none;
 }
-#content .wai .wai-flag button {
+:is(#content, #maxiDock) .wai .wai-flag button {
   min-height: 2rem;
   padding: .2rem .4rem;
   border: 0;
@@ -387,7 +387,7 @@
   border: 1px solid var(--line);
   border-radius: .9rem;
 }
-#content .wai .wai-part .btn {
+:is(#content, #maxiDock) .wai .wai-part .btn {
   justify-self: start;
 }
 
@@ -399,11 +399,26 @@
 .wai-refs:empty {
   display: none;
 }
+.wai-refs > div {
+  display: grid;
+  gap: .3rem;
+}
+:is(#content, #maxiDock) .wai .wai-src {
+  justify-self: start;
+  min-height: 0;
+  padding: .15rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-size: .82rem;
+  cursor: pointer;
+}
 .wai-refs a {
   overflow-wrap: anywhere;
 }
 
-#content .wai .wai-sheet {
+:is(#content, #maxiDock) .wai .wai-sheet {
   justify-self: start;
   padding: .4rem .9rem;
   border: 1px solid #16a34a;
@@ -411,3 +426,57 @@
   background: transparent;
   color: inherit;
 }
+
+/* Maxi beside another page: only the conversation and the controls, the page stays usable above. */
+.wai-dockbar { display: none; }
+#maxiDock {
+  position: fixed;
+  z-index: 130;
+  inset-inline: .5rem;
+  bottom: calc(4.6rem + env(safe-area-inset-bottom));
+  max-width: 34rem;
+  margin-inline: auto;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: var(--panel);
+  box-shadow: 0 12px 32px #0b1a2855;
+}
+#maxiDock .wai {
+  margin: 0;
+  padding: .5rem .7rem .6rem;
+  gap: .45rem;
+  max-width: none;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+#maxiDock .wai > :not(label, footer) { grid-column: 1 / -1; }
+#maxiDock .wai-voice { flex-wrap: nowrap; overflow-x: auto; }
+#maxiDock .wai-voice .btn { flex: none; font-size: .86rem; }
+#maxiDock .wai > :not(.wai-dockbar, .wai-log, .wai-q, output, .wai-refs, label, footer, .wai-voice, .wai-sheet, [role='status']) { display: none !important; }
+#maxiDock .wai-dockbar {
+  order: -1;
+  display: flex;
+  gap: .4rem;
+  align-items: center;
+}
+#maxiDock .wai-dockbar strong { flex: 1; }
+#maxiDock .wai-dockbar button {
+  width: 2.4rem;
+  height: 2.2rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#maxiDock .wai-log { max-height: 24vh; overflow-y: auto; }
+#maxiDock .wai output { overflow-wrap: anywhere; max-height: 20vh; overflow-y: auto; }
+#maxiDock .wai textarea { min-height: 2.6rem; height: 2.6rem; padding: .45rem .7rem; }
+#maxiDock .wai label { font-size: 0; gap: 0; }
+#maxiDock .wai label textarea { font-size: 1rem; }
+#maxiDock .wai .btn { min-height: 2.3rem; padding: .25rem .7rem; }
+#maxiDock .wai .wai-pic { width: 4rem; height: 4rem; }
+#maxiDock.maxi-folded .wai > :not(.wai-dockbar) { display: none !important; }
+body.maxi-beside #content,
+body.maxi-beside .modal-back { padding-bottom: 55vh; }

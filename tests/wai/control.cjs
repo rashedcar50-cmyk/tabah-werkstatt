@@ -1,0 +1,144 @@
+// Maxi operates the real program: all files of the app, synthetic rows, no network. The model is replaced by a script.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '../..');
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/chromium' });
+  try {
+    for (const [lang, width] of [['de', 1200], ['ar', 390]]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.setDefaultTimeout(6000);
+      await page.route('**/*', (r) => {
+        const url = new URL(r.request().url()), file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+        if (url.host !== 'app.invalid' || !file.startsWith(root) || !fs.existsSync(file) || url.pathname.endsWith('sw.js')) return r.abort();
+        return r.fulfill({ body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'text/plain' });
+      });
+      await page.goto('https://app.invalid/');
+      await page.waitForFunction(() => typeof globalThis.goPage === 'function' && globalThis.WP?.MaxiControl);
+      await page.evaluate((lang) => {
+        globalThis.script = [];
+        globalThis.asked = [];
+        // Every table call of the cloud sync answers with nothing.
+        const nothing = () => new Proxy(() => {}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: null, error: null }) : () => nothing() });
+        const stub = {
+          from: nothing,
+          rpc: nothing,
+          channel: nothing,
+          storage: { from: nothing },
+          auth: {
+            getSession: () => Promise.resolve({ data: { session: { user: { id: 'u1' }, access_token: 'synthetic' } } }),
+            onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+          },
+          functions: {
+            invoke(name, { body }) {
+              if (name === 'werkstatt-ai') return Promise.resolve({ data: { request_id: body.request_id, mode: 'live', quota: { used: 1, limit: 10, percent: 10 }, state: 'missing' } });
+              const b = Object.fromEntries(body);
+              globalThis.asked.push(b);
+              return Promise.resolve({ data: { commands: [], steps: [], more: false, sources: [], answer: '', ...globalThis.script.shift() } });
+            },
+          },
+        };
+        globalThis.supabaseClient = stub;
+        WP.features.werkstattAI = true;
+        WP.Features.aiAllowed = () => true;
+        const company = db.companies[0];
+        Object.assign(db.settings, { uiLang: lang, maxiPractice: false });
+        const at = { companyId: company.id };
+        db.customers.push({ id: 'c1', ...at, name: 'Max Muster', phone: '0160 1112223', email: 'max@example.org', address: 'Weg 1, 20095 Hamburg' }, { id: 'c2', ...at, name: 'Erika Beispiel', phone: '0170 5556667' });
+        db.vehicles.push({ id: 'v1', ...at, customerId: 'c1', plate: 'HH-AB 123', make: 'VW', model: 'Golf', vin: 'WVWZZZ1KZ6W000001' });
+        db.expenses.push({ id: 'x1', ...at, date: '2026-12-01', note: 'Miete Halle', amount: 500, category: 'Miete' });
+        session = { authId: 'u1', user: { id: 'u1', name: 'Test', email: 't@example.org', role: 'developer' }, company, page: 'dashboard' };
+        render(true);
+      }, lang);
+      if (process.env.DUMP) {
+        for (const p of await page.evaluate(() => WP.MaxiControl.pages().map(([k]) => k))) {
+          await page.evaluate((p) => goPage(p), p);
+          await page.waitForTimeout(150);
+          console.log('\n#### ' + p + '\n' + (await page.evaluate(() => WP.MaxiControl.screen())).split('\n').slice(2).join('\n').slice(0, 1800));
+        }
+        console.log(errors);
+        continue;
+      }
+      const word = lang === 'ar'
+        ? { open: 'افتح زبون ماكس وغيّر رقمه', edit: 'تعديل', phone: 'الهاتف', save: 'حفظ', del: 'حذف', add: 'عميل جديد' }
+        : { open: 'Ändere die Telefonnummer von Max Muster', edit: 'Bearbeiten', phone: 'Telefon', save: 'Speichern', del: 'Löschen', add: 'Neuer Kunde' };
+      const step = (what, target, row = '', value = '') => ({ do: what, target, row, value });
+      const say = async (text, ...script) => {
+        await page.evaluate((s) => { globalThis.script = s; globalThis.asked = []; }, script);
+        await page.locator('.wai textarea').fill(text);
+        await page.locator('.wai textarea').press('Enter');
+      };
+      const cards = page.locator('.wai-confirm button.primary'), last = () => page.locator('.wai-log .wai-a').last().innerText();
+      const idle = () => page.waitForFunction(() => !document.querySelector('.wai footer button')?.disabled && document.querySelector('.wai').dataset.state === 'idle');
+      await page.evaluate(() => goPage('werkstattai'));
+      await page.waitForFunction(() => document.querySelector('.wai small')?.textContent.includes('OpenAI') || document.querySelector('.wai').textContent.includes('OpenAI'));
+      // Open, change, save: Maxi stays beside the page, one tap before saving, names and numbers never leave the device.
+      await say(word.open, { steps: [step('page', 'customers')], more: true }, { steps: [step('press', word.edit, 'Max Muster')], more: true },
+        { steps: [step('fill', word.phone, '', '0151 7778889'), step('press', word.save)], more: false, answer: 'Fertig.' });
+      await cards.waitFor();
+      assert.equal(await page.evaluate(() => db.customers.find((c) => c.id === 'c1').phone), '0160 1112223', 'nothing is saved before the tap');
+      assert.equal(await page.locator('.maxi-dock .wai').count(), 1);
+      await cards.click();
+      await idle();
+      assert.equal(await page.evaluate(() => db.customers.find((c) => c.id === 'c1').phone), '0151 7778889');
+      assert.equal(await last(), 'Fertig.');
+      const sent = await page.evaluate(() => asked);
+      assert.equal(sent.length, 3);
+      assert.ok(!/Muster|Beispiel|0160|HH-AB|max@|Weg 1/.test(sent.map((b) => b.screen).join()), 'no record in what the model is shown');
+      assert.ok(sent[2].screen.includes('"' + word.phone + '": ausgefüllt') && sent[1].done.includes('page customers -> ok'), sent[2].screen);
+      // Deleting: the user says no, nothing happens and Maxi stops.
+      await say(word.open, { steps: [step('press', word.del, 'Erika Beispiel')], more: true }, { answer: 'x' });
+      await cards.waitFor();
+      await page.locator('.wai-confirm button').last().click();
+      await idle();
+      assert.deepEqual(await page.evaluate(() => [db.customers.length, asked.length]), [2, 1]);
+      // Two lines fit, unknown buttons, closed pages, settings and secrets: refused, and the model hears why.
+      await say(word.open, { steps: [step('press', word.edit)], more: true }, { steps: [step('page', 'studio')], more: true }, { steps: [step('press', 'API-Schlüssel anzeigen')], more: true },
+        { steps: [step('press', 'gibt es nicht')], more: true }, { steps: [step('page', 'settings')], more: true }, { steps: [step('fill', 'IBAN', '', 'x')], more: true }, { answer: 'Das geht nicht.' });
+      await page.waitForFunction(() => asked.length === 7);
+      await idle();
+      const done = await page.evaluate(() => asked[6].done.split('\n'));
+      for (const [i, why] of [/2 lines/, /not available/, /not allowed/, /not on the screen/, /-> ok/, /user only/].entries()) assert.match(done[i], why);
+      assert.equal(await last(), 'Das geht nicht.');
+      // Practice mode stops before the button. A form opens without a question.
+      await page.evaluate(() => { db.settings.maxiPractice = true; });
+      const count = await page.locator('.wai-confirm').count();
+      await say(word.open, { steps: [step('page', 'customers'), step('press', word.add)], more: true }, { steps: [step('press', word.save)], more: true });
+      await idle();
+      assert.ok(await page.locator('#modalRoot .modal').isVisible());
+      assert.deepEqual([await page.locator('.wai-confirm').count(), await page.evaluate(() => db.customers.length)], [count, 2]);
+      await page.evaluate(() => { db.settings.maxiPractice = false; closeModal(); });
+      // Stop ends a running wish. The small Maxi covers no more than the lower part and goes back to its page.
+      await say(word.open, ...Array(9).fill({ steps: [step('page', 'expenses')], more: true }));
+      await page.waitForFunction(() => asked.length > 1);
+      await page.locator('.maxi-dock footer button').filter({ hasText: /Stop|Abbrechen|Anhalten|إيقاف|وقف/ }).click();
+      await idle();
+      assert.ok(await page.evaluate(() => asked.length) < 9);
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + lang + '.png' });
+      const box = await page.locator('.maxi-dock').boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.y > 250, JSON.stringify(box));
+      await page.locator('.wai-dockbar button').nth(1).click();
+      await page.waitForFunction(() => document.querySelector('#content > .wai') && !document.querySelector('.maxi-dock'));
+      assert.ok((await page.locator('.wai-log').innerText()).includes('Das geht nicht.'), 'the conversation is still there');
+      // Leaving the workshop ends Maxi beside a page.
+      await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
+      await page.waitForFunction(() => document.querySelector('.maxi-dock'));
+      await idle();
+      await page.evaluate(() => { session = { ...session, authId: 'u2' }; render(); });
+      assert.equal(await page.locator('.maxi-dock').count(), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log(lang, 'control OK');
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
