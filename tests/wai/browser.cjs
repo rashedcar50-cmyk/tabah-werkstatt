@@ -543,7 +543,7 @@ const fs = require('node:fs');
           event({ type: 'session.input_transcript.delta', delta: 'صرير' });
           event({ type: 'session.output_transcript.delta', delta: 'من قدام ولا من ورا؟' });
         });
-        assert.equal(await page.evaluate(() => live.sent[0].type), 'session.instructions.append');
+        assert.equal(await page.evaluate(() => voiceCalls[0].begin), 'back');
         assert.equal(await page.locator('.wai').getAttribute('data-state'), 'speaking');
         assert.deepEqual(await page.locator('.wai-log > div').evaluateAll((l) => l.slice(-2).map((e) => [e.className, e.textContent])), [['wai-q', 'في صوت صرير'], ['wai-a', 'من قدام ولا من ورا؟']]);
         await page.evaluate(() => {
@@ -602,7 +602,7 @@ const fs = require('node:fs');
         await page.evaluate(drop);
         await page.waitForFunction((n) => voiceCalls.filter((c) => c.action === 'start').length >= 3 && voiceCalls.length >= n + 3 && live.answer === 'v=0 answer', before);
         await page.evaluate(() => event({ type: 'session.started', session: { id: 's' } }));
-        assert.match(await page.evaluate(() => live.sent[0].content), /connection was lost[^]*Do not introduce yourself/);
+        assert.deepEqual(await page.evaluate(() => voiceCalls.filter((c) => c.action === 'start').slice(1).map((c) => c.begin)), ['back', 'dropped']);
         await page.evaluate(drop);
         await page.locator('.wai-log button', { hasText: '▶️' }).waitFor();
         assert.equal(await page.evaluate(() => voiceCalls.filter((c) => c.action === 'start').length), 3);

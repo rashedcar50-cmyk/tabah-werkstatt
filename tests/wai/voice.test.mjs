@@ -89,7 +89,12 @@ test('voice: awake from the start, never longer than the package', async () => {
   const f = fixture({ db: { access: () => ({ state: 'new', seconds: 95 }) } });
   assert.equal((await (await f.send(start)).json()).seconds, 95);
   const first = JSON.parse(f.sent[0][1]).session;
-  assert.deepEqual([first.speech_eagerness, first.wake_policy, first.idle_timeout_s, first.delegation.responses.service_tier], ['low', undefined, undefined, 'default']);
+  assert.deepEqual([first.wake_policy, first.idle_timeout_s, first.delegation.responses.service_tier, first.input.length, first.input[0].role], [undefined, undefined, 'default', 1, 'developer']);
+  assert.match(first.input[0].content[0].text, /Speak first, now, in Arabic[^]*say your name/);
+  const again = fixture();
+  await again.send({ ...start, begin: 'dropped' });
+  assert.match(JSON.parse(again.sent[0][1]).session.input[0].content[0].text, /do not introduce yourself, say that the connection is back/);
+  assert.equal((await fixture().send({ ...start, begin: 'x' })).status, 400);
 });
 test('dictation: one recording becomes text, charged by its length', async () => {
   const f = fixture({ answer: () => Response.json({ text: 'صوت صرير عند الإطارات', usage: { type: 'duration', seconds: 12 } }) });
