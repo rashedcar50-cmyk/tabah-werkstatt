@@ -596,8 +596,9 @@ function isAccountant(){return session?.user?.role==='accountant'}
 function canEditBooks(){return canEdit() || isAccountant()}
 function roleCan(section){
  const r=session.user.role;
- // Werkstatt AI (owner 22.12.2026): trial for the platform owner only; flag and confirmed sections still apply.
- if(section==='werkstattai') return WP.features?.werkstattAI===true && r==='developer' &&
+ // Werkstatt AI: the platform owner, and the manager of a workshop whose Maxi package is running (owner 23.12.2026);
+ // flag and confirmed sections still apply. Other staff roles stay closed.
+ if(section==='werkstattai') return WP.features?.werkstattAI===true && (r==='developer' || (r==='manager' && WP.Features?.maxiOpen?.()===true)) &&
   typeof WP.Features?.aiAllowed==='function' && WP.Features.aiAllowed()===true;
  if(r==='developer') return true;
  // Sections the platform owner chose for this workshop (js/workshop-features.js, owner 20.12.2026).
