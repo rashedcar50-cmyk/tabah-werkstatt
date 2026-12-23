@@ -108,7 +108,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const cards = page.locator('.wai-confirm button.primary'), last = () => page.locator('.wai-log .wai-a').last().innerText();
       const idle = () => page.waitForFunction(() => !document.querySelector('.wai footer button')?.disabled && document.querySelector('.wai').dataset.state === 'idle');
       await page.evaluate(() => goPage('werkstattai'));
-      await page.waitForFunction(() => document.querySelector('.wai small')?.textContent.includes('OpenAI') || document.querySelector('.wai').textContent.includes('OpenAI'));
+      await page.waitForFunction(() => document.querySelector('.wai small')?.textContent.includes('OpenAI') || document.querySelector('.wai')?.textContent.includes('OpenAI'));
       // Open, change, save: Maxi stays beside the page, one tap before saving, names and numbers never leave the device.
       await say(word.open, { steps: [step('page', 'customers')], more: true }, { steps: [step('press', word.edit, 'Max Muster')], more: true },
         { steps: [step('fill', word.phone, '', '0151 7778889'), step('press', word.save)], more: false, answer: 'Fertig.' });
