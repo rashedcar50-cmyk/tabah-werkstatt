@@ -3,7 +3,10 @@ import { instructions } from './provider.mjs';
 // ledger function pins it, the numbers are the provider's list prices (checked 22.12.2026).
 const rates = new Map([['gpt-6-luna', [1, 5]], ['gpt-6.1-terra', [10, 50]], ['gpt-6.2-sol', [20, 100]]]);
 const tariff = 'mock-2026-12-20-v1';
-const maxInput = 8192, maxOutput = 1000, maxAnswer = 6000;
+const maxInput = 8192, maxOutput = 1000, maxAnswer = 12000;
+// With web search one answer may use up to three searches (10000 micro-USD each) and the pages they return. The
+// ledger reserves this ceiling (migration 0032) and charges the real use.
+const web = { tariff: 'web-2026-12-23-v1', amount: 150000, model: 'gpt-6.1-terra', calls: 3, output: 3000, search: 10000 };
 const bytes = (s) => new TextEncoder().encode(s);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 class Failure extends Error {}
@@ -25,6 +28,15 @@ export function cost(model, input, output) {
 // Cache writes cost a quarter more than plain input. One live call always stays below the reserved two rounds.
 function liveCost(model, usage) {
   return cost(model, Math.min(maxInput, Math.ceil(1.25 * usage?.input_tokens)), usage?.output_tokens);
+}
+// Real use of an answer with search, twice the price when it ran on the fast tier. Without readable numbers: null.
+function webCost(model, response) {
+  const { input_tokens: input, output_tokens: output } = response?.usage ?? {};
+  if (!Number.isSafeInteger(input) || input < 1 || !Number.isSafeInteger(output) || output < 1) return null;
+  const [i, o] = rates.get(model), fast = ['priority', 'fast'].includes(response.service_tier) ? 2 : 1;
+  const searches = (response.output ?? []).filter((item) => item?.type === 'web_search_call').length;
+  const total = Math.ceil(fast * (1.25 * i * input + o * output) / 10) + searches * web.search;
+  return total <= web.amount ? total : null;
 }
 const langs = ['de', 'ar', 'en', 'tr', 'sr', 'ru', 'pl', 'es'];
 const tool = {
@@ -85,12 +97,12 @@ async function fingerprint(key, ctx, message, lang, history) {
   return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
 }
 const personal =
-  /[<>@\p{Cc}\p{Cf}]|https?:|www\.|\p{N}{5}|(?:\p{N}[ .()+/-]*){7}|[a-z0-9]{17}|\b(?:iban|vin|password|passwort|bearer)\b|sk-/iu;
+  /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu;
 // Earlier turns come from the page and are never stored here. They get the same checks as a new question.
 function turns(history) {
   return Array.isArray(history) && history.length <= 6 && history.every((t) =>
     exact(t, ['q', 'a']) && typeof t.q === 'string' && typeof t.a === 'string' && t.q.trim() && t.a.trim() &&
-    bytes(t.q).length <= 4000 && bytes(t.a).length <= maxAnswer && !personal.test(t.q.normalize('NFKC'))
+    bytes(t.q).length <= 4000 && bytes(t.a).length <= 6000 && !personal.test(t.q.normalize('NFKC'))
   );
 }
 function parse(b) {
@@ -127,6 +139,7 @@ async function chat(deps, b, token, signal) {
 
 async function admitted(deps, b, user, signal) {
   const { db, model, key } = deps, mode = deps.live ? 'live' : 'mock';
+  const search = !!deps.live && deps.web === true && model === web.model;
   const ctx = { company: b.company_id, user, id: b.request_id?.toLowerCase() };
   const admission = await db.admit(user, ctx);
   if (admission === 'DISABLED') fail('DISABLED');
@@ -142,8 +155,7 @@ async function admitted(deps, b, user, signal) {
   if (b.action) return { mode, request_id: ctx.id, ...await access() };
   const lease = {
     model,
-    tariff,
-    amount: 2 * cost(model, maxInput, maxOutput),
+    ...(search ? { tariff: web.tariff, amount: web.amount } : { tariff, amount: 2 * cost(model, maxInput, maxOutput) }),
     fingerprint: await fingerprint(key, ctx, b.message, b.lang, b.history),
   };
   signal.throwIfAborted();
@@ -153,21 +165,23 @@ async function admitted(deps, b, user, signal) {
   const reserved = await db.access(ctx, lease, signal);
   if (reserved.code) fail(reserved.code);
   if (reserved.state !== 'new') fail('UNAVAILABLE');
-  let spent = 0, unknown = false, answer;
+  let spent = 0, unknown = false, answer, sources;
   const evidence = [];
   try {
     signal.throwIfAborted();
     if (deps.live) {
-      const body = question(model, b);
+      const body = question(model, b, search, deps.tier);
       unknown = true;
       const response = await Promise.race([deps.live(body, signal), aborted(signal)]);
       if (response?.refused) {
         unknown = false;
         fail('UNAVAILABLE');
       }
-      spent = liveCost(model, response?.usage);
-      unknown = false;
-      answer = text(response);
+      spent = search ? webCost(model, response) : liveCost(model, response?.usage);
+      // Unreadable or above the ceiling: the whole reservation stays charged.
+      unknown = spent === null;
+      if (search) ({ answer, sources } = cited(response));
+      else answer = text(response);
     }
     const respond = deps.respond ?? mock;
     const input = [{ role: 'user', content: b.message }];
@@ -230,28 +244,69 @@ async function admitted(deps, b, user, signal) {
   }
   const { quota, state } = await access();
   if (state !== 'settled' || !answer) fail('UNAVAILABLE');
-  return { mode, request_id: ctx.id, answer, evidence, quota };
+  return { mode, request_id: ctx.id, answer, evidence, quota, ...(sources?.length ? { sources } : {}) };
 }
 // One question with as many earlier turns as fit. Bytes are an upper bound for tokens.
-function question(model, b) {
+function question(model, b, search, tier) {
   const past = [...(b.history ?? [])];
   while (true) {
     const body = {
       model,
       store: false,
-      instructions: instructions(b.lang),
+      instructions: instructions(b.lang, search),
       input: [
         ...past.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]),
         { role: 'user', content: b.message },
       ],
-      reasoning: { effort: 'none' },
-      max_output_tokens: maxOutput,
+      ...(search
+        ? {
+          tools: [{ type: 'web_search', search_context_size: 'low', user_location: { type: 'approximate', country: 'DE' } }],
+          max_tool_calls: web.calls,
+          reasoning: { effort: 'low' },
+          max_output_tokens: web.output,
+        }
+        : { reasoning: { effort: 'none' }, max_output_tokens: maxOutput }),
+      ...(search && tier ? { service_tier: tier } : {}),
     };
     // The margin covers the 1.25 cache rate and the provider's own message markers.
-    if (bytes(JSON.stringify(body)).length <= maxInput * 0.75) return body;
+    if (bytes(JSON.stringify(body)).length <= maxInput * (search ? 1.5 : 0.75)) return body;
     if (!past.length) fail('BAD_REQUEST');
     past.shift();
   }
+}
+// The answer with its citations. Every cited place becomes a number, the page shows the links below the answer.
+function cited(response) {
+  const sources = [], seen = new Map();
+  const output = (response?.output ?? []).map((item) => {
+    if (item?.type !== 'message' || !Array.isArray(item.content)) return item;
+    const content = item.content.map((part) => {
+      if (part?.type !== 'output_text' || typeof part.text !== 'string') return part;
+      let out = part.text;
+      const marks = (part.annotations ?? []).filter((a) =>
+        a?.type === 'url_citation' && /^https:\/\/[^\s"'<>]{4,1900}$/.test(a.url ?? '') &&
+        Number.isSafeInteger(a.start_index) && Number.isSafeInteger(a.end_index) &&
+        a.start_index >= 0 && a.start_index < a.end_index && a.end_index <= part.text.length
+      ).sort((x, y) => x.start_index - y.start_index);
+      const numbers = marks.map((a) => {
+        const url = new URL(a.url);
+        url.searchParams.delete('utm_source');
+        if (!seen.has(url.href)) {
+          seen.set(url.href, sources.length + 1);
+          sources.push({ url: url.href, title: String(a.title || url.hostname).slice(0, 160) });
+        }
+        return seen.get(url.href);
+      });
+      let end = Infinity;
+      for (let i = marks.length - 1; i >= 0; i--) {
+        if (marks[i].end_index > end) continue;
+        out = out.slice(0, marks[i].start_index) + '[' + numbers[i] + ']' + out.slice(marks[i].end_index);
+        end = marks[i].start_index;
+      }
+      return { ...part, text: out };
+    });
+    return { ...item, content };
+  });
+  return { answer: text({ ...response, output }), sources: sources.slice(0, 20) };
 }
 // An answer cut at the length limit is still shown, with a mark. It was paid for.
 function text(response) {
@@ -341,7 +396,7 @@ export function handler(deps) {
       return reply('BAD_REQUEST', 400);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeout ?? 60000);
+    const timer = setTimeout(() => controller.abort(), deps.timeout ?? 100000);
     try {
       const signal = AbortSignal.any([controller.signal, request.signal]);
       const work = read(request, signal).then((b) => chat(deps, b, token, signal));
