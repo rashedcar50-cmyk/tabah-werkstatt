@@ -1257,6 +1257,8 @@ function syncAllCloud(manual){
       ['purchases',loadPurchasesFromCloud], ['inventory',loadInventoryFromCloud], ['expenses',loadExpensesFromCloud],
       ['repairs',loadRepairsFromCloud], ['appointments',loadAppointmentsFromCloud], ['invoices',loadInvoicesFromCloud]
     ].map(([table,load])=>pull(table,load))))
+    // Estimates, journal and remembered articles (js/doc-sync.js): after customers and vehicles, which they name.
+    .then(()=>window.WP?.DocSync ? checked('workshop_docs',()=>window.WP.DocSync.run(true)) : true)
     .then(function(){
       if(!current()) return false;
       const errors=(db.settings.failedPulls ||= {});
