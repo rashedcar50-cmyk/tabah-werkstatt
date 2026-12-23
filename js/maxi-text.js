@@ -136,7 +136,14 @@
       "stepLong": "Das ist zu lang geworden, ich habe angehalten. Bitte in kleineren Schritten sagen.",
       "stepStop": "Angehalten. Weiter wurde nichts gemacht.",
       "stepDone": "Erledigt. Bitte auf dem Bildschirm prüfen.",
-      "stepWish": "Auftrag im Programm"
+      "stepWish": "Auftrag im Programm",
+      "logTitle": "Verlauf",
+      "logNote": "Der Inhaber der Werkstatt kann Gespräche und Fotos 90 Tage lang ansehen.",
+      "logOwner": "Gespräche, Suchen und Fotos aller Mitarbeiter, 90 Tage lang. Bitte sagen Sie es Ihren Mitarbeitern vorher.",
+      "logAll": "Alle Mitarbeiter",
+      "logMore": "Mehr laden",
+      "logEmpty": "Noch keine Gespräche.",
+      "logFail": "Der Verlauf ist gerade nicht erreichbar."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -271,7 +278,14 @@
       "stepLong": "طوّلت كتير ووقفت. قلّي ياها بخطوات أصغر.",
       "stepStop": "وقفت. ما انعمل شي زيادة.",
       "stepDone": "تم. شوف الشاشة وتأكد.",
-      "stepWish": "أمر بالبرنامج"
+      "stepWish": "أمر بالبرنامج",
+      "logTitle": "سجل المحادثات",
+      "logNote": "صاحب الورشة بيقدر يشوف المحادثات والصور لمدة 90 يوم.",
+      "logOwner": "محادثات وبحث وصور كل العمال، محفوظة 90 يوم. خبّر عمالك فيها من قبل.",
+      "logAll": "كل العمال",
+      "logMore": "تحميل المزيد",
+      "logEmpty": "ما في محادثات لسا.",
+      "logFail": "السجل مو متاح هلأ."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -406,7 +420,14 @@
       "stepLong": "This got too long and I stopped. Please say it in smaller steps.",
       "stepStop": "Stopped. Nothing more was done.",
       "stepDone": "Done. Please check on the screen.",
-      "stepWish": "Task in the program"
+      "stepWish": "Task in the program",
+      "logTitle": "History",
+      "logNote": "The workshop owner can see conversations and photos for 90 days.",
+      "logOwner": "Conversations, searches and photos of all staff, kept 90 days. Please tell your staff beforehand.",
+      "logAll": "All staff",
+      "logMore": "Load more",
+      "logEmpty": "No conversations yet.",
+      "logFail": "The history is not available right now."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -541,7 +562,14 @@
       "stepLong": "Çok uzadı ve durdum. Lütfen daha küçük adımlarla söyleyin.",
       "stepStop": "Durdum. Başka bir şey yapılmadı.",
       "stepDone": "Tamam. Lütfen ekrandan kontrol edin.",
-      "stepWish": "Programda görev"
+      "stepWish": "Programda görev",
+      "logTitle": "Geçmiş",
+      "logNote": "Servis sahibi konuşmaları ve fotoğrafları 90 gün boyunca görebilir.",
+      "logOwner": "Tüm çalışanların konuşmaları, aramaları ve fotoğrafları, 90 gün saklanır. Lütfen çalışanlarınıza önceden bildirin.",
+      "logAll": "Tüm çalışanlar",
+      "logMore": "Daha fazla",
+      "logEmpty": "Henüz konuşma yok.",
+      "logFail": "Geçmişe şu anda ulaşılamıyor."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -676,7 +704,14 @@
       "stepLong": "Ovo je predugo, stao sam. Recite u manjim koracima.",
       "stepStop": "Zaustavljeno. Ništa više nije urađeno.",
       "stepDone": "Gotovo. Proverite na ekranu.",
-      "stepWish": "Zadatak u programu"
+      "stepWish": "Zadatak u programu",
+      "logTitle": "Istorija",
+      "logNote": "Vlasnik servisa može da vidi razgovore i fotografije 90 dana.",
+      "logOwner": "Razgovori, pretrage i fotografije svih zaposlenih, 90 dana. Obavestite zaposlene unapred.",
+      "logAll": "Svi zaposleni",
+      "logMore": "Učitaj još",
+      "logEmpty": "Još nema razgovora.",
+      "logFail": "Istorija trenutno nije dostupna."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -811,7 +846,14 @@
       "stepLong": "Получилось слишком долго, я остановился. Скажите меньшими шагами.",
       "stepStop": "Остановлено. Больше ничего не сделано.",
       "stepDone": "Готово. Проверьте на экране.",
-      "stepWish": "Задание в программе"
+      "stepWish": "Задание в программе",
+      "logTitle": "История",
+      "logNote": "Владелец сервиса может видеть разговоры и фото 90 дней.",
+      "logOwner": "Разговоры, поиски и фото всех сотрудников, хранятся 90 дней. Сообщите об этом сотрудникам заранее.",
+      "logAll": "Все сотрудники",
+      "logMore": "Загрузить ещё",
+      "logEmpty": "Разговоров пока нет.",
+      "logFail": "История сейчас недоступна."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -946,7 +988,14 @@
       "stepLong": "To trwało zbyt długo, zatrzymałem się. Podaj mniejsze kroki.",
       "stepStop": "Zatrzymano. Nic więcej nie zrobiono.",
       "stepDone": "Gotowe. Sprawdź na ekranie.",
-      "stepWish": "Zadanie w programie"
+      "stepWish": "Zadanie w programie",
+      "logTitle": "Historia",
+      "logNote": "Właściciel warsztatu może przeglądać rozmowy i zdjęcia przez 90 dni.",
+      "logOwner": "Rozmowy, wyszukiwania i zdjęcia wszystkich pracowników, przez 90 dni. Poinformuj pracowników wcześniej.",
+      "logAll": "Wszyscy pracownicy",
+      "logMore": "Wczytaj więcej",
+      "logEmpty": "Nie ma jeszcze rozmów.",
+      "logFail": "Historia jest teraz niedostępna."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1081,7 +1130,14 @@
       "stepLong": "Se ha alargado demasiado y me he detenido. Dígalo en pasos más pequeños.",
       "stepStop": "Detenido. No se ha hecho nada más.",
       "stepDone": "Hecho. Compruébelo en la pantalla.",
-      "stepWish": "Tarea en el programa"
+      "stepWish": "Tarea en el programa",
+      "logTitle": "Historial",
+      "logNote": "El dueño del taller puede ver las conversaciones y fotos durante 90 días.",
+      "logOwner": "Conversaciones, búsquedas y fotos de todo el personal, durante 90 días. Avise antes a su personal.",
+      "logAll": "Todo el personal",
+      "logMore": "Cargar más",
+      "logEmpty": "Aún no hay conversaciones.",
+      "logFail": "El historial no está disponible ahora."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

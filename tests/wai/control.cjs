@@ -25,9 +25,36 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         globalThis.asked = [];
         // Every table call of the cloud sync answers with nothing.
         const nothing = () => new Proxy(() => {}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: null, error: null }) : () => nothing() });
+        // The history table: a list in memory with the few calls that the page makes.
+        globalThis.history_ = [];
+        const table = () => {
+          let list = [...globalThis.history_].reverse(), one = false;
+          const q = {
+            insert(row) {
+              globalThis.history_.push({ id: 'h' + globalThis.history_.length, at: '2026-12-23T08:00:00Z', user_id: 'u1', user_name: 'Test', sources: [], has_photo: !!row.photo, ...row });
+              return Promise.resolve({ error: null });
+            },
+            select: () => q,
+            eq(k, v) {
+              list = list.filter((x) => x[k] === v);
+              return q;
+            },
+            order: () => q,
+            range(a, b) {
+              list = list.slice(a, b + 1);
+              return q;
+            },
+            maybeSingle() {
+              one = true;
+              return q;
+            },
+            then: (ok) => ok({ data: one ? list[0] : list, error: null }),
+          };
+          return q;
+        };
         const stub = {
-          from: nothing,
-          rpc: nothing,
+          from: (name) => name === 'maxi_log' ? table() : nothing(),
+          rpc: (name) => name === 'wp_staff_directory' ? Promise.resolve({ data: [{ user_id: 'u1', display_name: 'Test' }, { user_id: 'u2', display_name: 'Ali' }] }) : nothing(),
           channel: nothing,
           storage: { from: nothing },
           auth: {
@@ -125,6 +152,27 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.locator('.wai-dockbar button').nth(1).click();
       await page.waitForFunction(() => document.querySelector('#content > .wai') && !document.querySelector('.maxi-dock'));
       assert.ok((await page.locator('.wai-log').innerText()).includes('Das geht nicht.'), 'the conversation is still there');
+      // History for the owner: question, answer, icon with the sources, photo only after a tap, filter by person.
+      await page.evaluate(() => {
+        const row = { company_id: session.company.id, at: '2026-12-22T08:00:00Z', user_id: 'u2', user_name: 'Ali', channel: 'photo', question: 'P0171 suchen', answer: '<b>Falschluft</b>', has_photo: true };
+        globalThis.history_.push({ id: 'p1', ...row, photo: 'data:image/jpeg;base64,/9j/4AAQ', sources: [{ url: 'https://forum.example/a', title: 'Forum' }, { url: 'javascript:1', title: 'x' }] });
+      });
+      const written = await page.evaluate(() => globalThis.history_.filter((x) => x.user_id === 'u1').map((x) => [x.channel, x.question, x.answer]));
+      assert.ok(written.some((x) => x.join('|') === ['work', word.open, 'Fertig.'].join('|')), JSON.stringify(written));
+      const toggle = page.locator('.wai-mode button').nth(2), lines = page.locator('.wai-logrow');
+      await toggle.click();
+      await lines.first().waitFor();
+      assert.equal(await lines.count(), written.length + 1);
+      await page.locator('.wai-plans select').selectOption('u2');
+      await page.waitForFunction(() => document.querySelectorAll('.wai-logrow').length === 1);
+      assert.equal(await page.locator('.wai-logpic').count(), 0);
+      await lines.first().click();
+      await page.locator('.wai-logpic').waitFor({ state: 'attached' });
+      assert.equal(await page.locator('.wai-logbody .wai-a').innerText(), '<b>Falschluft</b>');
+      await page.locator('.wai-logbody .wai-src').click();
+      assert.deepEqual(await page.locator('.wai-logbody a').evaluateAll((l) => l.map((a) => a.href)), ['https://forum.example/a']);
+      await toggle.click();
+      assert.equal(await lines.first().isVisible(), false);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));
