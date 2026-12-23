@@ -281,8 +281,10 @@
     if (!allowed(tool, ctx)) return { type: 'denied', text: p.denied };
     const vehicle = a.vehicleId ? rows('vehicles').find((v) => v.id === a.vehicleId) : null;
     const owner = (v) => rows('customers').find((c) => c.id === v?.customerId)?.name || '';
-    const card = (lines, extra = '') => ({
+    // fields: what the user can correct on the card before saving, [name of the value, label, kind]
+    const card = (lines, extra = '', fields = []) => ({
       type: 'confirm',
+      fields: fields.map(([key, name, kind]) => ({ key, name, kind: kind || 'text', value: a[key] || '' })),
       title: p['t_' + tool],
       lines: lines.filter((l) => l[1] !== '' && l[1] != null).map((l) => l[0] + ': ' + l[1]),
       note: extra,
@@ -298,7 +300,7 @@
         if (!a.name) return ask(p.needName);
         const twin = rows('customers').find((c) => String(c.name || '').trim().toLowerCase() === a.name.toLowerCase() || (digits(a.phone).length >= 6 && digits(c.phone) === digits(a.phone)));
         if (twin) return say(fill(p.exists, [twin.name, twin.phone].filter(Boolean).join(' · ')));
-        return card([[p.customer, a.name], [p.phone, a.phone], ['E-Mail', a.email], [p.address, a.address]]);
+        return card([], '', [['name', p.customer], ['phone', p.phone, 'tel'], ['email', 'E-Mail', 'email'], ['address', p.address]]);
       }
       case 'vehicle_find': {
         const q = plateKey(a.query), hits = vehicle ? [vehicle] : rows('vehicles').filter((v) => q.length >= 2 && (plateKey(v.plate).includes(q) || plateKey(v.make + v.model).includes(q)));
@@ -398,7 +400,7 @@
       case 'customer_create': {
         const c = { id: ctx.newId('c'), companyId: ctx.companyId, type: 'person', salutation: '', name: a.name, contact: a.name, companyName: '', country: 'DE', taxId: '', phone: a.phone || '', email: a.email || '', address: a.address || '', kdNr: ctx.kdNr() };
         ctx.store.add('customers', c, a.name);
-        return done(p.customer + ' ' + a.name);
+        return { ...done(p.customer + ' ' + a.name), customerId: c.id };
       }
       case 'appointment_create': {
         if (!vehicle) return { ok: false, text: p.needVehicle };

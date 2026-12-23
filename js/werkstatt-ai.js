@@ -354,11 +354,34 @@
       const done = await voiceCall({ action: 'end', company_id: company, request_id: id, seconds: Math.round(seconds), lookups }).catch(() => null);
       if (done?.state && setting('maxiCall')?.id === id) keep('maxiCall', null);
     }
-    let noted = 0;
+    let noted = 0, lostAt = 0, retried = 0;
+    const occupied = WP.maxiBusy = () => phone.active() || looking || !!recorder;
     // Memory (owner 23.12.2026): everything of this conversation, before it what was said in earlier ones.
     let earlier = [], lastPaper = null;
     const memo = [];
-    if (uid && WP.MaxiLog?.recent) WP.MaxiLog.recent(company, uid).then((list) => { earlier = list; });
+    const remembering = uid && WP.MaxiLog?.recent
+      ? WP.MaxiLog.recent(company, uid).then(({ lines, rows }) => {
+        earlier = lines;
+        if (current()) before(rows);
+      })
+      : Promise.resolve();
+    // Like every messenger: what was said in the last day stands above the new conversation.
+    let lastTalk = 0;
+    function before(rows) {
+      const day = rows.filter((x) => Date.now() - Date.parse(x.at) < 864e5 && (x.question + x.answer).length > 12).slice(-12);
+      if (!day.length) return;
+      lastTalk = Date.parse(day.at(-1).at);
+      const old = document.createDocumentFragment();
+      add(old, 'small', T('earlierTalk'), 'wai-earlier');
+      for (const x of day) {
+        if (x.question && !x.question.startsWith('⚙️')) add(old, 'div', (x.has_photo ? '📷 ' : '') + x.question, 'wai-q');
+        if (x.answer) fill(add(old, 'div', '', 'wai-a'), x.answer.slice(0, 1200));
+      }
+      add(old, 'small', '— ' + T('newTalk') + ' —', 'wai-earlier');
+      for (const el of old.children) el.dataset.local = '1';
+      log.prepend(old);
+      log.scrollTop = log.scrollHeight;
+    }
     function memory(most) {
       const list = [...earlier, ...memo], out = [];
       let size = 0;
@@ -387,10 +410,18 @@
       if (q.trim() || sources.length) keepEntry({ channel: 'voice', question: q.trim(), answer: a.trim(), sources });
     }
     const phone = WP.MaxiLive.create({
-      greeting: T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)',
+      // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
+      greeting: () => {
+        const recent = memo.length || Date.now() - lastTalk < 18e5, dropped = lostAt && Date.now() - lostAt < 18e5;
+        lostAt = 0;
+        if (!recent) return T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)';
+        return (dropped ? 'The connection was lost and is back. ' : 'The user comes back to the same conversation. ') +
+          'Do not introduce yourself again. Say in one short sentence, in the language of the conversation, what you were just doing together according to MEMORY and go on with it, then listen.';
+      },
       async open(sdp) {
         const old = setting('maxiCall');
         if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups);
+        await remembering;
         const request_id = crypto.randomUUID();
         keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
         const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), sdp, memory: memory(7000) }).catch(() => null);
@@ -441,7 +472,7 @@
           const known = await carryOut(text);
           if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
           const shown = shownSince(mark), card = [...log.children].slice(mark).some((el) => el.matches('.wai-confirm'));
-          keepEntry({ channel: 'work', question: text, answer: shown });
+          keepEntry({ channel: 'work', question: '⚙️ ' + text, answer: shown });
           return (shown ? 'On the screen now:\n' + shown : 'The result is on the screen. It holds records of the workshop that are not sent to you, the user reads them.') +
             (card ? '\nA card is on the screen. Nothing is saved or ordered until the user confirms it there.' : '');
         } finally {
@@ -449,7 +480,23 @@
         }
       },
       onProblem(code) {
-        if (current()) note(T(code === 'lost' ? 'offline' : code));
+        if (!current()) return;
+        if (code !== 'lost') return note(T(code));
+        lostAt = Date.now();
+        // A short gap: call again once by itself. In the background or after a second loss the user taps.
+        if (!document.hidden && navigator.onLine && Date.now() - retried > 120000) {
+          retried = Date.now();
+          note(T('callAgain'));
+          phone.start();
+          buttons();
+          return;
+        }
+        note(T('callLost'));
+        const again = add(log, 'button', '▶️ ' + T('goOn'), 'btn primary');
+        again.onclick = () => {
+          again.remove();
+          if (current() && !phone.active()) begin('talk');
+        };
       },
       onEnd() {
         keepTalk();
@@ -738,7 +785,7 @@
       stop.hidden = false;
       if (!phone.active()) setState('thinking');
       let data = null, problem = sheetNow && !photo ? 'paperFail' : '', cancelled = false;
-      const shown = sheetNow, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: message, answer, sources, photo }));
+      const shown = sheetNow, entry = (answer, sources) => (shown ? copy(shown) : Promise.resolve()).then((photo) => keepEntry({ channel: shown ? 'photo' : 'work', question: (silent ? '⚙️ ' : '') + message, answer, sources, photo }));
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
       const ran = new Set();
       let early = '';
@@ -971,6 +1018,19 @@
     };
     practiceText();
     // Shows a result: an answer, or a card that must be confirmed. Returns what Maxi says during a call.
+    // Values that can be corrected on a card. Enter must not send the message box below.
+    function editable(card, fields) {
+      const values = {};
+      for (const { key, name, kind, value } of fields) {
+        const row = add(card, 'label', name), field = add(row, 'input', '');
+        field.type = kind;
+        field.value = values[key] = value;
+        field.dir = 'auto';
+        field.oninput = () => { values[key] = field.value.trim(); };
+        field.onkeydown = (e) => e.key === 'Enter' && e.preventDefault();
+      }
+      return values;
+    }
     function present(result) {
       if (result.type !== 'confirm') {
         note(result.text);
@@ -987,6 +1047,7 @@
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', result.title);
       for (const line of result.lines) add(card, 'div', line);
+      const values = editable(card, result.fields || []);
       if (result.note) add(card, 'small', result.note);
       add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + (isLive ? '' : ' · ' + T('localNote')));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
@@ -997,8 +1058,14 @@
       };
       yes.onclick = () => {
         if (!current()) return;
+        const action = { ...result.action, args: { ...result.action.args, ...values } };
+        if (values.name === '') return card.querySelector('input')?.focus();
         yes.disabled = true;
-        finish(acts.apply(result.action, actionCtx()).text);
+        const done = acts.apply(action, actionCtx());
+        finish(done.text);
+        if (done.ok && done.customerId && setting('maxiPractice') === false && typeof W.editCustomer === 'function') {
+          add(log, 'button', '✏️ ' + T('edit'), 'btn ghost').onclick = () => W.editCustomer(done.customerId);
+        }
       };
       no.onclick = () => finish(T('cancelled'));
       return result.title + ' ' + T('confirmScreen');
@@ -1010,7 +1077,8 @@
       const result = intent && acts.plan(intent, ctx);
       if (!result) return false;
       // Nothing found on this device: the assistant knows the conversation and answers, instead of "nothing found".
-      if (isLive && !fixed && WP.MaxiLog && acts.empty(result, lang)) return false;
+      // The same when the message leaves something out: it may have been said before.
+      if (isLive && !fixed && WP.MaxiLog && (result.type === 'ask' || acts.empty(result, lang))) return false;
       // "My car has a fault" is no search. Without a hit the assistant answers, a number plate stays on the device.
       if (isLive && intent.tool === 'vehicle_find' && acts.empty(result, lang) && !/\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}/u.test(message)) return false;
       flush();
@@ -1084,13 +1152,8 @@
       if (d.customer) add(card, 'div', T('knownCustomer') + ': ' + d.customer.name + (f.address ? ' · ' + f.address : ''));
       else {
         // A new customer can be corrected before saving.
-        add(card, 'div', T('newCustomer') + ':');
-        for (const key of ['owner_name', 'address']) {
-          const field = add(card, 'input', '');
-          field.value = f[key] || '';
-          field.setAttribute('aria-label', key === 'address' ? 'Adresse' : T('newCustomer'));
-          field.oninput = () => { f[key] = field.value.trim(); };
-        }
+        const values = editable(card, [{ key: 'owner_name', name: T('newCustomer'), kind: 'text', value: f.owner_name || '' }, { key: 'address', name: T('address'), kind: 'text', value: f.address || '' }]);
+        card.addEventListener('input', () => Object.assign(f, values));
       }
       add(card, 'div', T(d.vehicle ? 'knownVehicle' : 'newVehicle'));
       add(card, 'div', [f.license_plate, f.brand, f.model, f.first_registration].filter(Boolean).map(ltr).join(' · '));
@@ -1318,6 +1381,7 @@
     observer.observe(document.getElementById('app') || root, { childList: true, subtree: true });
     function close() {
       if (active) keepTalk();
+      if (WP.maxiBusy === occupied) WP.maxiBusy = null;
       active = false;
       halted = true;
       giveUp?.();

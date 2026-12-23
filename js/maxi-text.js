@@ -144,7 +144,14 @@
       "logMore": "Mehr laden",
       "logEmpty": "Noch keine Gespräche.",
       "logFail": "Der Verlauf ist gerade nicht erreichbar.",
-      "partsPickOne": "Welches Teil? Bitte zuerst suchen und dann eine Marke oder Nummer nennen."
+      "partsPickOne": "Welches Teil? Bitte zuerst suchen und dann eine Marke oder Nummer nennen.",
+      "edit": "Bearbeiten",
+      "address": "Adresse",
+      "earlierTalk": "Früheres Gespräch",
+      "newTalk": "jetzt",
+      "callAgain": "Die Verbindung war weg, ich rufe wieder an …",
+      "callLost": "Die Verbindung ist abgebrochen. Ich weiß noch, wo wir waren.",
+      "goOn": "Gespräch fortsetzen"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -287,7 +294,14 @@
       "logMore": "تحميل المزيد",
       "logEmpty": "ما في محادثات لسا.",
       "logFail": "السجل مو متاح هلأ.",
-      "partsPickOne": "أي قطعة؟ خلينا ندوّر أول، وبعدها قلّي الماركة أو الرقم."
+      "partsPickOne": "أي قطعة؟ خلينا ندوّر أول، وبعدها قلّي الماركة أو الرقم.",
+      "edit": "تعديل",
+      "address": "العنوان",
+      "earlierTalk": "المحادثة السابقة",
+      "newTalk": "هلأ",
+      "callAgain": "انقطع الاتصال، عم رجّعه …",
+      "callLost": "انقطع الاتصال. بتذكّر وين وصلنا.",
+      "goOn": "كمّل المحادثة"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -430,7 +444,14 @@
       "logMore": "Load more",
       "logEmpty": "No conversations yet.",
       "logFail": "The history is not available right now.",
-      "partsPickOne": "Which part? Search first, then name a brand or number."
+      "partsPickOne": "Which part? Search first, then name a brand or number.",
+      "edit": "Edit",
+      "address": "Address",
+      "earlierTalk": "Earlier conversation",
+      "newTalk": "now",
+      "callAgain": "The connection dropped, calling again …",
+      "callLost": "The connection was lost. I still know where we were.",
+      "goOn": "Continue the conversation"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -573,7 +594,14 @@
       "logMore": "Daha fazla",
       "logEmpty": "Henüz konuşma yok.",
       "logFail": "Geçmişe şu anda ulaşılamıyor.",
-      "partsPickOne": "Hangi parça? Önce arayın, sonra marka veya numara söyleyin."
+      "partsPickOne": "Hangi parça? Önce arayın, sonra marka veya numara söyleyin.",
+      "edit": "Düzenle",
+      "address": "Adres",
+      "earlierTalk": "Önceki görüşme",
+      "newTalk": "şimdi",
+      "callAgain": "Bağlantı koptu, yeniden arıyorum …",
+      "callLost": "Bağlantı kesildi. Nerede kaldığımızı biliyorum.",
+      "goOn": "Görüşmeye devam et"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -716,7 +744,14 @@
       "logMore": "Učitaj još",
       "logEmpty": "Još nema razgovora.",
       "logFail": "Istorija trenutno nije dostupna.",
-      "partsPickOne": "Koji deo? Prvo potražite, pa recite marku ili broj."
+      "partsPickOne": "Koji deo? Prvo potražite, pa recite marku ili broj.",
+      "edit": "Izmeni",
+      "address": "Adresa",
+      "earlierTalk": "Raniji razgovor",
+      "newTalk": "sada",
+      "callAgain": "Veza je pukla, zovem ponovo …",
+      "callLost": "Veza je prekinuta. Znam gde smo stali.",
+      "goOn": "Nastavi razgovor"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -859,7 +894,14 @@
       "logMore": "Загрузить ещё",
       "logEmpty": "Разговоров пока нет.",
       "logFail": "История сейчас недоступна.",
-      "partsPickOne": "Какая деталь? Сначала найдите её, затем назовите марку или номер."
+      "partsPickOne": "Какая деталь? Сначала найдите её, затем назовите марку или номер.",
+      "edit": "Изменить",
+      "address": "Адрес",
+      "earlierTalk": "Прошлый разговор",
+      "newTalk": "сейчас",
+      "callAgain": "Связь прервалась, перезваниваю …",
+      "callLost": "Связь прервалась. Я помню, на чём мы остановились.",
+      "goOn": "Продолжить разговор"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1002,7 +1044,14 @@
       "logMore": "Wczytaj więcej",
       "logEmpty": "Nie ma jeszcze rozmów.",
       "logFail": "Historia jest teraz niedostępna.",
-      "partsPickOne": "Która część? Najpierw wyszukaj, potem podaj markę lub numer."
+      "partsPickOne": "Która część? Najpierw wyszukaj, potem podaj markę lub numer.",
+      "edit": "Edytuj",
+      "address": "Adres",
+      "earlierTalk": "Wcześniejsza rozmowa",
+      "newTalk": "teraz",
+      "callAgain": "Połączenie przerwane, dzwonię ponownie …",
+      "callLost": "Połączenie zostało przerwane. Pamiętam, gdzie skończyliśmy.",
+      "goOn": "Kontynuuj rozmowę"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1145,7 +1194,14 @@
       "logMore": "Cargar más",
       "logEmpty": "Aún no hay conversaciones.",
       "logFail": "El historial no está disponible ahora.",
-      "partsPickOne": "¿Qué pieza? Busque primero y luego diga la marca o el número."
+      "partsPickOne": "¿Qué pieza? Busque primero y luego diga la marca o el número.",
+      "edit": "Editar",
+      "address": "Dirección",
+      "earlierTalk": "Conversación anterior",
+      "newTalk": "ahora",
+      "callAgain": "Se cortó la conexión, vuelvo a llamar …",
+      "callLost": "Se perdió la conexión. Recuerdo dónde estábamos.",
+      "goOn": "Continuar la conversación"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

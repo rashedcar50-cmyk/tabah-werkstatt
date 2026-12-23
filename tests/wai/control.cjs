@@ -220,6 +220,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.evaluate(() => goPage('werkstattai'));
       await page.waitForFunction(() => document.querySelector('#content > .wai')?.textContent.includes('OpenAI'));
       assert.equal(await page.locator('.wai-part').count(), 0, 'a new conversation');
+      await page.locator('.wai-earlier').first().waitFor();
+      assert.match(await page.locator('.wai-log').innerText(), /Meyle\./, 'the earlier conversation stands above');
       await say(lang === 'ar' ? 'شو كان رقم المفتاح لهديك السيارة؟' : 'Wie war die Schlüsselnummer?', { answer: '8252 472' });
       await page.waitForFunction(() => asked.length === 1);
       await idle();
@@ -233,6 +235,51 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => asked.length === 1);
       await idle();
       assert.deepEqual(await page.evaluate(async () => [(await WP.MaxiLog.find(session.company.id, 'u1', 'Kennzeichen')).length > 0, (await WP.MaxiLog.photo(session.company.id, 'u1'))?.type]), [true, 'image/jpeg']);
+      // A new customer can be corrected on the card, and is opened for editing afterwards. Enter sends nothing.
+      await say(lang === 'ar' ? 'ضيف هالزبون' : 'Leg den Kunden an', { answer: 'Bitte prüfen.', commands: ['Neuer Kunde: Karl Kart, Adresse Weg 2, 20095 Hamburg'] });
+      const newCard = page.locator('.wai-confirm').last();
+      await newCard.locator('input').first().waitFor();
+      await idle();
+      await newCard.locator('input').nth(0).fill('Karl Karte');
+      await newCard.locator('input').nth(1).fill('0170 123');
+      await newCard.locator('input').nth(1).press('Enter');
+      assert.equal(await page.evaluate(() => asked.length), 1);
+      await newCard.locator('button').first().click();
+      assert.deepEqual(await page.evaluate(() => (({ name, phone, address }) => [name, phone, address])(db.customers.at(-1))), ['Karl Karte', '0170 123', 'Weg 2, 20095 Hamburg']);
+      await page.locator('.wai-log button', { hasText: '✏️' }).last().click();
+      await page.locator('#modalRoot .modal').waitFor();
+      assert.ok((await page.locator('#modalRoot input').evaluateAll((l) => l.map((i) => i.value))).includes('0170 123'));
+      await page.evaluate(() => closeModal());
+      // Customer and vehicle saved together: one row for the customer (it was two on 23.12.2026).
+      assert.deepEqual(await page.evaluate(async () => {
+        const keep = supabaseClient.from, seen = [];
+        supabaseClient.from = (name) => {
+          let kind = 'read';
+          const q = new Proxy({}, { get: (_, k) => k === 'then'
+            ? (ok) => setTimeout(() => ok({ data: kind === 'insert' ? { id: seen.length + 900 } : [], error: null }), 40)
+            : (...a) => {
+              if (k === 'insert' || k === 'update') seen.push(name + ' ' + (kind = k) + (name === 'vehicles' ? ' ' + a[0].customer_id : ''));
+              return q;
+            } });
+          return q;
+        };
+        await WP.ScheinWizard.executeSave({ form: { owner_name: 'Doppel', license_plate: 'RZ-D 1', vin: 'WVWZZZ1KZ6W000009' }, vehicleDecision: { mode: 'new' }, customerDecision: { mode: 'new' } });
+        await new Promise((r) => setTimeout(r, 500));
+        supabaseClient.from = keep;
+        return seen.filter((x) => /^(customers|vehicles) insert/.test(x));
+      }), ['customers insert', 'vehicles insert 901']);
+      // The app asks for a newer version when it comes to the front. While something is written it only offers it.
+      assert.equal(await page.evaluate(async () => {
+        const keep = globalThis.fetch;
+        globalThis.fetch = (url) => String(url).includes('check=') ? Promise.resolve(new Response("const CACHE='baymeister-v9.9.9';")) : keep(url);
+        document.querySelector('.wai textarea').value = 'halb geschrieben';
+        await WP.Update.check(true);
+        globalThis.fetch = keep;
+        const bar = document.querySelector('.update-bar');
+        bar?.remove();
+        document.querySelector('.wai textarea').value = '';
+        return !!bar && WP.Update.busy() === !!document.querySelector('.maxi-dock, .wai-confirm button:not([hidden])');
+      }), true);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));
