@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 39);
+  assert.equal(files.length, 40);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -258,6 +258,7 @@ try {
   // Without pg_cron nothing is scheduled and nothing fails.
   await setup.unsafe(await migration('0038_maxi_schedule'));
   await setup.unsafe(await migration('0039_workshop_docs'));
+  await setup.unsafe(await migration('0040_account_prefs'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -269,7 +270,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0039 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0040 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -903,12 +904,20 @@ try {
       assert.deepEqual(seen, [...(estimates ? ['estimates'] : []), ...(journal ? ['journal'] : [])], now);
     }
     await sql`update public.company_memberships set role=${role} where company_id='a' and user_id=${actor}`;
+    // 0040: the own settings, for every member, readable by nobody else, not even the owner of the workshop.
+    await sql`update public.company_memberships set role='mechanic' where company_id='a' and user_id=${actor}`;
+    await put(actor, 'prefs', actor, { uiLang: 'ar' });
+    await assert.rejects(put(actor, 'prefs', people[1], {}), (e) => e.code === '42501');
+    await assert.rejects(put(stranger, 'prefs', stranger, {}), (e) => e.code === '42501');
+    assert.deepEqual((await as(actor, (tx) => tx`select kind from public.workshop_docs`)).map((r) => r.kind), ['prefs']);
+    await sql`update public.company_memberships set role=${role} where company_id='a' and user_id=${actor}`;
+    assert.equal((await as(people[1], (tx) => tx`select count(*)::int as n from public.workshop_docs where kind='prefs'`))[0].n, 0);
     await assert.rejects(sql.begin(async (tx) => {
       await tx`set local role anon`;
       await tx`select * from public.workshop_docs`;
     }), (e) => e.code === '42501');
     await sql`truncate public.workshop_docs`;
-    console.log('0039 documents: members by role, strangers and anon out, server clock, no hard delete OK');
+    console.log('0039 documents and 0040 own settings: members by role, strangers and anon out, server clock, no hard delete OK');
   }
   // 0035: own entries only, the owner sees and removes all of the own workshop, nobody writes for someone else.
   {

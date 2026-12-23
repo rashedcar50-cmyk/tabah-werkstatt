@@ -88,6 +88,20 @@ module.exports=async function(assert, root){
   server.fail=false;
   await both();
   assert(B.db.estimates.some(e=>e.id==='e3'), 'DS: sent with the next round');
+  // The person's own settings follow the account, the mute button and a running call stay with the device.
+  const P1=device('laptop2'), P2=device('phone2');
+  for(const d of [P1,P2]){ vm.runInContext('session.authId="u-1"',d); d.applied=0; d.applyUiLang=()=>{ d.applied++; }; }
+  Object.assign(P1.db.settings,{uiLang:'ar',font:18,maxiFace:'mann',maxiPractice:false,maxiMuted:true,maxiCall:{id:'x'},searchSites:[{name:'A',url:'https://a.example/?q={q}'}]});
+  Object.assign(P2.db.settings,{uiLang:'ar',font:18,maxiFace:'mann',maxiPractice:false,searchSites:[{name:'A',url:'https://a.example/?q={q}'}]});
+  await P1.WP.DocSync.run(true); await P2.WP.DocSync.run(true);
+  P1.db.settings.uiLang='de'; P1.db.settings.font=20; P1.db.settings.maxiFace='frau';
+  await P1.WP.DocSync.run(true); await P2.WP.DocSync.run(true);
+  const sentPrefs=server.rows.get('w|prefs|u-1').data;
+  assert(P2.db.settings.uiLang==='de' && P2.db.settings.font===20 && P2.db.settings.maxiFace==='frau' && P2.applied===1 && P2.drawn>0, 'DS: language, font and Maxi\'s face set on one device arrive on the other and are applied');
+  assert(!('maxiMuted' in sentPrefs) && !('maxiCall' in sentPrefs) && P2.db.settings.maxiMuted===undefined && !('_prefs' in P1.db) && !('_prefs' in P2.db), 'DS: mute and a running call stay with the device, nothing temporary is stored');
+  const other=device('colleague'); vm.runInContext('session.authId="u-2"',other); other.db.settings.uiLang='tr';
+  await other.WP.DocSync.run(true); await P1.WP.DocSync.run(true);
+  assert(P1.db.settings.uiLang==='de' && server.rows.get('w|prefs|u-2').data.uiLang==='tr', 'DS: every person has their own settings');
   assert(/checked\('workshop_docs',\(\)=>window\.WP\.DocSync\.run\(true\)\)/.test(fs.readFileSync(path.join(root,'js/cloud.js'),'utf8')), 'DS: part of every sync pass');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };
