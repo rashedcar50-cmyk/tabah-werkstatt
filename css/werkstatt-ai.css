@@ -453,6 +453,8 @@
   inset-inline: .5rem;
   bottom: calc(4.6rem + env(safe-area-inset-bottom));
   max-width: 34rem;
+  max-height: calc(100dvh - 6rem - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+  overflow-y: auto;
   margin-inline: auto;
   border: 1px solid var(--line);
   border-radius: 1.1rem;
@@ -467,6 +469,8 @@
   grid-template-columns: 1fr auto;
   align-items: center;
 }
+/* The room kept for the large picture belongs to the full page only (owner's iPhone, 23.12.2026). */
+#maxiDock .wai:is(.wai-open, .wai-docked) { padding-bottom: .6rem; }
 #maxiDock .wai > :not(label, footer) { grid-column: 1 / -1; }
 #maxiDock .wai-voice { flex-wrap: nowrap; overflow-x: auto; }
 #maxiDock .wai-voice .btn { flex: none; font-size: .86rem; }

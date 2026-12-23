@@ -184,7 +184,10 @@
         begun = Date.now();
         limit = answer.seconds || limit;
         await mine.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-        timer = setTimeout(stop, limit * 1000);
+        timer = setTimeout(() => {
+          o.onProblem('callTime');
+          stop();
+        }, limit * 1000);
         alive();
       } catch {
         if (!still()) return;
