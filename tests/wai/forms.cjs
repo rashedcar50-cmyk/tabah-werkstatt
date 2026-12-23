@@ -92,6 +92,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.ok(oldSheet.includes('1.523,80') && oldSheet.toUpperCase().includes('ERSATZTEILE') && /Kostenvoranschlag/.test(oldSheet), 'old estimate prints');
       await page.locator('#evpClose').click();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'estimate list fits 390px');
+      // The buttons of a row stand side by side on a phone, the row is one button high.
+      const acts = await page.evaluate(() => { const b = [...document.querySelector('#content .row-acts').children].map((x) => x.getBoundingClientRect()); return [b.length, new Set(b.map((r) => Math.round(r.top))).size, Math.round(document.querySelector('#content tbody tr').getBoundingClientRect().height)]; });
+      assert.ok(acts[0] === 4 && acts[1] === 1 && acts[2] < 90, 'buttons in one line: ' + acts);
       // Stock: the head names the part, a minimum of 0 does not warn at 1, a new part keeps 12,50 and its minimum 0.
       await page.evaluate(() => goPage('inventory'));
       const head = await page.locator('#content table thead').innerText();
