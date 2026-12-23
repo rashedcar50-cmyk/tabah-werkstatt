@@ -120,6 +120,8 @@ const fs = require('node:fs');
                 globalThis.voiceCalls = [...(globalThis.voiceCalls ?? []), b];
                 return b.action === 'start'
                   ? { data: { request_id: b.request_id, sdp: 'v=0 answer', seconds: 600 } }
+                  : b.action === 'look'
+                  ? { data: globalThis.lookAnswer }
                   : { data: b.action === 'end' ? { state: 'settled' } : { text: 'Radlager vorne links macht Geräusche' } };
               }
               if (name !== 'werkstatt-ai' || headers.Authorization !== 'Bearer synthetic') throw Error();
@@ -142,6 +144,7 @@ const fs = require('node:fs');
       await page.addScriptTag({ path: 'js/maxi-text.js' });
       await page.addScriptTag({ path: 'js/maxi-voice.js' });
       await page.addScriptTag({ path: 'js/maxi-live.js' });
+      await page.addScriptTag({ path: 'js/maxi-control.js' });
       await page.addScriptTag({ path: 'js/maxi-plans.js' });
       await page.addScriptTag({ path: 'js/teile-katalog.js' });
       await page.addScriptTag({ path: 'js/maxi-teile.js' });
@@ -374,7 +377,7 @@ const fs = require('node:fs');
       await state('idle');
       assert.equal(await page.evaluate(() => globalThis.recs.at(-1).on), false);
       // Pictures and documents open inside the page, other file types are refused.
-      const files = page.locator('.wai input[type=file]');
+      const files = page.locator('.wai input[type=file]:not([capture])');
       await files.setInputFiles({
         name: 'tester.png',
         mimeType: 'image/png',
@@ -451,7 +454,8 @@ const fs = require('node:fs');
       // ---- Packages: the rules in a simulation, nothing sent, nothing stored ----
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plan').count(), 3);
-      assert.ok((await page.locator('.wai-plan').nth(1).innerText()).includes('24,99 €') && (await page.locator('.wai-plan').nth(1).innerText()).includes('29,74 €'));
+      const priced = (await page.locator('.wai-plan').nth(1).innerText()).replace(/\p{Cf}/gu, '');
+      assert.ok(priced.includes('24,99 € netto') && !priced.includes('29,74'), priced);
       await page.locator('.wai-plan button').first().click();
       assert.ok((await page.locator('.wai-plan').last().innerText()).includes('2027-01-22'));
       for (let i = 0; i < 6; i++) await page.locator('.wai-plan').last().locator('button').click();
@@ -461,6 +465,7 @@ const fs = require('node:fs');
       assert.equal(await page.evaluate(() => calls.length), start[0]);
       await page.locator('.wai-mode button').nth(1).click();
       assert.equal(await page.locator('.wai-plans').isVisible(), false);
+      await page.locator('.wai-sheet').click();
       // ---- Phones: line breaks and invisible marks must not block a message, Enter sends (owner's iPhone) ----
       {
         await page.evaluate(() => { globalThis.mode = 'live'; globalThis.answerText = 'Radlager prüfen.'; });
@@ -487,6 +492,8 @@ const fs = require('node:fs');
         assert.ok(asked.includes('P0401') && asked.includes('VW Golf') && asked.includes('ruckelt im Leerlauf') && !/HH|AB|123/.test(asked), asked);
         await page.waitForFunction(() => document.querySelectorAll('.wai-refs a').length === 2);
         assert.deepEqual(await page.locator('output a').evaluateAll((l) => l.map((a) => a.href)), ['https://forum.example/a', 'https://www.youtube.com/watch?v=x']);
+        assert.equal(await page.locator('.wai-refs a').last().isVisible(), false, 'only a small icon until it is tapped');
+        await page.locator('.wai-src').last().click();
         assert.ok((await page.locator('.wai-refs a').last().innerText()).includes('▶'));
         assert.ok((await page.locator('.wai-log').innerText()).includes('P0401'));
         await page.evaluate(() => { globalThis.answerSources = undefined; });
@@ -529,8 +536,10 @@ const fs = require('node:fs');
         });
         const talkButton = page.locator('.wai button').filter({ hasText: /💬|Gespräch beenden|إنهاء المحادثة/ });
         await talkButton.click();
-        await page.locator('.wai-consent button, .wai .btn.primary').filter({ hasText: /Einverstanden|Zustimmen|موافق/ }).first().click();
         await page.waitForFunction(() => globalThis.live.answer === 'v=0 answer');
+        assert.ok(await page.locator('.wai-stage').isVisible(), 'the large picture opens with the call');
+        await page.locator('.wai-stage button').nth(1).click();
+        assert.equal(await page.locator('.wai').getAttribute('data-state'), 'thinking', 'closing the picture does not end the call');
         assert.deepEqual(await page.evaluate(() => (({ action, company_id, face, sdp }) => [action, company_id, face, sdp])(voiceCalls[0])), ['start', 'a', await page.evaluate(() => WP.maxiFace()), 'v=0 offer']);
         await page.evaluate(() => {
           event({ type: 'session.started', session: { id: 's' } });
@@ -551,6 +560,21 @@ const fs = require('node:fs');
         const back = await page.evaluate(() => JSON.stringify(live.sent));
         assert.ok(back.includes('"call_id":"k1"') && !/0160|Max(?!i)|Muster/.test(back), 'no customer data goes back to the provider');
         assert.equal(await page.locator('.wai-refs a').last().getAttribute('href'), 'https://forum.example/b');
+        // A photo during the conversation: Maxi hears of it, acts on it through "Foto:" and gets the answer back.
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+        const camera = page.locator('.wai input[capture]'), sheet = page.locator('.wai-sheet');
+        await camera.setInputFiles({ name: 'karte.png', mimeType: 'image/png', buffer: png });
+        assert.ok(await sheet.isVisible());
+        assert.equal(await page.evaluate(() => live.sent.at(-1).type), 'session.thinking.append');
+        const cardsBefore = await page.locator('.wai-confirm').count();
+        await page.evaluate(() => {
+          globalThis.lookAnswer = { answer: 'Visitenkarte von Karl Karte.', commands: ['Neuer Kunde: Karl Karte, Tel. 0170 9998887, Mail karl@example.org, Adresse Weg 2, 20095 Hamburg'], sources: [] };
+          event({ type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'function_call', name: 'workshop_command', call_id: 'k2', arguments: JSON.stringify({ command: 'Foto: Kunden anlegen' }) } } });
+        });
+        await page.waitForFunction(() => JSON.stringify(live.sent).includes('Visitenkarte von Karl'));
+        assert.equal(await page.locator('.wai-confirm').count(), cardsBefore + 1);
+        assert.match(await page.locator('.wai-confirm').last().innerText(), /karl@example\.org[^]*Weg 2, 20095 Hamburg/);
+        assert.deepEqual(await page.evaluate(() => { const c = voiceCalls.pop(); return [c.action, c.message, c.file.type, voiceCalls.length]; }), ['look', 'Kunden anlegen', 'image/jpeg', 1]);
         await page.evaluate(() => event({ type: 'session.usage.updated', usage: { seconds: 42 } }));
         await talkButton.click();
         await page.evaluate(() => event({ type: 'session.closed', usage: { seconds: 43 } }));
@@ -572,6 +596,34 @@ const fs = require('node:fs');
         await dictateButton.click();
         await page.waitForFunction(() => document.querySelector('.wai textarea').value.includes('Radlager vorne links'));
         assert.deepEqual(await page.evaluate(() => [voiceCalls[2].action, voiceCalls[2].file.type]), ['dictate', 'audio/mp4']);
+        assert.equal(await page.evaluate(() => calls.length), at + 4);
+        // Typed: every message is about the photo until it is put away. A receipt opens the program's own form with it.
+        await page.evaluate(() => {
+          globalThis.opened = [];
+          globalThis.scanExpenseDocument = (f) => opened.push(['expense', f.name]);
+          globalThis.scanPurchaseDocument = (f) => opened.push(['purchase', f.name]);
+          globalThis.lookAnswer = { answer: 'Tankbeleg.', commands: ['Beleg als Ausgabe erfassen'], sources: [] };
+        });
+        const ask = async (text) => {
+          const n = await page.evaluate(() => voiceCalls.length);
+          await input.fill(text);
+          await send.click();
+          await page.waitForFunction((n) => voiceCalls.length === n + 1 && !document.querySelector('.wai footer button[type=submit], .wai button[type=submit]')?.disabled, n);
+        };
+        await camera.setInputFiles({ name: 'beleg.png', mimeType: 'image/png', buffer: png });
+        await ask('Max@example.org سجله');
+        assert.deepEqual(await page.evaluate(() => opened), [], 'practice mode opens no form');
+        await page.locator('.wai-mode button').first().click();
+        await ask('سجله');
+        await page.evaluate(() => { lookAnswer = { answer: 'Rechnung.', commands: ['Lieferantenrechnung erfassen'], sources: [] }; });
+        await ask('وهي كمان');
+        assert.deepEqual(await page.evaluate(() => opened), [['expense', 'beleg.png'], ['purchase', 'beleg.png']]);
+        await page.evaluate(() => { lookAnswer = { problem: 'unavailable' }; });
+        await ask('x');
+        assert.ok(!/KI-Anbieter|مزود/.test(await page.locator('.wai-confirm').last().innerText()), 'no wrong promise on a card from a photo');
+        await page.locator('.wai-mode button').first().click();
+        await sheet.click();
+        assert.equal(await sheet.isVisible(), false);
         assert.equal(await page.evaluate(() => calls.length), at + 4);
         await input.fill('');
         await page.evaluate(() => {
@@ -615,6 +667,7 @@ const fs = require('node:fs');
         assert.deepEqual([await page.locator('.wai-confirm').count(), await page.evaluate(() => saves.length)], [cards, 1]);
         await page.locator('.wai-mode button').first().click();
         await page.evaluate(() => { delete WP.maxiPaper; delete WP.ScheinWizard; });
+        await page.locator('.wai-sheet').click();
         assert.equal(await page.evaluate(() => calls.length), start[0], 'the paper never went to the AI function');
       }
       // ---- Parts by chat: Teiltool only, one offer per brand, a card to confirm, then the order ----

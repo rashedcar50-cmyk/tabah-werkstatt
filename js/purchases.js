@@ -339,7 +339,8 @@ function compressImageForOCR(file, maxSide=1280, quality=0.72){
   });
 }
 
-async function scanPurchaseDocument(){
+// ready: a photo taken elsewhere (Maxi). It is read at once, the user checks and saves here.
+async function scanPurchaseDocument(ready){
   // حالة مؤقتة للفترة بين الرفع والحفظ
   let pendingFile = null;
   let pendingPreviewUrl = null;
@@ -495,6 +496,8 @@ async function scanPurchaseDocument(){
       fileInput.files = dt.files;
       setPreviewFromFile(file);
     });
+
+    if(ready instanceof Blob){ setPreviewFromFile(ready); setTimeout(()=>{ if(btnRead.isConnected) btnRead.click(); },0); }
 
     // قراءة سريعة: OCR فقط بدون رفع
     btnRead.onclick = async ()=>{

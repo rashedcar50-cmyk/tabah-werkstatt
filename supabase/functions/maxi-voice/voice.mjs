@@ -1,9 +1,14 @@
 // Maxi's voice (owner 23.12.2026: everything from OpenAI). Two services behind one door:
 //  * a live conversation (GPT-Live over WebRTC): the page sends its connection offer, this function opens the session
 //    with the secret key and returns the answer. Sound then flows between the browser and OpenAI, never through here;
-//  * dictation: one recording is turned into text.
+//  * dictation: one recording is turned into text;
+//  * a look (act.mjs): a photo of any paper or the program's own screen with an instruction. The answer names commands
+//    and steps, the page carries them out (owner 23.12.2026).
 // Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards.
 import { instructions } from '../werkstatt-ai/provider.mjs';
+import { command, cost, dataUrl, look, question, seen, text } from './act.mjs';
+
+export { command, look };
 
 export const live = { model: 'gpt-live-1.2', tariff: 'voice-2026-12-23-v1', amount: 600000, minute: 50000, lookup: 35000, seconds: 600 };
 export const dictation = { model: 'gpt-transcribe', tariff: 'dictation-2026-12-23-v1', amount: 10000, minute: 4500, seconds: 120 };
@@ -20,24 +25,10 @@ const speech = (lang, face) =>
     'Speak the language the user speaks, whatever it is, and switch when the user switches. Start in ' + langs[lang] + '. With Arabic speakers use natural Levantine (Syrian) dialect, never stiff written Arabic. In Arabic refer to yourself ' + (face === 'mann' ? 'in the masculine' : 'in the feminine') + '. German part names and codes may stay German.',
     'Talk like an experienced, friendly workshop colleague: short sentences, one thought at a time, no lists read aloud, no filler. Let the user interrupt you. If you did not understand, ask briefly.',
     'Workshops are noisy. Ignore background noise and talk that is not meant for you.',
-    'Your backend can search the web for faults, trouble codes, test and repair steps, and can run commands in the workshop program: customers, vehicles, appointments, repair orders, estimates, invoices, stock, reports, ordering parts from Teiltool. Hand these over at once and say in a few words that you are looking.',
+    'Your backend can search the web for faults, trouble codes, test and repair steps, and can run commands in the workshop program: customers, vehicles, appointments, repair orders, estimates, invoices, stock, reports, ordering parts from Teiltool. It can also read a photo of any paper that the user takes with the camera button and act on it, and operate every other part of the program: open pages, change, delete, print or send things. Hand these over at once and say in a few words that you are looking.',
     'Results of program commands appear on the screen of the user. You do not see them, so never read out or invent names, numbers, amounts or prices. Anything that saves, invoices or orders shows a card that the user must confirm on the screen. Say so, never claim it is done.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
   ].join('\n');
-export const command = {
-  type: 'function',
-  name: 'workshop_command',
-  description: [
-    'Runs one command in the workshop program on the screen of the user. Write it in German in exactly one of these forms and fill in what the user said:',
-    'Kunde: NAME | Neuer Kunde: NAME, Tel. NUMMER | Fahrzeug KENNZEICHEN | Termine heute | Termine JJJJ-MM-TT',
-    'Neuer Termin JJJJ-MM-TT HH:MM für KENNZEICHEN: GRUND | offene Aufträge | Neuer Auftrag für KENNZEICHEN: BESCHWERDE | Auftrag KENNZEICHEN ist fertig',
-    'Angebot erstellen für KENNZEICHEN Teile 120 Arbeit 80 | offene Rechnungen | Rechnung erstellen für KENNZEICHEN | Lager: TEIL | Lager niedriger Bestand | Bericht Monat',
-    'Ich brauche Bremsen vorne für KENNZEICHEN (order parts from Teiltool, also other parts and "hinten") | Fahrzeugschein: Kunde und Fahrzeug anlegen (after the user attached a photo of the registration paper)',
-    'Ask the user first when a needed name, plate, date or time is missing. The answer only says what is on the screen now.',
-  ].join('\n'),
-  parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false },
-  strict: true,
-};
 export const session = (lang, face) => ({
   model: live.model,
   instructions: speech(lang, face),
@@ -56,13 +47,16 @@ export const session = (lang, face) => ({
     },
   },
 });
-function text(value, max) {
-  return typeof value === 'string' && value.length > 0 && value.length <= max;
+function turns(history) {
+  return Array.isArray(history) && history.length <= 4 && history.every((t) => text(t?.q, 2000) && text(t?.a, 2000) && Object.keys(t).length === 2);
 }
 function checked(b) {
   if (!b || !/^[A-Za-z0-9_-]{1,64}$/.test(b.company_id ?? '') || !uuid.test(b.request_id ?? '')) fail('BAD_REQUEST');
   const ok = b.action === 'start'
     ? Object.hasOwn(langs, b.lang) && Object.hasOwn(voices, b.face) && text(b.sdp, 30000) && b.sdp.startsWith('v=0')
+    : b.action === 'look'
+    ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) &&
+      (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
     : b.action === 'end'
     ? Number.isFinite(b.seconds) && b.seconds >= 0 && Number.isSafeInteger(b.lookups) && b.lookups >= 0
     : b.action === 'dictate' && Object.hasOwn(langs, b.lang) && Number.isFinite(b.seconds) && b.seconds > 0 && b.seconds <= dictation.seconds + 5 &&
@@ -76,7 +70,7 @@ async function read(request) {
   try {
     if (/^multipart\/form-data/i.test(type)) {
       const f = await request.formData();
-      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file') };
+      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), history: JSON.parse(f.get('history') || '[]') };
     }
     if (/^application\/json/i.test(type)) return await request.json();
   } catch { /* below */ }
@@ -103,7 +97,7 @@ async function serve(deps, request, token) {
     const admission = await db.admit(user, ctx);
     if (admission === 'DISABLED') fail('DISABLED');
     if (admission !== true) fail('LIMIT');
-    const kind = b.action === 'start' ? live : dictation;
+    const kind = { start: live, dictate: dictation, look }[b.action];
     const reserved = await db.access(ctx, {
       model: kind.model,
       tariff: kind.tariff,
@@ -117,6 +111,8 @@ async function serve(deps, request, token) {
     try {
       const response = b.action === 'start'
         ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
+        : b.action === 'look'
+        ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));
       if (![200, 201].includes(response.status)) {
         const why = await response.json().catch(() => null);
@@ -129,6 +125,10 @@ async function serve(deps, request, token) {
         if (!text(data?.transport?.sdp, 60000)) fail('UNAVAILABLE');
         open = true;
         return { request_id: ctx.id, sdp: data.transport.sdp, seconds: live.seconds };
+      }
+      if (b.action === 'look') {
+        spent = cost(data);
+        return { request_id: ctx.id, ...(seen(data) ?? fail('UNAVAILABLE')) };
       }
       const seconds = Math.min(dictation.seconds + 5, Math.max(b.seconds, Number(data?.usage?.seconds) || 0));
       spent = Math.min(kind.amount, Math.ceil(seconds * kind.minute / 60));

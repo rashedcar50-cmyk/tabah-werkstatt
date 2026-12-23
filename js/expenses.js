@@ -191,7 +191,8 @@ function expenseModal(existing){
   $('#xTotal').oninput=show; $('#xRate').onchange=show; show();
   const saveOriginal=bindOriginal('expense',existing);
 }
-   async function scanExpenseDocument(){
+   // ready: a photo taken elsewhere (Maxi). The user still checks and saves here.
+   async function scanExpenseDocument(ready){
 modal(t('scanExp'),`
 <div class="field">
 <label>${t('pickSchein')}</label>
@@ -206,7 +207,7 @@ ${waBtn("#doc")}
 <div id="expenseStatus" class="hint"></div>
 </div>
 `,async()=>{
-let f=$('#doc').files[0];
+let f=ready instanceof Blob?ready:$('#doc').files[0];
 if(!f)return toast(t('pickScheinFirst'));
 try{ f=await WP.pdfToImage(f); }catch(e){ return toast(t('ocrFail')); }
 
@@ -285,6 +286,7 @@ toast(e.message||t('errorGeneric'));
 $('#msave').disabled=false;
 }
 },t('readAdd2'));
-if($('#pickExp')) $('#pickExp').onclick=()=>$('#doc').click();
+if(ready instanceof Blob){ const img=$('#expenseImg'); if(img){ img.src=URL.createObjectURL(ready); img.onload=()=>URL.revokeObjectURL(img.src); img.classList.remove('hidden'); } }
+if($('#pickExp')) $('#pickExp').onclick=()=>{ ready=null; $('#doc').click(); };
 if($('#pickExpWa')) $('#pickExpWa').onclick=()=>pickWhatsApp('#doc');
 }

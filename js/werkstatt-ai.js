@@ -31,8 +31,10 @@
     if (WP.features.werkstattAI !== true || !roleCan('werkstattai')) return;
     const owner = session, company = owner.company.id, uid = owner.authId, sb = W.supabaseClient;
     const ui = db.settings.uiLang, lang = WP.MaxiText[ui] ? ui : 'de';
+    // Free questions with contact, bank or vehicle numbers stay on this device.
+    const PRIVATE = /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu;
     const T = (key) => WP.MaxiText[lang][key] || WP.MaxiText.de[key];
-    const speech = WP.MaxiVoice;
+    const speech = WP.MaxiVoice, control = WP.MaxiControl;
     const root = document.getElementById('content');
     const page = document.createElement('form');
     page.className = 'wai';
@@ -127,10 +129,20 @@
     const safe = (list) => (Array.isArray(list) ? list : []).filter((x) => /^https:\/\/[^\s"'<>]+$/.test(x?.url || '')).slice(0, 20);
     function sourceList(box, sources) {
       box.replaceChildren();
-      if (sources.length) add(box, 'strong', T('sources'));
+      if (!sources.length) return;
+      // A small icon, the list opens by a tap (owner 23.12.2026).
+      const show = add(box, 'button', '🌐 ' + sources.length, 'wai-src'), list = add(box, 'div', '');
+      show.setAttribute('aria-label', T('sources'));
+      show.title = T('sources');
+      show.setAttribute('aria-expanded', 'false');
+      list.hidden = true;
+      show.onclick = () => {
+        list.hidden = !list.hidden;
+        show.setAttribute('aria-expanded', String(!list.hidden));
+      };
       sources.forEach((s, i) => {
         const host = new URL(s.url).hostname.replace(/^www\./, '');
-        const link = add(box, 'a', '[' + (i + 1) + '] ' + (/(^|\.)(youtube\.com|youtu\.be|vimeo\.com)$/.test(host) ? '▶ ' : '') + String(s.title || host) + ' · ' + host);
+        const link = add(list, 'a', '[' + (i + 1) + '] ' + (/(^|\.)(youtube\.com|youtu\.be|vimeo\.com)$/.test(host) ? '▶ ' : '') + String(s.title || host) + ' · ' + host);
         link.href = s.url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
@@ -188,11 +200,19 @@
     const mute = add(voiceRow, 'button', '', 'btn ghost');
     const reconnect = add(voiceRow, 'button', T('reconnect'), 'btn ghost');
     reconnect.hidden = true;
+    const shoot = add(voiceRow, 'button', T('camera'), 'btn ghost');
+    const snap = add(voiceRow, 'input', '');
+    snap.type = 'file';
+    snap.accept = 'image/*';
+    snap.setAttribute('capture', 'environment');
+    snap.hidden = true;
     const clip = add(voiceRow, 'button', T('attach'), 'btn ghost');
     const file = add(voiceRow, 'input', '');
     file.type = 'file';
     file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain';
     file.hidden = true;
+    const sheet = add(page, 'button', T('paperHere'), 'wai-sheet');
+    sheet.hidden = true;
     const status = add(page, 'p', '');
     status.setAttribute('role', 'status');
     // The large picture, its small form at the bottom of the screen, and a viewer for pictures of the conversation.
@@ -279,6 +299,7 @@
       stateText.textContent = stageState.textContent = s === 'idle' ? '' : T(s);
       reconnect.hidden = s !== 'lost';
     }
+    let paper = null;
     let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
     function note(text, sources) {
@@ -365,7 +386,16 @@
       onCommand(text) {
         if (!current()) return 'The page was closed. Nothing was changed.';
         const cards = log.querySelectorAll('.wai-confirm').length;
-        const known = paperFlow(text) || partsFlow(text) || command(text);
+        const photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
+        if (photo) {
+          if (!paper && /foto/i.test(photo[1])) return 'There is no photo yet. Ask the user to tap the camera button.';
+          bubble = null;
+          return look(photo[2], true).then((answer) => {
+            bubble = null;
+            return answer ? answer.slice(0, 1800) + '\nAny cards or forms for this are on the screen now and wait for the confirmation of the user.' : 'That did not work. The screen says why.';
+          });
+        }
+        const known = carryOut(text);
         bubble = null;
         if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
         return log.querySelectorAll('.wai-confirm').length > cards
@@ -409,13 +439,14 @@
     // Most browsers recognise speech at their maker. The user agrees once, unless the device does it itself.
     async function begin(kind) {
       if (!current()) return;
-      if (isLive ? setting('maxiVoiceOk') !== true : setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
+      // Through OpenAI there is no extra question (owner 23.12.2026): the line above the chat and the privacy page say it.
+      if (!isLive && setting('maxiSpeechOk') !== true && !(await speech.onDevice(lang))) {
         if (!current()) return;
         consent.replaceChildren();
         consent.hidden = false;
-        add(consent, 'p', T(isLive ? 'consentAi' : 'consent'));
+        add(consent, 'p', T('consent'));
         add(consent, 'button', T('agree'), 'btn primary').onclick = () => {
-          keep(isLive ? 'maxiVoiceOk' : 'maxiSpeechOk', true);
+          keep('maxiSpeechOk', true);
           consent.hidden = true;
           consent.replaceChildren();
           begin(kind);
@@ -432,6 +463,7 @@
         if (kind === 'dictate') return record();
         if (!pending) flush();
         const call = phone.start();
+        if (!beside) view('big'); // at once, the user closes it or leaves it (owner 23.12.2026)
         buttons();
         return call;
       }
@@ -515,11 +547,19 @@
     reconnect.onclick = () => voice.reconnect();
     // Pictures and documents of the conversation. They stay on this device and open inside the page.
     clip.onclick = () => file.click();
-    file.onchange = () => {
-      const f = file.files[0];
-      file.value = '';
-      if (!f || !current()) return;
-      if (f.size > 15e6 || !file.accept.split(',').includes(f.type)) {
+    // Phones open their own camera, computers the camera window of the program.
+    shoot.onclick = () => {
+      if (typeof W.openCameraForPurchase === 'function' && !W.matchMedia?.('(pointer: coarse)').matches) {
+        W.openCameraForPurchase((f) => current() && take(f));
+      } else snap.click();
+    };
+    file.onchange = snap.onchange = (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f && current()) take(f);
+    };
+    function take(f) {
+      if (f.size > 15e6 || !(f.type.startsWith('image/') || file.accept.split(',').includes(f.type))) {
         note(T('attachBad'));
         return;
       }
@@ -540,10 +580,160 @@
         doc.target = '_blank';
         doc.rel = 'noopener';
       }
+      if (isLive && f.type !== 'text/plain') {
+        // Any paper: it stays with the conversation until the next one or until the user puts it away.
+        paper = f;
+        sheet.hidden = false;
+        note(T('paperAsk'));
+        phone.tell('The user has just taken a photo of a paper. To read it or to act on it use workshop_command with "Foto: " and the instruction of the user. If the user has not said what to do, ask.');
+        return;
+      }
       note(T('attachNote'));
       offerScan(f);
       if (f.type !== 'text/plain') offerSchein(f);
+    }
+    sheet.onclick = () => {
+      paper = null;
+      sheet.hidden = true;
     };
+    async function small(f) {
+      const picture = await createImageBitmap(f.type === 'application/pdf' ? await WP.pdfToImage(f) : f, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, 2000 / Math.max(picture.width, picture.height)), canvas = document.createElement('canvas');
+      canvas.width = Math.round(picture.width * scale);
+      canvas.height = Math.round(picture.height * scale);
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      picture.close();
+      return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+    }
+    // Maxi beside any page of the program: the same conversation, small, at the bottom of the screen.
+    let beside = null;
+    const dockBar = add(page, 'div', '', 'wai-dockbar');
+    const dockName = add(dockBar, 'strong', 'Maxi'), dockFold = add(dockBar, 'button', '▾'), dockBig = add(dockBar, 'button', '⤢'), dockEnd = add(dockBar, 'button', '✕');
+    dockName.dir = 'ltr';
+    dockFold.setAttribute('aria-label', T('fold'));
+    dockBig.setAttribute('aria-label', T('bigView'));
+    dockEnd.setAttribute('aria-label', T('endDock'));
+    dockFold.onclick = () => {
+      dockFold.textContent = beside?.classList.toggle('maxi-folded') ? '▴' : '▾';
+    };
+    dockBig.onclick = () => W.goPage('werkstattai');
+    dockEnd.onclick = () => close();
+    function leave() {
+      if (beside) return;
+      beside = document.createElement('div');
+      beside.id = 'maxiDock';
+      beside.className = 'maxi-dock';
+      document.body.append(beside);
+      beside.append(page);
+      document.body.classList.add('maxi-beside');
+      log.scrollTop = log.scrollHeight;
+    }
+    function comeBack() {
+      beside?.remove();
+      beside = null;
+      document.body.classList.remove('maxi-beside');
+    }
+    // A step that saves, deletes, sends or pays. The tap itself presses the button, so printing and windows open.
+    function askStep(label, act) {
+      if (setting('maxiPractice') !== false) {
+        note(T('stepPractice'));
+        return Promise.resolve(null);
+      }
+      return new Promise((done) => {
+        const card = add(log, 'div', '', 'wai-confirm');
+        add(card, 'strong', T('stepAsk'));
+        add(card, 'div', label);
+        const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+        const end = (result) => {
+          yes.remove();
+          no.remove();
+          giveUp = null;
+          done(result);
+        };
+        giveUp = () => end(false);
+        yes.onclick = () => end(current() ? act() : false);
+        no.onclick = () => end(false);
+        log.scrollTop = log.scrollHeight;
+      });
+    }
+    // Shows the photo or the program (labels only) with the user's words to the model. It answers and names commands
+    // or steps. Commands run like typed ones, steps on the open page, until the wish is done.
+    let looking = false, halted = false, giveUp = null;
+    async function look(message, silent) {
+      if (looking) return null;
+      looking = true;
+      halted = false;
+      if (!pending) flush();
+      if (!silent) add(log, 'div', message, 'wai-q');
+      const wait = add(log, 'div', T(paper ? 'paperReading' : 'stepWork'), 'wai-a'), done = [], photo = paper && await small(paper).catch(() => null);
+      send.disabled = true;
+      stop.hidden = false;
+      if (!phone.active()) setState('thinking');
+      let data = null, problem = paper && !photo ? 'paperFail' : '', cancelled = false;
+      const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
+      for (let round = 0; round < 10 && !problem && !halted; round++) {
+        data = null;
+        try {
+          const body = new FormData();
+          const parts = { action: 'look', company_id: company, request_id: crypto.randomUUID(), lang, message: message.slice(0, 1500), history: JSON.stringify(past), screen: control.screen(), done: done.join('\n').slice(-5900) };
+          for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
+          if (photo) body.set('file', photo, 'papier.jpg');
+          data = await voiceCall(body);
+        } catch { /* below */ }
+        if (!current()) return null;
+        if (!Array.isArray(data?.commands)) {
+          problem = data?.problem || (photo ? 'paperFail' : 'unavailable');
+          break;
+        }
+        const steps = data.steps || [];
+        let failed = false;
+        for (const s of steps) {
+          if (halted) break;
+          log.append(wait);
+          const r = await control.step(s, { leave, ask: askStep }).catch(() => ({ ok: false, text: 'failed' }));
+          if (!current()) return null;
+          done.push([s.do, s.target, s.row, s.do === 'fill' || s.do === 'choose' ? '= ' + s.value.slice(0, 80) : '', '->', r.ok ? 'ok' : 'FAILED:', r.text].filter(Boolean).join(' '));
+          if (r.stop) cancelled = halted = true;
+          if (!r.ok) {
+            failed = true;
+            break;
+          }
+        }
+        if (!steps.length || (!data.more && !failed)) break;
+        if (round === 9) problem = 'stepLong';
+      }
+      looking = false;
+      wait.remove();
+      controls();
+      if (!phone.active()) setState('idle');
+      if (halted) problem = 'stepStop';
+      if (problem) {
+        note(T(problem));
+        return cancelled ? 'The user did not confirm. Nothing more was done.' : null;
+      }
+      const text = data.answer || T('stepDone');
+      note(text, safe(data.sources));
+      turns.push({ q: PRIVATE.test(message) ? T('stepWish') : message.slice(0, 900), a: text.slice(0, 900) });
+      for (const command of data.commands) carryOut(command);
+      log.scrollTop = log.scrollHeight;
+      return text;
+    }
+    // One command in a fixed form, from the photo or from the conversation.
+    function carryOut(text) {
+      const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
+      if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
+      if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text);
+      if (!receipt && !bill) return paperFlow(text) || partsFlow(text) || command(text);
+      const open = receipt ? W.scanExpenseDocument : W.scanPurchaseDocument, section = receipt ? 'expenses' : 'purchases';
+      if (!paper || typeof open !== 'function') return false;
+      if (call('canEdit') !== true || roleCan(section) !== true) note(T('denied'));
+      else if (setting('maxiPractice') !== false) note(T('scheinPractice'));
+      else open(paper);
+      return true;
+    }
     buttons();
     // ---- Packages (js/maxi-plans.js): the rules in a simulation, kept in memory. No purchase, nothing on the server ----
     // In Arabic text amounts and dates keep their left-to-right order.
@@ -557,7 +747,7 @@
       for (const name of packs.order) {
         const p = packs.plans[name], row = add(plansBox, 'div', '', 'wai-plan');
         add(row, 'strong', 'Maxi ' + name[0].toUpperCase() + name.slice(1));
-        add(row, 'span', money(p.net) + ' ' + T('net') + ' · ' + money(packs.gross(p.net)) + ' ' + T('gross') + ' · ' + T('perMonth'));
+        add(row, 'span', money(p.net) + ' netto · ' + T('perMonth'));
         add(row, 'span', [[p.messages, 'messages'], [p.dictation, 'dictation'], [p.images, 'images'], [p.live, 'liveMin']]
           .filter(([n]) => n).map(([n, key]) => n + ' ' + T(key)).join(' · '));
         add(row, 'button', T(pack && pack.plan === name ? 'renew' : 'choose'), 'btn ghost').onclick = () => {
@@ -683,7 +873,7 @@
       add(card, 'strong', result.title);
       for (const line of result.lines) add(card, 'div', line);
       if (result.note) add(card, 'small', result.note);
-      add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + ' · ' + T('localNote'));
+      add(card, 'small', T(setting('maxiPractice') !== false ? 'practiceOn' : 'practiceOff') + (isLive ? '' : ' · ' + T('localNote')));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
       const finish = (text) => {
         yes.remove();
@@ -749,9 +939,9 @@
     // Registration paper (owner 23.12.2026): the program's own scan wizard reads it, the user checks the fields,
     // then customer and vehicle are saved with the usual matching. The vehicle is remembered for the next wish.
     let lastVehicle = null, wanted = null;
-    let paper = null;
     function offerSchein(f) {
       paper = f;
+      sheet.hidden = false;
       if (WP.OCR?.read || WP.maxiPaper) note(T('scheinHint'));
     }
     const readPaper = async (f) => WP.maxiPaper ? WP.maxiPaper(f) : WP.OCR.read(WP.pdfToImage ? await WP.pdfToImage(f) : f);
@@ -791,6 +981,7 @@
         const saved = await WP.ScheinWizard.executeSave({ form: f, vehicleDecision: d.vehicleDecision, customerDecision: d.customerDecision });
         lastVehicle = saved.vehicle.id;
         paper = null;
+        sheet.hidden = true;
         done(T('scheinDone') + ' ' + [saved.customer.name, saved.vehicle.plate, saved.vehicle.make, saved.vehicle.model].filter(Boolean).join(' · '));
       };
       no.onclick = () => done(T('cancelled'));
@@ -928,7 +1119,7 @@
     const turns = []; // earlier turns of this page, memory only
     const same = () =>
       active && session === owner && owner.authId === uid &&
-      owner.company?.id === company && owner.page === 'werkstattai' && WP.features.werkstattAI === true &&
+      owner.company?.id === company && (beside || owner.page === 'werkstattai') && WP.features.werkstattAI === true &&
       roleCan('werkstattai') === true;
     const current = () => page.isConnected && same();
     const offline = T('offline'), unavailable = T('unavailable'), unclear = T('unclear'), invalid = T('invalid');
@@ -938,13 +1129,18 @@
       if (voice.mode() === 'talk') voice.speak(text);
     };
     function controls() {
-      stop.hidden = !controller;
+      stop.hidden = !controller && !looking;
       retry.textContent = T(canRetry ? 'resend' : 'check');
       retry.hidden = !!controller || (!pending && status.textContent !== unavailable);
-      send.disabled = !!controller || !!pending || !navigator.onLine;
+      send.disabled = !!controller || looking || !!pending || !navigator.onLine;
       input.disabled = !!pending;
     }
     function cancel() {
+      if (looking) {
+        halted = true;
+        giveUp?.();
+        return;
+      }
       const running = !!controller;
       controller?.abort();
       controller = null;
@@ -973,6 +1169,9 @@
     observer.observe(document.getElementById('app') || root, { childList: true, subtree: true });
     function close() {
       active = false;
+      halted = true;
+      giveUp?.();
+      comeBack();
       controller?.abort();
       controller = null;
       pending = null;
@@ -989,7 +1188,8 @@
       bubble = null;
       for (const url of urls.splice(0)) URL.revokeObjectURL(url);
       // No text, picture or callback stays behind on logout or workshop change.
-      page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = null;
+      page.onsubmit = page.onkeydown = input.onkeydown = file.onchange = snap.onchange = null;
+      paper = null;
       for (const el of page.querySelectorAll('*')) {
         el.onclick = el.onpointerdown = el.onpointermove = el.onpointerup = el.onpointercancel = null;
         if ('value' in el) el.value = '';
@@ -1025,6 +1225,7 @@
     const attach = (draw) => {
       if (!same() || db.settings.uiLang !== ui) return false;
       if (draw) {
+        comeBack();
         document.getElementById('content').replaceChildren(page);
         bind();
       }
@@ -1121,15 +1322,33 @@
       // Phones add line breaks and invisible direction marks (dictation, Arabic keyboards). They are not personal
       // data and must not block the message (owner's iPhone, 23.12.2026).
       const message = input.value.replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}+/gu, '').replace(/ {2,}/g, ' ').trim();
+      // With a photo at hand every message is about it, except the plate that Maxi has just asked for.
+      if (isLive && paper && message && wanted && partsFlow(message)) return true;
+      // "Register customer and vehicle" needs no second look: the program reads the registration paper itself.
+      if (isLive && paper && /schein|zulassung|استمار|(?=[^]*(?:kunde|customer|زبون|عميل))(?=[^]*(?:fahrzeug|auto\b|vehicle|car\b|سيار))/i.test(message) &&
+        !/rechnung|beleg|invoice|receipt|فاتور|إيصال|وصل/i.test(message) && paperFlow(message)) return true;
+      if (isLive && paper) {
+        if (looking || !navigator.onLine) return false;
+        input.value = base = '';
+        look(message || T('paperWhat'));
+        return true;
+      }
+      // Operating the program: "open", "change", "print" at once, "show" and "create" when no quick command knows them.
+      const able = isLive && message && control && !/\b[PBCU][0-3][\dA-F]{3}\b/i.test(message);
+      const operate = () => {
+        if (looking || !navigator.onLine) return false;
+        input.value = base = '';
+        look(message);
+        return true;
+      };
+      if (able && control.first(message)) return operate();
       if (message && (paperFlow(message) || partsFlow(message) || command(message))) return true;
-      return ask(message);
+      return able && (beside || control.later(message)) ? operate() : ask(message);
     }
     function ask(message) {
       if (!navigator.onLine) return false;
       if (
-        !message ||
-        /[\p{Cc}\p{Cf}]|\S@\S|https?:|www\.|(?:\p{N}[ .()+/-]*){9}|[a-z0-9]{17}|\b(?:iban|password|passwort|bearer)\b|sk-/iu
-          .test(message.normalize('NFKC'))
+        !message || PRIVATE.test(message.normalize('NFKC'))
       ) {
         status.textContent = invalid;
         return false;

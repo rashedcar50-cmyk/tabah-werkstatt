@@ -10,7 +10,7 @@ export function edge(env: (key: string) => string | undefined, send = fetch) {
     enabled: env('WAI_MODE') === 'live' && env('WAI_VOICE') !== 'off' && !!config && /^sk-[A-Za-z0-9_-]{20,}$/.test(secret),
     origin: env('WAI_ORIGIN'),
     defer: (work: Promise<unknown>) => runtime?.waitUntil(work),
-    call: (path: string, body: BodyInit, type?: string) =>
+    call: (path: string, body: BodyInit, type?: string, wait = 40000) =>
       send('https://api.openai.com/v1/' + path, {
         method: 'POST',
         redirect: 'error',
@@ -18,7 +18,7 @@ export function edge(env: (key: string) => string | undefined, send = fetch) {
         cache: 'no-store',
         headers: { Authorization: 'Bearer ' + secret, ...(type ? { 'content-type': type } : {}) },
         body,
-        signal: AbortSignal.timeout(40000),
+        signal: AbortSignal.timeout(wait),
       }),
     ...(config ? transport(config, send) : {}),
   });
