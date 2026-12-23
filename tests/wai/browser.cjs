@@ -649,14 +649,19 @@ const fs = require('node:fs');
         await say(lang === 'ar' ? 'سجّل الزبون والسيارة' : 'Kunde und Fahrzeug anlegen');
         const paperCard = page.locator('.wai-confirm').last();
         await paperCard.waitFor();
-        const shown = await paperCard.innerText();
-        assert.ok(shown.includes('Erika Beispiel') && shown.includes('RZ-EB 77') && shown.includes('WVWZZZ1KZ6W000001') && shown.includes('0603') && shown.includes('BJM'), shown);
+        const shown = await paperCard.innerText() + (await paperCard.locator('input').evaluateAll((l) => l.map((i) => i.value))).join(' ');
+        assert.ok(shown.includes('Musterweg 1') && shown.includes('Erika Beispiel') && shown.includes('RZ-EB 77') && shown.includes('WVWZZZ1KZ6W000001') && shown.includes('0603') && shown.includes('BJM'), shown);
         await paperCard.locator('button').first().click();
         assert.equal(await page.evaluate(() => saves.length), 0, 'practice mode saves nothing');
         await page.locator('.wai-mode button').first().click();
-        await say(lang === 'ar' ? 'سجّل الزبون والسيارة' : 'Kunde und Fahrzeug anlegen');
-        await page.locator('.wai-confirm').last().locator('button').first().click();
+        // The name can be given in words and corrected on the card.
+        await say('Fahrzeugschein: Kunde und Fahrzeug anlegen, Name RZ-EB 77');
+        const named = page.locator('.wai-confirm').last();
+        await page.waitForFunction(() => [...document.querySelectorAll('.wai-confirm input')].some((i) => i.value === 'RZ-EB 77'));
+        await named.locator('input').last().fill('Neuer Weg 5');
+        await named.locator('button').first().click();
         await page.waitForFunction(() => saves.length === 1);
+        assert.deepEqual(await page.evaluate(() => [saves[0].form.owner_name, saves[0].form.address]), ['RZ-EB 77', 'Neuer Weg 5']);
         assert.deepEqual(await page.evaluate(() => [saves[0].vehicleDecision, saves[0].customerDecision, saves[0].form.tsn]), [{ mode: 'new' }, { mode: 'new' }, 'BJM']);
         // A paper nobody can read: Maxi says so and saves nothing.
         await files.setInputFiles({ name: 'leer.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });

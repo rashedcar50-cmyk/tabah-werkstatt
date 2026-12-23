@@ -379,7 +379,7 @@
     // What a command put on the screen, as text: part offers, papers, answers. Not the spoken bubbles, and not records of
     // customers, invoices or appointments that the program looked up: those stay on this device.
     const shownSince = (mark) => [...log.children].slice(mark).filter((el) => !el.dataset.spoken && !el.dataset.local && !el.matches('.wai-q, .wai-flag, .wai-pic'))
-      .map((el) => (el.innerText || '').replace(/\s*\n\s*/g, ' · ').trim()).filter(Boolean).join('\n').slice(0, 3500);
+      .map((el) => [el.innerText || '', ...[...el.querySelectorAll('input')].map((i) => i.value)].join('\n').replace(/\s*\n\s*/g, ' · ').trim()).filter(Boolean).join('\n').slice(0, 3500);
     let said = { q: '', a: '', sources: [] }, spokenAt = { user: 0, maxi: 0 }, bubbles = {};
     function keepTalk() {
       const { q, a, sources } = said;
@@ -722,6 +722,12 @@
     let looking = false, halted = false, giveUp = null;
     async function look(message, silent, again) {
       if (looking) return null;
+      if (again && !paper && !lastPaper && WP.MaxiLog?.photo) {
+        looking = true;
+        lastPaper = await WP.MaxiLog.photo(company, uid);
+        looking = false;
+        if (!current()) return null;
+      }
       const sheetNow = paper || (again ? lastPaper : null);
       looking = true;
       halted = false;
@@ -1058,7 +1064,7 @@
       if (WP.OCR?.read || WP.maxiPaper) note(T('scheinHint'));
     }
     const readPaper = async (f) => WP.maxiPaper ? WP.maxiPaper(f) : WP.OCR.read(WP.pdfToImage ? await WP.pdfToImage(f) : f);
-    async function registerPaper() {
+    async function registerPaper(name) {
       const wait = add(log, 'div', T('scheinReading'), 'wai-a'), papers = WP.MaxiSchein;
       let f = null;
       try {
@@ -1070,10 +1076,22 @@
         note(T('scheinFail'));
         return aloud(T('scheinFail'));
       }
+      // "Take the plate as the name": the user's word counts more than a name in the shadow of a photo.
+      if (name) f.owner_name = name;
       const d = papers.decide(f, live('customers'), live('vehicles'), WP.ScheinEngine);
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', T('scheinAsk'));
-      add(card, 'div', (d.customer ? T('knownCustomer') + ': ' + d.customer.name : T('newCustomer') + ': ' + (f.owner_name || '–')) + (f.address ? ' · ' + f.address : ''));
+      if (d.customer) add(card, 'div', T('knownCustomer') + ': ' + d.customer.name + (f.address ? ' · ' + f.address : ''));
+      else {
+        // A new customer can be corrected before saving.
+        add(card, 'div', T('newCustomer') + ':');
+        for (const key of ['owner_name', 'address']) {
+          const field = add(card, 'input', '');
+          field.value = f[key] || '';
+          field.setAttribute('aria-label', key === 'address' ? 'Adresse' : T('newCustomer'));
+          field.oninput = () => { f[key] = field.value.trim(); };
+        }
+      }
       add(card, 'div', T(d.vehicle ? 'knownVehicle' : 'newVehicle'));
       add(card, 'div', [f.license_plate, f.brand, f.model, f.first_registration].filter(Boolean).map(ltr).join(' · '));
       add(card, 'div', ltr(['VIN ' + (f.vin || '–'), 'HSN/TSN ' + (f.hsn || '–') + '/' + (f.tsn || '–')].join(' · ')));
@@ -1119,7 +1137,7 @@
         if (!current()) return true;
         if (!f) return none();
         paper = lastPaper = f;
-        return registerPaper().then(() => true);
+        return registerPaper(message.match(/\bname\s*:?\s+([^,;\n]{2,80})\s*$/i)?.[1]).then(() => true);
       };
       if (paper || lastPaper) return go(paper || lastPaper);
       // The paper sent in an earlier conversation.
@@ -1230,6 +1248,8 @@
       if (!shop || !WP.Katalog || roleCan('ttKatalog') !== true) return false;
       const want = shop.wish(message) || (wanted && shop.vehicleIn(message, live('vehicles')) ? wanted : null);
       if (!want) return false;
+      // "For the same car" is something the assistant knows from the conversation. Only a plate decides at once.
+      if (isLive && WP.MaxiLog && !relayed && !shop.vehicleIn(message, live('vehicles'))) return false;
       const vehicle = shop.vehicleIn(message, live('vehicles')) || shop.carIn(message) || live('vehicles').find((v) => v.id === lastVehicle);
       flush();
       if (!relayed) add(log, 'div', message, 'wai-q');
@@ -1470,7 +1490,7 @@
         if (looking || !navigator.onLine) return false;
         input.value = base = '';
         // "What stood on the photo?" shows the last photo again.
-        look(message, false, /\bfoto|\bphoto|\bbild|fahrzeugschein|صور|الورق|ورقة/i.test(message));
+        look(message, false, /\bfoto|\bphoto|\bbild|fahrzeugschein|صور|ورق/i.test(message));
         return true;
       };
       if (able && control.first(message)) return operate();

@@ -498,3 +498,13 @@
 #maxiDock.maxi-folded .wai > :not(.wai-dockbar) { display: none !important; }
 body.maxi-beside #content,
 body.maxi-beside .modal-back { padding-bottom: 55vh; }
+
+:is(#content, #maxiDock) .wai .wai-confirm input {
+  width: 100%;
+  padding: .45rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
