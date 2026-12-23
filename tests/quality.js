@@ -1,0 +1,181 @@
+// Regression tests for the quality review of 23.12.2026 (Codex, version 1.78.56). Synthetic rows only.
+// Each block names the finding it guards. Called from run.js with its assert().
+const fs=require('fs'), vm=require('vm'), path=require('path');
+module.exports=async function(assert, root){
+  const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+  const fn=(src,name)=>{ const m=src.match(new RegExp('(?:async )?function '+name+'\\([^)]*\\)\\{[\\s\\S]*?\\n\\}')); return m?m[0]:''; };
+  const line=(src,name)=>{ const m=src.match(new RegExp('^function '+name+'\\(.*$','m')); return m?m[0]:''; };
+  const print=read('js/invoice-print.js');
+  const money={console};
+  vm.createContext(money);
+  vm.runInContext([fn(print,'kmNum'),fn(print,'latNum'),fn(print,'computeInvoiceTotals'),fn(print,'taxRate'),line(print,'lineSum'),line(print,'isLaborLine'),line(print,'invoiceCalcExact')].join('\n').replace(/^window\..*$/gm,''),money);
+
+  // 3, 6: amounts as typed in Germany.
+  {
+    const cases=[['1.200,50',1200.5],['100,50',100.5],['1,200.50',1200.5],['12.5',12.5],['1.125',1.125],['١٠٠٫٥',100.5],['2.345.678,90',2345678.9],['50',50],['',0],['x',0],[' 1.200,50 € ',1200.5]];
+    assert(typeof money.latNum==='function' && cases.every(([t,n])=>money.latNum(t)===n), 'Q3: 1.200,50 is twelve hundred euro fifty, 100,50 keeps its cents, a single mark stays the decimal mark');
+    assert(typeof money.kmNum==='function' && money.kmNum('120.000')===120000 && money.kmNum('86500')===86500 && money.kmNum('86 500 km')===86500 && money.kmNum('')===0, 'Q3: 120.000 km is a hundred and twenty thousand');
+    // No field that takes a comma is read with the plain number conversion any more.
+    const files=fs.readdirSync(path.join(root,'js')).filter(f=>f.endsWith('.js')).map(f=>[f,read('js/'+f)]);
+    const ids=new Set(files.flatMap(([,s])=>[...s.matchAll(/id="([A-Za-z_]+)" class="latnum" inputmode="decimal"/g)].map(m=>m[1])));
+    const raw=files.flatMap(([f,s])=>[...ids].filter(id=>new RegExp("(?:\\+|Number\\(|parseFloat\\()\\$\\('#"+id+"'\\)\\??\\.value").test(s)).map(id=>f+' #'+id));
+    assert(ids.size>=8 && !raw.length, 'Q3: every amount field is read with the German comma: '+raw.join(', '));
+    const app=read('js/app.js');
+    assert(/const parts=latNum\(\$\('#fp'\)\.value\),labor=latNum\(\$\('#fl'\)\.value\),discount=latNum\(\$\('#fd'\)\.value\),tax=latNum\(\$\('#ft'\)\.value\)/.test(app), 'Q3: the estimate form reads parts 100,50');
+    const parts=money.latNum('100,50'),labor=money.latNum('50'),discount=money.latNum('10'),tax=money.latNum('19'),net=Math.max(0,Math.round((parts+labor-discount)*100)/100);
+    assert(Math.round(net*(100+tax))/100===167.2, 'Q3: parts 100,50 + labour 50 - 10 at 19 % = 167,20');
+    assert(/typ==='number'&&String\(v\)\.trim\(\)!==''\?latNum\(v\):v/.test(app) && /value="\$\{todayISO\(\)\}" placeholder="2026-09-01"/.test(app), 'Q3/Q11: small forms store numbers and start with the local day');
+  }
+  // 1, 2: the tax book shows the invoice as it was issued and pays it at the same cent.
+  {
+    const P={console}; P.window=P; vm.createContext(P); vm.runInContext(read('js/payments.js')+'\n'+read('js/tax-book.js'),P);
+    const T=P.WP.TaxBook;
+    const lines=[{qty:1,price:42.5,kind:'parts'}], p=T.period('2026-12');
+    const now={id:'a',number:'R-2',calc:2,date:'2026-12-10',tax:19,lines,total:50.58,payment:'transfer',payments:[{id:'p',amount:50.57}]};
+    const old={id:'b',number:'R-1',date:'2026-12-09',tax:19,lines,total:50.57,payment:'transfer',payments:[{id:'p',amount:50.57}]};
+    const rows=T.salesRows([now,old],p,money.computeInvoiceTotals,()=>'');
+    const a=rows.find(r=>r.id==='a'), b=rows.find(r=>r.id==='b');
+    assert(a.total===50.58 && a.vat19===8.08 && a.paid===false && P.WP.Payments.balance(now).openAmount===0.01, 'Q1/Q2: 42,50 at 19 % is 50,58 in invoice and tax book, one cent stays open in both');
+    assert(b.total===50.57 && b.vat19===8.07 && b.paid===true, 'Q1: an invoice issued under the earlier rule keeps its 50,57');
+    assert(/ctx\.totals\(x\.lines,x\.discount,x\.tax,Number\(x\.calc\)>=2/.test(read('js/tax-export.js')), 'Q1: the export for the tax advisor uses the same rule');
+  }
+  // 5, 9: one rule for booked expenses.
+  {
+    const ex=read('js/expenses.js'), app=read('js/app.js');
+    const s={window:{}}; vm.createContext(s); vm.runInContext(line(ex,'expenseBooked')||'function expenseBooked(){ return true; }',s);
+    assert(s.expenseBooked({amount:1}) && !s.expenseBooked({cashPending:{}}) && !s.expenseBooked({original:{void:true}}) && !s.expenseBooked({original:{review:true}}), 'Q5: pending, discarded and unchecked expenses are not booked');
+    assert((app.match(/exp\.filter\(expenseBooked\)\.reduce/g)||[]).length===2 && /pendingExp\.length\?/.test(app), 'Q5: dashboard and reports count booked expenses only and name the pending ones');
+  }
+  // 12, 13: the stock minimum.
+  {
+    const lk=read('js/lookup.js'), cl=read('js/cloud.js');
+    const s={window:{}}; vm.createContext(s); vm.runInContext([line(lk,'minStock'),line(lk,'isLowStock')].join('\n')||'0',s);
+    assert(typeof s.minStock==='function' && s.minStock({minQty:0})===0 && s.minStock({})===3 && s.minStock({minQty:''})===3 && s.minStock({minQty:7})===7 && !s.isLowStock({qty:1,minQty:0}) && s.isLowStock({qty:0,minQty:0}) && s.isLowStock({qty:3}), 'Q13: a minimum of 0 stays 0');
+    assert(/\.\.\.\(r\.min_qty==null\?\{\}:\{minQty:Number\(r\.min_qty\)\}\)/.test(cl) && /row\.min_qty=Number\(item\.minQty\)/.test(cl), 'Q12: the minimum is sent to and read from the cloud');
+  }
+  // 4: two devices add to the same repair order.
+  try{
+    const s={ console, window:{addEventListener:()=>{}}, localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}, document:{createElement:()=>({}), querySelectorAll:()=>[]} };
+    vm.createContext(s); vm.runInContext(read('js/core.js'),s);
+    const set=(code)=>vm.runInContext(code,s);
+    const A={sku:'A',name:'Teil A',qty:1,price:10}, B={sku:'B',name:'Teil B',qty:1,price:20}, C={sku:'C',name:'Teil C',qty:2,price:5,consumed:true};
+    set('session={company:{id:"w"}}; db.settings={}; db.repairs=[]; db.conflicts=[];');
+    s.one={id:'r1',cloudId:5,companyId:'w',updatedAt:'2026-12-01T10:00:00Z',status:'working',parts:[C],jobs:[],photos:[{kind:'before',url:'u1',name:'x.jpg'}]};
+    set('upsertRow("repairs", one)');
+    const local=()=>set('db.repairs[0]');
+    // This device adds A and a photo, the other one added B and another photo.
+    local().parts=[C,A]; local().photos.push({kind:'after',url:'u2',name:'y.jpg'}); local().updatedAt='2026-12-01T11:00:00Z';
+    s.two={id:'r_cloud_5',cloudId:5,companyId:'w',updatedAt:'2026-12-01T12:00:00Z',status:'ready',parts:[C,B],jobs:[],photos:[{kind:'before',url:'u1'},{kind:'after',url:'u3'}]};
+    const won=set('upsertRow("repairs", two)');
+    const keys=local().parts.map(p=>p.sku).join(), photos=local().photos.map(p=>p.url).join();
+    assert(keys==='C,B,A' && photos==='u1,u3,u2' && local().photos[0].name==='x.jpg' && local().status==='ready' && won===local(), 'Q4: parts and photos of both devices stay, the merged order is sent back: '+keys+' '+photos);
+    // The other device removed B, this one did not touch the list: B goes.
+    set('rememberSyncBase("repairs", db.repairs[0], syncFingerprints(db.repairs[0],"repairs"))');
+    s.three={...s.two,updatedAt:'2026-12-01T13:00:00Z',parts:[C,A],photos:local().photos.map(({kind,url})=>({kind,url}))};
+    set('upsertRow("repairs", three)');
+    assert(local().parts.map(p=>p.sku).join()==='C,A' && local().photos.length===3, 'Q4: a line removed on the other device stays removed');
+    // A part booked from stock there and still unbooked here is one part, booked: never a second booking.
+    const m=s.mergeSyncList('parts',[C,A],[C,{...A,consumed:true}],s.syncListKeys('parts',[C]));
+    assert(JSON.stringify(m)===JSON.stringify([C,{...A,consumed:true}]), 'Q4: a booked part replaces its unbooked copy');
+    assert(s.mergeSyncList('parts',[A],[C,A],s.syncListKeys('parts',[C,A])).map(p=>p.sku).join()==='C,A', 'Q4: a booked part is never dropped by a stale device');
+    assert(s.mergeSyncList('jobs',[{t:1},{t:3}],[{t:1},{t:2}],undefined).length===3 && s.mergeSyncList('jobs',[],[],'').length===0, 'Q4: without a known common state nothing is dropped');
+    // Sending: the order is read first, merged, and written only if nobody wrote in between.
+    const cl=read('js/cloud.js');
+    const net={row:{parts:JSON.stringify([C,B]),jobs:'[]',photos:'[]',maxi_diagnosen:[{codes:['P0171']}],updated_at:'t1'},writes:[]};
+    const from=()=>{ const q={_w:null,_f:{},
+      select(){ return q; }, update(row){ q._w=row; return q; }, eq(k,v){ q._f[k]=v; return q; },
+      maybeSingle:async()=>({data:{...net.row},error:null}),
+      then(ok){ if(!q._w) return ok({data:null,error:null});
+        if(q._f.updated_at!==undefined && q._f.updated_at!==net.row.updated_at) return ok({data:[],error:null});
+        Object.assign(net.row,q._w,{updated_at:'t'+(net.writes.length+2)}); net.writes.push(q._w); return ok({data:[{id:5}],error:null}); } };
+      return q; };
+    const d={ console, db:{settings:{},repairs:[]}, session:{company:{id:'w'}}, saved:0, errors:[], window:{supabaseClient:{from}} };
+    d.save=()=>{ d.saved++; }; d.resolveCloudId=async()=>1; d.upsertVehicleCloud=()=>{};
+    d.markSyncError=(r,m)=>d.errors.push(m); d.markSyncOk=(r,t,sent)=>d.rememberSyncBase(t,r,sent);
+    vm.createContext(d);
+    vm.runInContext(['syncBaseKey','syncBase','syncFingerprint','syncMetadata','syncUntracked','syncFingerprints','syncLists','syncListKey','syncListKeys','mergeSyncList','rememberSyncBase','invoiceMergeMark'].map(k=>fn(read('js/core.js'),k)).join('\n')+'\n'+fn(cl,'captureSyncBase')+'\n'+fn(cl,'upsertRepairCloud'),d);
+    const r={id:'r1',cloudId:5,companyId:'w',vehicleId:'v',status:'working',parts:[C],jobs:[],photos:[],maxiDiagnosen:[]};
+    d.rememberSyncBase('repairs',r,d.syncFingerprints(r,'repairs'));
+    r.parts=[C,A]; r.maxiDiagnosen=[{codes:['P0300']}];
+    await d.upsertRepairCloud(r);
+    const sentParts=JSON.parse(net.writes.at(-1).parts).map(p=>p.sku).join();
+    assert(sentParts==='C,B,A' && r.parts.length===3 && net.writes.at(-1).maxi_diagnosen.length===2 && !d.errors.length && d.saved>0, 'Q4: a stale device sends its part in addition, not instead: '+sentParts);
+    // Somebody writes between reading and writing: nothing is overwritten, the order is read again.
+    r.parts=[...r.parts,{sku:'D',name:'Teil D',qty:1,price:1}];
+    const E={sku:'E',name:'Teil E',qty:1,price:1}, before=net.writes.length;
+    let first=true;
+    const keepFrom=d.window.supabaseClient.from;
+    d.window.supabaseClient.from=()=>{ const q=keepFrom(), single=q.maybeSingle; q.maybeSingle=async()=>{ const out=await single(); if(first){ first=false; net.row.parts=JSON.stringify([...JSON.parse(net.row.parts),E]); net.row.updated_at='other'; } return out; }; return q; };
+    await d.upsertRepairCloud(r);
+    const end=JSON.parse(net.row.parts).map(p=>p.sku).join();
+    assert(net.writes.length===before+1 && end==='C,B,A,E,D' && !d.errors.length, 'Q4: a write in between is seen, both additions survive: '+end);
+  }catch(e){ assert(false,'Q4: two devices on one repair order: '+e.message); }
+  // 6-10, 14-23: what Maxi understands.
+  {
+    globalThis.window=globalThis; globalThis.WP=globalThis.WP||{};
+    require(path.join(root,'js/maxi-diagnose.js'));
+    const P={console}; P.window=P; vm.createContext(P); vm.runInContext(read('js/payments.js'),P);
+    const keep=globalThis.WP.Payments; globalThis.WP.Payments=P.WP.Payments;
+    const A=require(path.join(root,'js/maxi-actions.js')), T=require(path.join(root,'js/maxi-teile.js'));
+    const rows={vehicles:[{id:'v1',plate:'B-XY 123'}],customers:[]};
+    const got=(t,day='2026-12-23')=>{ const r=A.parse(t,rows,day)||{}; return [r.tool,r.args||{}]; };
+    const is=(t,tool,args,day)=>{ const [name,a]=got(t,day); return name===tool && Object.entries(args).every(([k,v])=>a[k]===v); };
+    const bad=[
+      ['Erstelle Angebot B-XY 123 Teile 1.200,50 Arbeit 80','estimate_create',{vehicleId:'v1',parts:1200.5,labor:80}],
+      ['Angebot erstellen für B-XY 123 Teile 100,50 Arbeit 1.200','estimate_create',{parts:100.5,labor:1200}],
+      ['اعمل عرض سعر B-XY 123 قطع ١٠٠ أجرة ٥٠','estimate_create',{vehicleId:'v1',parts:100,labor:50}],
+      ['Auftrag B-XY 123 nicht fertig','repair_status',{status:'unclear'}],
+      ['أمر تصليح B-XY 123 مو جاهز','repair_status',{status:'unclear'}],
+      ['Auftrag B-XY 123 ist fertig','repair_status',{status:'ready'}],
+      ['Offene Rechnungen','invoice_unpaid',{}],
+      ['شو الفواتير المو مدفوعة','invoice_unpaid',{}],
+      ['Umsatz letztes Jahr','report',{period:'lastYear'}],
+      ['تقرير السنة الماضية','report',{period:'lastYear'}],
+      ['Bericht Monat','report',{period:'month'}],
+      ['Termine gestern','appointment_list',{date:'2026-12-22'}],
+      ['شو مواعيد مبارح','appointment_list',{date:'2026-12-22'}],
+      ['Termine heute','appointment_list',{date:'2026-12-23'}],
+      ['Termine am 02.01.','appointment_list',{date:'2027-01-02'},'2026-12-31'],
+      ['Neuer Termin 02.01. 10:30 für B-XY 123: Öl','appointment_create',{date:'2027-01-02',time:'10:30'},'2026-12-31'],
+      ['Termin für B-XY 123 am 31.02.2027 um 10 Uhr anlegen','appointment_create',{date:null,badDate:true}],
+      ['احجز موعد B-XY 123 بكرا الساعة ٣','appointment_create',{date:'2026-12-24',time:'15:00'}],
+      ['احجز موعد B-XY 123 بكرا الساعة 3 العصر','appointment_create',{date:'2026-12-24',time:'15:00'}],
+      ['Neuer Termin 2026-12-28 03:00 für B-XY 123: x','appointment_create',{time:'03:00'}],
+      ['Neuer Termin 2026-12-28 10:30 für B-XY 123: x','appointment_create',{time:'10:30'}],
+      ['Kunde neu: Testmann','customer_create',{name:'Testmann'}],
+      ['Neuer Kunde: Neumann, Tel. 0160 1112223','customer_create',{name:'Neumann'}],
+    ].filter(([t,tool,args,day])=>!is(t,tool,args,day)).map(([t,,,day])=>t+' -> '+JSON.stringify(got(t,day)));
+    assert(!bad.length, 'Q6-Q23: sentences of the review are understood: '+bad.join(' | '));
+    const want=(t)=>(T.wish(t)?.words||[]).join('+');
+    const parts=[['Ich brauche Bremsflüssigkeit für B-XY 123','bremsflüssigkeit'],['Ich brauche einen Bremslichtschalter für B-XY 123','bremslichtschalter'],['Ich brauche Ölfilter und Luftfilter für B-XY 123','ölfilter+luftfilter'],
+      ['بدي زيت فرامل للسيارة B-XY 123','bremsflüssigkeit'],['بدي ديسك دبرياج للسيارة B-XY 123','kupplungsscheibe'],['بدي فلتر زيت وفلتر هوا للسيارة B-XY 123','ölfilter+luftfilter'],
+      ['Ich brauche Bremsen vorne für B-XY 123','bremsscheibe+bremsbelagsatz'],['بدي ديسكات فرامل قدام','bremsscheibe'],['Ich brauche Innenraumluftfilter für B-XY 123','innenraumluftfilter'],['بدي فرامل','bremsscheibe+bremsbelagsatz'],
+      ['Ich brauche Kupplung für B-XY 123','kupplungssatz'],['Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472','radlagersatz']].filter(([t,w])=>want(t)!==w).map(([t])=>t+' -> '+want(t));
+    assert(!parts.length, 'Q14-Q16: the named part and both parts of a sentence: '+parts.join(' | '));
+    // Answers on the workshop's rows.
+    const store=(data)=>({rows:(n)=>data[n]||[]});
+    const ctx=(data,today='2027-01-15')=>({lang:'de',can:()=>true,canEdit:true,today,store:store(data),mechanic:'M',issued:()=>data.invoices||[]});
+    const flat=(s)=>String(s||'').replace(/\n/g,' / ');
+    const unpaid=flat(A.plan({tool:'invoice_unpaid',args:{}},ctx({invoices:[{number:'R1',date:'2026-12-01',total:119,payment:'transfer',payments:[{id:'p',amount:50}]}]})).text);
+    assert(/69,00 €/.test(unpaid) && !/119,00/.test(unpaid), 'Q8: 119 with 50 paid is 69 open: '+unpaid);
+    const data={invoices:[{number:'R1',date:'2026-12-31T23:30:00.000Z',net:100,total:119,parts:60,labor:40},{number:'R0',date:'2026-12-31T22:30:00.000Z',net:1000,total:1190}],
+      expenses:[{date:'2027-01-05',amount:10,net_amount:10},{date:'2027-01-06',amount:500,net_amount:500,cashPending:{}},{date:'2027-01-07',amount:300,net_amount:300,original:{void:true}}],
+      purchases:[{date:'2027-01-08',subtotal:20,total_amount:23.8},{date:'2027-01-09',subtotal:700,total_amount:833,original:{void:true}},{date:'2027-01-10',subtotal:900,total_amount:1071,original:{review:true}}]};
+    const report=A.plan({tool:'report',args:{period:'month'}},ctx(data)).text;
+    assert(/01\/2027: 1 Rechnungen, Umsatz netto 100,00 €/.test(report) && /Ausgaben netto 10,00 €, Wareneinkauf netto 20,00 €\. Grobes Ergebnis 70,00 €/.test(report), 'Q9/Q10: the month in German time, without discarded purchases and unsigned cash expenses: '+report);
+    assert(/Zeitraum 2026:/.test(A.plan({tool:'report',args:{period:'lastYear'}},ctx(data)).text), 'Q19: last year is last year');
+    const v={vehicles:[{id:'v1',plate:'B-XY 123'}],repairs:[{id:'r',vehicleId:'v1',status:'working',date:'2027-01-01'}],inventory:[{name:'a',qty:1,minQty:0},{name:'b',qty:0,minQty:0},{name:'c',qty:3}]};
+    const t1=A.plan(A.parse('Termin für B-XY 123 am 31.02.2027 um 10 Uhr anlegen',v,'2027-01-15'),ctx(v));
+    const t2=A.plan(A.parse('Auftrag B-XY 123 nicht fertig',v,'2027-01-15'),ctx(v));
+    const low=flat(A.plan({tool:'stock_low',args:{}},ctx(v)).text);
+    assert(t1.type==='ask' && /gibt es nicht/.test(t1.text) && t2.type==='ask' && /Welcher Status/.test(t2.text), 'Q7/Q17: 31.02. and "nicht fertig" are asked back, nothing is prepared');
+    assert(/• b/.test(low) && /• c/.test(low) && !/• a/.test(low), 'Q13: Maxi warns at 0 of 0, not at 1 of 0: '+low);
+    globalThis.WP.Payments=keep;
+  }
+  // 24, 25: words on the screen.
+  {
+    const rp=read('js/repairs.js'), app=read('js/app.js');
+    assert(/'إعادة تسجيل المخزون':'Lagerbuchung wiederholen'/.test(rp) && (rp.match(/لم يتأكد تسجيل المخزون/g)||[]).length===2 && !/toast\('Lagerbuchung/.test(rp), 'Q24: stock booking messages in Arabic');
+    assert(/table\(\[t\('skuCol'\),t\('colDesc'\)\|\|'Bezeichnung',t\('qty'\),t\('minQty'\)/.test(app), 'Q25: the stock list names the part, not "Name / Firma"');
+  }
+};

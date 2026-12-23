@@ -916,7 +916,7 @@ function cloudDiagModal(){
 window.cloudDiagModal=cloudDiagModal;
 function dashboard(){
  const inv=issuedInvoices(),exp=companyRows('expenses'),rep=openRepairs(),veh=companyRows('vehicles');
- const sales=inv.reduce((a,x)=>a+Number(x.total||0),0),costs=exp.reduce((a,x)=>a+Number(x.amount||0),0);
+ const sales=inv.reduce((a,x)=>a+Number(x.total||0),0),costs=exp.filter(expenseBooked).reduce((a,x)=>a+Number(x.amount||0),0);
  const low=lowStock(), due=maintenanceDue();
  const todayAp=companyRows('appointments').filter(a=>a.date===todayISO());
  const inside=rep.filter(r=>isOpenStatus(r.status));
@@ -1175,9 +1175,10 @@ function financeModal(type, vehicleId='', customerId=''){
  <div class="field"><label>${t('taxPct2')}</label><input id="ft" class="latnum" inputmode="decimal" lang="de" step=".01" value="19"></div>
  ${type==='estimate'?`<div class="field"><label>${t('quoteFee2')}</label><input id="ff" class="latnum" inputmode="decimal" lang="de" step=".01" value="0"></div>`:`<div class="field"><label>${t('payMethod')}</label><select id="pay"><option value="open">${t('payOpen')}</option><option value="cash">${t('payCash')}</option><option value="card">${t('payCard')}</option><option value="bank">${t('payBank')}</option></select></div>`}
  </div>`,async()=>{
-  const parts=+$('#fp').value||0,labor=+$('#fl').value||0,discount=+$('#fd').value||0,tax=+$('#ft').value||0,net=Math.max(0,parts+labor-discount),total=net*(1+tax/100);
+  // 100,50 as typed in Germany: the plain + read it as nothing, the estimate lost its parts (review 23.12.2026).
+  const parts=latNum($('#fp').value),labor=latNum($('#fl').value),discount=latNum($('#fd').value),tax=latNum($('#ft').value),net=Math.max(0,Math.round((parts+labor-discount)*100)/100),total=Math.round(net*(100+tax))/100;
   const obj={id:id(type[0]),companyId:session.company.id,vehicleId:$('#fv').value,parts,labor,discount,tax,net,total,date:new Date().toISOString()};
-  if(type==='estimate'){obj.fee=+$('#ff').value||0;db.estimates.push(obj);audit('estimate.create',money(total))}
+  if(type==='estimate'){obj.fee=latNum($('#ff').value);db.estimates.push(obj);audit('estimate.create',money(total))}
   else{
     obj.type=type==='bar'?'Barverkauf':'Rechnung';
     obj.payment=payCode($('#pay').value);
@@ -1219,12 +1220,12 @@ function inventory(){
  const low=lowStock();
  $('#content').innerHTML=head(t('inventoryTitle'),`<button class="btn primary" id="add">${t('newPart')}</button>`)+
  listShareBar('inventory')+
- (low.length?`<div class="alert"><b>${t('underMin')}:</b> ${low.map(x=>esc(dLabel(x.name))+' ('+x.qty+' / '+t('limit')+' '+ (x.minQty||3)+')').join(' · ')}</div>`:'')+
- table([t('skuCol'),t('name'),t('qty'),t('minQty'),t('buy'),t('sell'),t('status'),t('action')],rows.map(x=>{
-   const lowFlag=Number(x.qty||0)<=Number(x.minQty||3);
-   return [esc(x.sku),esc(dLabel(x.name)),x.qty,x.minQty||3,money(x.buy),money(x.sell), lowFlag?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,rowDeleteButton('inventory',x)];
+ (low.length?`<div class="alert"><b>${t('underMin')}:</b> ${low.map(x=>esc(dLabel(x.name))+' ('+x.qty+' / '+t('limit')+' '+ minStock(x)+')').join(' · ')}</div>`:'')+
+ table([t('skuCol'),t('colDesc')||'Bezeichnung',t('qty'),t('minQty'),t('buy'),t('sell'),t('status'),t('action')],rows.map(x=>{
+   const lowFlag=isLowStock(x);
+   return [esc(x.sku),esc(dLabel(x.name)),x.qty,minStock(x),money(x.buy),money(x.sell), lowFlag?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,rowDeleteButton('inventory',x)];
  }), 'inventory');
- $('#add').onclick=()=>simpleModal(t('newPart'),[['sku',t('skuCol')],['name',t('colDesc')||'Bezeichnung'],['qty',t('qty'),'number'],['minQty',t('minQty'),'number'],['buy',t('buy'),'number'],['sell',t('sell'),'number']],o=>{o.companyId=session.company.id;o.id=id('i');o.qty=Number(o.qty||0);o.minQty=Number(o.minQty||3);db.inventory.push(o);save();upsertInventoryCloud(o);audit('inventory.create',o.name);render()});
+ $('#add').onclick=()=>simpleModal(t('newPart'),[['sku',t('skuCol')],['name',t('colDesc')||'Bezeichnung'],['qty',t('qty'),'number'],['minQty',t('minQty'),'number'],['buy',t('buy'),'number'],['sell',t('sell'),'number']],o=>{o.companyId=session.company.id;o.id=id('i');o.qty=Number(o.qty||0);o.minQty=o.minQty===''?3:Math.max(0,Number(o.minQty)||0);o.buy=Number(o.buy||0);o.sell=Number(o.sell||0);db.inventory.push(o);save();upsertInventoryCloud(o);audit('inventory.create',o.name);render()});
 }
 function employees(){
  if(window.WP&&WP.Team) return WP.Team.page();   // cloud list and working hours (js/team.js)
@@ -1244,7 +1245,9 @@ function reports(){
  const inv=issuedInvoices(),exp=companyRows('expenses'),pur=companyRows('purchases').filter(purchaseBooked);
  const sales=inv.reduce((a,x)=>a+Number(x.total||0),0);
  const purCost=pur.reduce((a,x)=>a+Number(x.total_amount||(x.qty||0)*(x.price||0)||0),0);
- const costs=exp.reduce((a,x)=>a+Number(x.amount||0),0)+purCost;
+ // The same rule as the tax book: a cash expense that the till has not signed yet is not booked (review 23.12.2026).
+ const pendingExp=exp.filter(x=>x.cashPending), pendingSum=pendingExp.reduce((a,x)=>a+Number(x.amount||0),0);
+ const costs=exp.filter(expenseBooked).reduce((a,x)=>a+Number(x.amount||0),0)+purCost;
  const unpaid=inv.filter(x=>x.lifecycle!=='draft' && x.lifecycle!=='void' && WP.Payments.balance(x).openAmount>0);
  const hours=companyRows('repairs').reduce((a,x)=>a+Number(x.hours||0),0);
  const topParts={};
@@ -1252,7 +1255,7 @@ function reports(){
  const top=Object.entries(topParts).sort((a,b)=>b[1]-a[1]).slice(0,5);
  $('#content').innerHTML=head(t('reportsTitle'))+`<div class="grid">
  <div class="card tap" onclick="session.invoiceFilter='';goPage('invoices')"><div class="muted">${t('sales')}</div><div class="metric">${money(sales)}</div><div class="hint">${t('openBtn')}</div></div>
- <div class="card tap" onclick="goPage('expenses')"><div class="muted">${t('costsPurch')}</div><div class="metric">${money(costs)}</div><div class="hint">${t('openBtn')}</div></div>
+ <div class="card tap" onclick="goPage('expenses')"><div class="muted">${t('costsPurch')}</div><div class="metric">${money(costs)}</div><div class="hint">${pendingExp.length?esc((db.settings.uiLang==='ar'?'غير مسجّل بالصندوق بعد: ':'Noch nicht in der Kasse gebucht: ')+pendingExp.length+' · '+money(pendingSum)):t('openBtn')}</div></div>
  <div class="card tap" onclick="goPage('journal')"><div class="muted">${t('approxDiff')}</div><div class="metric">${money(sales-costs)}</div><div class="hint">${t('openBtn')}</div></div>
  <div class="card tap" onclick="session.invoiceFilter='unpaid';goPage('invoices')"><div class="muted">${t('unpaidInvoices')}</div><div class="metric">${unpaid.length}</div><div class="hint">${t('openBtn')}</div></div>
  <div class="card tap" onclick="goPage('repairs')"><div class="muted">${t('hoursLogged')}</div><div class="metric">${hours}</div><div class="hint">${t('openBtn')}</div></div>
@@ -1396,10 +1399,11 @@ function simpleModal(title,fields,onSave){
    const num=typ==='number';
    const dat=typ==='date';
    const extra=(num||dat)?'class="latnum" lang="de" inputmode="'+(dat?'numeric':'decimal')+'"':'';
-   const val=dat?` value="${new Date().toISOString().slice(0,10)}" placeholder="2026-09-01"`:'';
+   const val=dat?` value="${todayISO()}" placeholder="2026-09-01"`:'';   // the day here, not the UTC day: after midnight it was yesterday
    return `<div class="field"><label>${l}</label><input id="f_${k}" type="${(num||dat)?'text':typ}" ${extra}${val}></div>`;
  }).join('')}</div>`,()=>{
-  const o={};fields.forEach(([k])=>o[k]=$('#f_'+k).value);closeModal();onSave(o);
+  // Amounts and quantities as numbers: 12,50 stayed a text and counted as nothing (review 23.12.2026).
+  const o={};fields.forEach(([k,,typ])=>{ const v=$('#f_'+k).value; o[k]=typ==='number'&&String(v).trim()!==''?latNum(v):v; });closeModal();onSave(o);
  });
 }
 

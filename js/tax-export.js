@@ -374,7 +374,7 @@
       transaction(id,'',x.number,x.date,'','Rechnung',gv,money(x.total),'','','','');
       if(!gv) open.push('Rechnung ohne eindeutigen GV_TYP: '+x.number);
       if(!x.lines.length){ open.push('Rechnungspositionen fehlen: '+x.number); continue; }
-      const totals=ctx.totals(x.lines,x.discount,x.tax);
+      const totals=ctx.totals(x.lines,x.discount,x.tax,Number(x.calc)>=2 || x.lifecycle==='draft' || !x.number);
       if(totals.total!==Number(x.total)){ open.push('USt-Aufteilung ungeklärt: '+x.number); continue; }
       for(const r of totals.taxRows) vat(id,r.rate,money(r.basis),money(r.tax));
       const rates=grouped(totals.lineRows,'rate');

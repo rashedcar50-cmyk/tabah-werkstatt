@@ -696,10 +696,44 @@ function syncMetadata(field){
 function syncUntracked(field){
   return ['photo','photos','snapshot','logo'].includes(field);
 }
+// Lists inside a repair order that two devices can both add to (review 23.12.2026: the part or photo of one device
+// disappeared when another device saved the same order). They are merged line by line, never taken as a whole.
+function syncLists(key){ return key==='repairs'?['parts','jobs','photos','maxiDiagnosen']:[]; }
+function syncListKey(field,item){
+  if(field==='photos' && item && typeof item==='object') return 'p:'+(item.kind||'')+'|'+(item.url||'');
+  return syncFingerprint(item)||'';
+}
+function syncListKeys(field,list){
+  return (Array.isArray(list)?list:[]).map(x=>syncListKey(field,x)).join(',');
+}
+// before: the keys both sides last agreed on ('' = an empty list, undefined = unknown). A line that one side removed
+// stays removed, a line that either side added stays, a part booked from stock is never dropped, and a part that is
+// booked on one side replaces its unbooked copy on the other, so that it cannot be booked twice.
+function mergeSyncList(field,local,remote,before){
+  local=Array.isArray(local)?local:[]; remote=Array.isArray(remote)?remote:[];
+  const base=before===undefined?null:new Set(String(before).split(',').filter(Boolean));
+  const key=x=>syncListKey(field,x), mine=new Map(local.map(x=>[key(x),x])), theirs=new Set(remote.map(key));
+  const out=[];
+  for(const x of remote){
+    const k=key(x);
+    if(base && base.has(k) && !mine.has(k) && !(x && x.consumed)) continue;   // removed here
+    out.push(mine.get(k)||x);
+  }
+  for(const x of local){
+    const k=key(x);
+    if(theirs.has(k)) continue;
+    if(base && base.has(k) && !(x && x.consumed)) continue;                   // removed there
+    out.push(x);
+  }
+  if(field!=='parts') return out;
+  const booked=new Set(out.filter(p=>p && p.consumed).map(p=>syncFingerprint({...p,consumed:undefined})));
+  return out.filter(p=>!p || p.consumed || !booked.has(syncFingerprint({...p,consumed:undefined})));
+}
 function syncFingerprints(row,key){
   const fields=Object.create(null);
   const issued=key==='invoices' && row.number && row.lifecycle!=='draft';
   for(const field of Object.keys(row)){
+    if(syncLists(key).includes(field) && Array.isArray(row[field])) fields[field+'#']=syncListKeys(field,row[field]);
     if(syncMetadata(field) || syncUntracked(field) || (issued && !invoiceMergeMark(field))) continue;
     if(row[field]!==undefined) fields[field]=syncFingerprint(row[field]);
   }
@@ -766,6 +800,17 @@ function upsertRow(key, incoming){
     if(ledger && ['payments','paid','paidAmount','openAmount','paymentStatus'].includes(field)) continue;
     if(issued && (!invoiceMergeMark(field) || (field==='status' && local.status==='storno'))) continue;
     if(local[field]===incoming[field]) continue;
+    if(syncLists(key).includes(field) && Array.isArray(local[field]) && Array.isArray(incoming[field])){
+      const here=syncListKeys(field,local[field]), there=syncListKeys(field,incoming[field]), before=base?.[field+'#'];
+      if(here===there) continue;
+      if(before!==undefined && here===before){ merged[field]=incoming[field]; changed=true; continue; }
+      if(before!==undefined && there===before){ localWon=true; continue; }
+      // Both changed, or nothing is known about the last common state: keep the lines of both.
+      const both=mergeSyncList(field,local[field],incoming[field],before), kept=syncListKeys(field,both);
+      if(kept!==here){ merged[field]=both; changed=true; }
+      if(kept!==there) localWon=true;
+      continue;
+    }
     // Media and rows without a common base use timestamps without claiming a conflict.
     let keepLocal=lt>rt && field in local;
     if(base && !syncUntracked(field)){

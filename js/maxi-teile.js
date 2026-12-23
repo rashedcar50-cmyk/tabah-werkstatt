@@ -6,25 +6,34 @@
   const WP = W.WP = W.WP || {};
   // What the user asks for -> the (German) part names of the catalogue. First hit wins per entry. The server finds a
   // name in its tree and among its part types: "Radlagersatz" stands in no category (owner's test, 23.12.2026).
+  // The exact part comes before the general word: brake fluid and the brake light switch are no brake discs, and a
+  // clutch disc is no brake disc (review 23.12.2026). What an entry matched is taken out of the sentence, so the
+  // next entry reads the rest: "Ölfilter und Luftfilter" are two parts.
+  const BRAKES = ['bremsscheibe', 'bremsbelagsatz'];
   const PARTS = [
-    [/brems\w*scheibe|brake\s*dis[ck]|ديس?ك|[اأ]قراص|قرص/i, ['bremsscheibe']],
-    [/brems\w*bel[aä]g|brems\w*kl[oö]tz|brake\s*pad|فحمات|كولي[هة]|بليت/i, ['bremsbelagsatz']],
-    [/brems|brake|فرامل|بريك|مكابح/i, ['bremsscheibe', 'bremsbelagsatz']],
-    [/[öo]lfilter|oil\s*filter|فلتر\s*(?:ال)?زيت/i, ['ölfilter']],
-    [/innenraum|pollen|cabin\s*filter|فلتر\s*(?:ال)?مكيف/i, ['innenraumluftfilter']],
-    [/luftfilter|air\s*filter|فلتر\s*(?:ال)?هوا/i, ['luftfilter']],
-    [/kraftstofffilter|fuel\s*filter|فلتر\s*(?:ال)?(?:مازوت|بنزين|ديزل|وقود)/i, ['kraftstofffilter']],
-    [/z[üu]ndkerze|spark\s*plug|بواجي|بوجي/i, ['zündkerze']],
-    [/gl[üu]hkerze|glow\s*plug|شمعات\s*(?:ال)?تسخين/i, ['glühkerze']],
-    [/wischer|wiper|مساحات/i, ['wischblatt']],
-    [/sto(?:ß|ss)d[äa]mpfer|shock\s*absorber|مساعد/i, ['stoßdämpfer']],
-    [/kupplung|clutch|دبرياج|كلتش/i, ['kupplungssatz']],
-    [/batterie|battery|بطاري/i, ['starterbatterie']],
-    [/zahnriemen|timing\s*belt|قشاط\s*(?:ال)?(?:تايمن|توقيت|كاتينا)/i, ['zahnriemensatz']],
-    [/wasserpumpe|water\s*pump|طرمب[ةه]\s*(?:ال)?مي|مضخ[ةه]\s*(?:ال)?م[اي]/i, ['wasserpumpe']],
-    [/radlager|wheel\s*bearing|رولمان|رومان|راد\s*لا[غج]|بيل[ةه]/i, ['radlagersatz']],
-    [/querlenker|control\s*arm|مقص/i, ['lenker, radaufhängung']],
-    [/spurstange|tie\s*rod|ذراع\s*(?:ال)?توجيه/i, ['spurstangenkopf']],
+    [/brems\w*fl[üu]ssigkeit|brake\s*fluid|زيت\s*(?:ال)?(?:فرامل|بريك|مكابح)/gi, ['bremsflüssigkeit']],
+    [/brems\w*licht\w*schalter|brake\s*light\s*switch|(?:مفتاح|سويتش|حساس)\s*(?:ضو|ضوء|لمب[ةه])\s*(?:ال)?(?:فرامل|بريك|ستوب)/gi, ['bremslichtschalter']],
+    [/brems\w*sattel|brake\s*caliper|كليبر|كاليبر/gi, ['bremssattel']],
+    [/brems\w*schlauch|brake\s*hose|خرطوم\s*(?:ال)?(?:فرامل|بريك)/gi, ['bremsschlauch']],
+    [/kupplungsscheibe|clutch\s*dis[ck]|(?:ديس?ك|قرص)\s*(?:ال)?(?:دبرياج|دبرياش|كلتش)/gi, ['kupplungsscheibe']],
+    [/kupplung\w*|clutch|دبرياج|دبرياش|كلتش/gi, ['kupplungssatz']],
+    [/brems\w*scheiben?|brake\s*dis[ck]s?|ديس?كات|ديس?ك|[اأ]قراص|قرص/gi, ['bremsscheibe']],
+    [/brems\w*bel[aä]g\w*|brems\w*kl[oö]tz\w*|brake\s*pads?|فحمات|كولي[هة]|بليت/gi, ['bremsbelagsatz']],
+    [/(?<![\p{L}])bremsen?(?![\p{L}])|(?<![\p{L}])brakes?(?![\p{L}])|فرامل|بريك|مكابح/giu, BRAKES],
+    [/[öo]lfilter|oil\s*filter|فلتر\s*(?:ال)?زيت/gi, ['ölfilter']],
+    [/innenraum\w*|pollen\w*|cabin\s*filter|فلتر\s*(?:ال)?مكيف/gi, ['innenraumluftfilter']],
+    [/luftfilter|air\s*filter|فلتر\s*(?:ال)?هوا/gi, ['luftfilter']],
+    [/kraftstofffilter|fuel\s*filter|فلتر\s*(?:ال)?(?:مازوت|بنزين|ديزل|وقود)/gi, ['kraftstofffilter']],
+    [/z[üu]ndkerze|spark\s*plug|بواجي|بوجي/gi, ['zündkerze']],
+    [/gl[üu]hkerze|glow\s*plug|شمعات\s*(?:ال)?تسخين/gi, ['glühkerze']],
+    [/wischer|wiper|مساحات/gi, ['wischblatt']],
+    [/sto(?:ß|ss)d[äa]mpfer|shock\s*absorber|مساعد/gi, ['stoßdämpfer']],
+    [/batterie|battery|بطاري/gi, ['starterbatterie']],
+    [/zahnriemen|timing\s*belt|قشاط\s*(?:ال)?(?:تايمن|توقيت|كاتينا)/gi, ['zahnriemensatz']],
+    [/wasserpumpe|water\s*pump|طرمب[ةه]\s*(?:ال)?مي|مضخ[ةه]\s*(?:ال)?م[اي]/gi, ['wasserpumpe']],
+    [/radlager|wheel\s*bearing|رولمان|رومان|راد\s*لا[غج]|بيل[ةه]/gi, ['radlagersatz']],
+    [/querlenker|control\s*arm|مقص/gi, ['lenker, radaufhängung']],
+    [/spurstange|tie\s*rod|ذراع\s*(?:ال)?توجيه/gi, ['spurstangenkopf']],
   ];
   const FRONT = /vorn|vorder|front|[اأ]مامي|قدام|[اأ]مام/i, REAR = /hinten|hinter|rear|خلفي|ورا|خلف/i;
   const LEFT = /links|left|يسار|شمال/i, RIGHT = /rechts|right|يمين/i, BOTH = /beid|both|جهتين|طرفين/i;
@@ -32,7 +41,14 @@
   function wish(raw) {
     const text = String(raw || '');
     if (!WANT.test(text)) return null;
-    const hit = PARTS.find(([re]) => re.test(text)), words = hit ? hit[1] : other(text);
+    let rest = text, found = [];
+    for (const [re, names] of PARTS) {
+      const left = rest.replace(re, ' ');
+      // "Brakes" after a named brake part is the same wish, not discs and pads on top.
+      if (left !== rest && !(names === BRAKES && found.some((n) => /^brems/.test(n)))) found.push(...names);
+      rest = left;
+    }
+    const words = found.length ? [...new Set(found)] : other(text);
     if (!words) return null;
     const left = LEFT.test(text), right = RIGHT.test(text), side = BOTH.test(text) || (left && right) ? 'both' : left ? 'left' : right ? 'right' : '';
     return { words, axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '', ...(side ? { side } : {}) };

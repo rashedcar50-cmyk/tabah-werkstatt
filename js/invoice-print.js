@@ -73,10 +73,21 @@ function deMoney(n){
   return Number(n||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
 function latNum(v){
-  const s=String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(',','.');
+  let s=String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٫]/g,',').replace(/[\s€٬]/g,'');
+  // 1.200,50 (German) and 1,200.50: with both marks the last one is the decimal mark, the other groups thousands
+  // (review 23.12.2026: 1.200,50 was read as 1,20). A single mark stays the decimal mark as before.
+  const dot=s.lastIndexOf('.'), comma=s.lastIndexOf(',');
+  if(dot>=0 && comma>=0) s=comma>dot ? s.replace(/\./g,'').replace(',','.') : s.replace(/,/g,'');
+  else s=s.replace(',','.');
   const n=parseFloat(s);
   return isNaN(n)?0:n;
 }
+// Kilometres: whole numbers. 120.000 and 120 000 are a hundred and twenty thousand, not 120 (review 23.12.2026).
+function kmNum(v){
+  const s=String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).split(',')[0].replace(/\D/g,'');
+  return Number(s||0);
+}
+window.kmNum=kmNum;
 function nextKdNr(){
   const nums=(db.customers||[]).map(c=>parseInt(String(c.kdNr||c.number||'').replace(/\D/g,''),10)).filter(n=>n>0);
   const n=(nums.length?Math.max(...nums):1000)+1;

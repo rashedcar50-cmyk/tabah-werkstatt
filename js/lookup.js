@@ -355,11 +355,15 @@ function nextAuftragNumber(){
   return 'AU-'+prefix+'-'+y+'-'+String(w.auftragSeq).padStart(4,'0');
 }
 function lowStock(){
-  return companyRows('inventory').filter(x=>Number(x.qty||0)<=Number(x.minQty||3));
+  return companyRows('inventory').filter(isLowStock);
 }
 function maintenanceDue(){
   return companyRows('vehicles').filter(v=>v.nextServiceKm && v.km && Number(v.km)>=Number(v.nextServiceKm)-1500);
 }
+// Minimum stock: 3 when nothing was set. A set 0 stays 0 and warns only when nothing is left (review 23.12.2026).
+function minStock(x){ const v=x&&x.minQty; if(v===undefined||v===null||v==='') return 3; const n=Number(v); return Number.isFinite(n)&&n>=0?n:3; }
+function isLowStock(x){ return Number(x.qty||0)<=minStock(x); }
+window.minStock=minStock; window.isLowStock=isLowStock;
 function todayISO(){
   const d=new Date(), p=n=>String(n).padStart(2,'0');                       // the local day, not the UTC day (review 12.12.2026, P2-06)
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
@@ -429,7 +433,7 @@ function consumePartsFromRepair(r,add,selected){
       // Acknowledge only the committed fields, never unrelated pending edits.
       for(const [table,row,key] of [['repairs',r,'parts'],...[...stock.keys()].map(x=>['inventory',x,'qty'])]){
         const base=syncBase(table,row);
-        if(base) rememberSyncBase(table,row,{...base,[key]:syncFingerprint(row[key])});
+        if(base) rememberSyncBase(table,row,{...base,[key]:syncFingerprint(row[key]),...(table==='repairs'&&typeof syncListKeys==='function'?{[key+'#']:syncListKeys(key,row[key])}:{})});
       }
     }
     return (await save(true))!==false;

@@ -284,7 +284,7 @@ function settings(){
  if($('#itplPrev')) $('#itplPrev').onclick=()=>{ if(window.WP && WP.InvoiceLayouts) WP.InvoiceLayouts.preview($('#itpl').value); };
  $('#saveset').onclick=()=>{
   try{
-   db.settings.font=+$('#font').value||16;
+   db.settings.font=latNum($('#font').value)||16;
    db.settings.uiLang=$('#lang').value;
    if(typeof restoreOpenAI==='function') restoreOpenAI(db);
    patchWorkshop({
@@ -308,7 +308,7 @@ function settings(){
      workshopHrb:$('#whrb')?$('#whrb').value:'',
      workshopSitz:$('#wsitz')?$('#wsitz').value:'',
      workshopAccountHolder:($('#wname')?$('#wname').value:'')||workshop().workshopAccountHolder,
-     paymentDays:$('#pdays')?+$('#pdays').value||0:0,
+     paymentDays:$('#pdays')?Math.round(latNum($('#pdays').value)):0,
      invoiceNumberStyle:$('#wnumstyle')?($('#wnumstyle').value==='yy'?'yy':''):(workshop().invoiceNumberStyle||''),
      printPaper:$('#ppaper')?$('#ppaper').value:'A4',
      printMargin:$('#pmargin')?$('#pmargin').value:'8mm',

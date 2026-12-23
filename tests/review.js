@@ -1196,7 +1196,7 @@ module.exports=async function(assert, root){
     const customer={id:'local-c',companyId:'w',cloudId:7,name:'Snapshot customer'};
     function fresh(db={settings:{},companies:[{id:'w'}],customers:[clone(customer)]}){
       const s=device(db);
-      vm.runInNewContext(['syncBaseKey','syncBase','syncFingerprint','syncMetadata','syncUntracked','syncFingerprints','rememberSyncBase','invoiceMergeMark','upsertRow','mergeByCompany'].map(k=>fn(read('js/core.js'),k)).join('\n'),s);
+      vm.runInNewContext(['syncBaseKey','syncBase','syncFingerprint','syncMetadata','syncUntracked','syncFingerprints','syncLists','syncListKey','syncListKeys','mergeSyncList','rememberSyncBase','invoiceMergeMark','upsertRow','mergeByCompany'].map(k=>fn(read('js/core.js'),k)).join('\n'),s);
       return s;
     }
     const restored=fresh();
