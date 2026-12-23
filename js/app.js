@@ -1046,13 +1046,13 @@ function invoices(){
  listShareBar('invoices')+
  table([t('invoiceNo'),t('type'),t('vehicle'),t('total'),db.settings.uiLang==='ar'?'المتبقي':'Offen',t('payment'),t('design')],rows.map(x=>[
   esc(x.number||(x.lifecycle==='draft'?'—':x.id))+(x.lifecycle==='draft'?' <span class="badge bad">'+(db.settings.uiLang==='ar'?'مسودة':'ENTWURF')+'</span>':'')+(x.lifecycle==='void'?' <span class="badge">'+(db.settings.uiLang==='ar'?'ملغاة':'VERWORFEN')+'</span>':'')+(x.status==='storno'?' · STORNO'+(x.stornoBy?' ('+esc(x.stornoBy)+')':''):'')+(x.stornoOfNumber?' → '+esc(x.stornoOfNumber):'')+(x.replacedBy?' · ersetzt durch '+esc(x.replacedBy):'')+(x.replacesNumber?' · ersetzt '+esc(x.replacesNumber):''), esc(x.type||''), esc(vehicleName(x.vehicleId))||'—', money(x.total), x.number?money(WP.Payments.balance(x).openAmount):'—', esc(payLabel(x.payment||'-')),
-  `<button class="btn small primary" onclick="previewInvoice('${x.id}')">${t('preview')}</button>
+  `<div class="row-acts"><button class="btn small primary" onclick="previewInvoice('${x.id}')">${t('preview')}</button>
    ${x.number && !x.stornoOf && x.type!=='Stornorechnung' && !['draft','void'].includes(x.lifecycle)?`<button class="btn small" data-invoice="${esc(x.id)}" onclick="paymentModal(this.dataset.invoice)">${db.settings.uiLang==='ar'?'الدفعات':'Zahlungen'}</button>`:''}
    ${!ro&&x.lifecycle==='draft'?`<button class="btn small primary" onclick="openDraft('${x.id}')">${db.settings.uiLang==='ar'?'إكمال وحفظ':'Fertigstellen'}</button><button class="btn small bad" onclick="discardDraft('${x.id}')">${db.settings.uiLang==='ar'?'إلغاء':'Verwerfen'}</button>`:''}
    ${ro||(window.WP&&WP.InvoiceLifecycle&&!WP.InvoiceLifecycle.canCancel(x))?'':`<button class="btn small" onclick="editInvoice('${x.id}')">${t('stornoNew')}</button>
    <button class="btn small bad" onclick="deleteInvoice('${x.id}')">Storno</button>`}
    <button class="btn small" onclick="exportPrint('invoices','${x.id}')">${t('print')}</button>
-   <button class="btn small" onclick="exportPDF('invoices','${x.id}')">${t('pdf')}</button>`
+   <button class="btn small" onclick="exportPDF('invoices','${x.id}')">${t('pdf')}</button></div>`
  ]), 'invoices')+
  (ro?'':`<div class="bottom-action"><button class="btn primary" id="inv2">${t('createInvoice')}</button></div>`);
  if($('#inv')) $('#inv').onclick=()=>invoiceDesigner('invoice', session.customerFilter||'');
