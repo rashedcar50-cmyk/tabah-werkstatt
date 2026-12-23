@@ -111,7 +111,9 @@
       badge.textContent = T(live ? 'live' : 'mock');
       hint.textContent = T(live ? 'hintLive' : 'hintMock') + (live ? ' ' + T('logNote') : '');
       logButton.hidden = !live;
-      if (live && !wasLive) readPack();
+      if (live === wasLive) return;
+      buttons();
+      if (live) readPack();
     }
     // Practice mode (default): commands run on a copy of the data and nothing is saved.
     const modeRow = add(page, 'div', '', 'wai-mode');
