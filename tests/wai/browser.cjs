@@ -529,6 +529,7 @@ const fs = require('node:fs');
           };
           globalThis.event = (e) => live.channel?.onmessage?.({ data: JSON.stringify(e) });
         });
+        assert.ok(await page.locator('.wai button').filter({ hasText: '🏭' }).isVisible(), 'the button for a loud workshop is there before the first call');
         const talkButton = page.locator('.wai button').filter({ hasText: /💬|Gespräch beenden|إنهاء المحادثة/ });
         await talkButton.click();
         await page.waitForFunction(() => globalThis.live.answer === 'v=0 answer');
