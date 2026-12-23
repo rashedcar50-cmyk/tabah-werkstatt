@@ -246,6 +246,11 @@
     endSeen.observe(actions);
     const growth = new ResizeObserver(() => atEnd && toEnd());
     growth.observe(log);
+    // In the small form the conversation scrolls inside its own box.
+    const added = new MutationObserver(() => {
+      if (page.closest('#maxiDock')) log.scrollTop = log.scrollHeight;
+    });
+    added.observe(log, { childList: true, subtree: true, characterData: true });
     // The large picture, its small form at the bottom of the screen, and a viewer for pictures of the conversation.
     const stage = add(page, 'div', '', 'wai-stage');
     stage.hidden = true;
@@ -449,6 +454,31 @@
       said = { q: '', a: '', sources: [] };
       if (q.trim() || sources.length) keepEntry({ channel: 'voice', question: q.trim(), answer: a.trim(), sources });
     }
+    let queue = Promise.resolve();
+    async function runCommand(text) {
+      if (!current()) return 'The page was closed. Nothing was changed.';
+      const recall = text.match(/^\s*erinnern\s*:\s*([^]+)/i);
+      if (recall) return (await WP.MaxiLog?.find(company, uid, recall[1]) || []).join('\n').slice(0, 5000) || 'Nothing about this in earlier conversations.';
+      const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
+      bubbles = {};
+      try {
+        if (photo) {
+          const again = /foto/i.test(photo[1]);
+          if (again && !paper && !lastPaper) lastPaper = await WP.MaxiLog?.photo(company, uid);
+          if (again && !paper && !lastPaper) return 'There is no photo yet. Ask the user to tap the camera button.';
+          const answer = await look(photo[2], true, again);
+          return answer ? answer.slice(0, 5000) : 'That did not work: ' + shownSince(mark);
+        }
+        const known = await carryOut(text);
+        if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
+        const shown = shownSince(mark), card = [...log.children].slice(mark).some((el) => el.matches('.wai-confirm'));
+        keepEntry({ channel: 'work', question: '⚙️ ' + text, answer: shown });
+        return (shown ? 'On the screen now:\n' + shown : 'The result is on the screen. It holds records of the workshop that are not sent to you, the user reads them.') +
+          (card ? '\nA card is on the screen. Nothing is saved or ordered until the user confirms it there.' : '');
+      } finally {
+        bubbles = {};
+      }
+    }
     const phone = WP.MaxiLive.create({
       async open(sdp) {
         const old = setting('maxiCall');
@@ -490,47 +520,34 @@
         bubbles = {};
       },
       // Runs on this device. The text of the result goes back, so that Maxi can speak about it (owner 23.12.2026).
-      async onCommand(text) {
-        if (!current()) return 'The page was closed. Nothing was changed.';
-        const recall = text.match(/^\s*erinnern\s*:\s*([^]+)/i);
-        if (recall) return (await WP.MaxiLog?.find(company, uid, recall[1]) || []).join('\n').slice(0, 5000) || 'Nothing about this in earlier conversations.';
-        const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
-        bubbles = {};
-        try {
-          if (photo) {
-            const again = /foto/i.test(photo[1]);
-            if (again && !paper && !lastPaper) lastPaper = await WP.MaxiLog?.photo(company, uid);
-            if (again && !paper && !lastPaper) return 'There is no photo yet. Ask the user to tap the camera button.';
-            const answer = await look(photo[2], true, again);
-            return answer ? answer.slice(0, 5000) : 'That did not work: ' + shownSince(mark);
-          }
-          const known = await carryOut(text);
-          if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
-          const shown = shownSince(mark), card = [...log.children].slice(mark).some((el) => el.matches('.wai-confirm'));
-          keepEntry({ channel: 'work', question: '⚙️ ' + text, answer: shown });
-          return (shown ? 'On the screen now:\n' + shown : 'The result is on the screen. It holds records of the workshop that are not sent to you, the user reads them.') +
-            (card ? '\nA card is on the screen. Nothing is saved or ordered until the user confirms it there.' : '');
-        } finally {
-          bubbles = {};
-        }
+      // One after the other: two at once would report each other's results.
+      onCommand(text) {
+        const mine = queue.then(() => runCommand(text));
+        queue = mine.catch(() => {});
+        return mine;
       },
       onProblem(code) {
         if (!current()) return;
-        if (code !== 'lost') return note(T(code));
-        lostAt = Date.now();
+        if (!['lost', 'callTime'].includes(code)) return note(T(code));
+        if (code === 'lost') lostAt = Date.now();
         // A short gap: call again once by itself. In the background or after a second loss the user taps.
-        if (!document.hidden && navigator.onLine && Date.now() - retried > 120000) {
+        if (code === 'lost' && !document.hidden && navigator.onLine && Date.now() - retried > 120000) {
           retried = Date.now();
           note(T('callAgain'));
           phone.start();
           buttons();
           return;
         }
-        note(T('callLost'));
+        note(T(code === 'lost' ? 'callLost' : code));
         const again = add(log, 'button', '▶️ ' + T('goOn'), 'btn primary');
         again.onclick = () => {
           again.remove();
-          if (current() && !phone.active()) begin('talk');
+          // The old conversation may still be closing.
+          const wait = setInterval(() => {
+            if (current() && phone.active()) return;
+            clearInterval(wait);
+            if (current()) begin('talk');
+          }, 200);
         };
       },
       onEnd() {
@@ -594,6 +611,8 @@
       if (isLive) {
         if (kind === 'dictate') return record();
         if (!pending) flush();
+        // Who taps on the conversation wants to hear and be heard: a mute button left from before is released.
+        if (muted) mute.click();
         const call = phone.start();
         if (held) note(T('noiseOn'));
         if (!beside) view('big'); // at once, the user closes it or leaves it (owner 23.12.2026)
@@ -1479,6 +1498,7 @@
       observer.disconnect();
       endSeen.disconnect();
       growth.disconnect();
+      added.disconnect();
       W.removeEventListener('offline', dropped);
       W.removeEventListener('online', online);
       W.removeEventListener('pagehide', close);

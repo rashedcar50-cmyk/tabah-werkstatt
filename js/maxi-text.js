@@ -156,7 +156,8 @@
       "noiseOff": "Maxi hört wieder ständig zu.",
       "hold": "Halten und sprechen",
       "choose": "Wählen",
-      "toEnd": "Zum Ende des Gesprächs"
+      "toEnd": "Zum Ende des Gesprächs",
+      "callTime": "Ein Gespräch dauert höchstens zehn Minuten. Tippen Sie, um weiterzumachen."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -311,7 +312,8 @@
       "noiseOff": "ماكسي رجعت تسمع طول الوقت.",
       "hold": "اضغط واحكي",
       "choose": "اختيار",
-      "toEnd": "لآخر المحادثة"
+      "toEnd": "لآخر المحادثة",
+      "callTime": "المكالمة الوحدة أطول شي عشر دقايق. اكبس لتكمّل من وين وقفنا."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -466,7 +468,8 @@
       "noiseOff": "Maxi listens all the time again.",
       "hold": "Hold and speak",
       "choose": "Choose",
-      "toEnd": "To the end of the conversation"
+      "toEnd": "To the end of the conversation",
+      "callTime": "One conversation lasts ten minutes at most. Tap to go on."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -621,7 +624,8 @@
       "noiseOff": "Maxi yine sürekli dinliyor.",
       "hold": "Basılı tut ve konuş",
       "choose": "Seç",
-      "toEnd": "Görüşmenin sonuna"
+      "toEnd": "Görüşmenin sonuna",
+      "callTime": "Bir görüşme en fazla on dakika sürer. Devam etmek için dokunun."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -776,7 +780,8 @@
       "noiseOff": "Maxi ponovo stalno sluša.",
       "hold": "Drži i govori",
       "choose": "Izaberi",
-      "toEnd": "Na kraj razgovora"
+      "toEnd": "Na kraj razgovora",
+      "callTime": "Jedan razgovor traje najviše deset minuta. Dodirnite za nastavak."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -931,7 +936,8 @@
       "noiseOff": "Maxi снова слушает постоянно.",
       "hold": "Держать и говорить",
       "choose": "Выбрать",
-      "toEnd": "В конец разговора"
+      "toEnd": "В конец разговора",
+      "callTime": "Один разговор длится не более десяти минут. Нажмите, чтобы продолжить."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1086,7 +1092,8 @@
       "noiseOff": "Maxi znowu słucha cały czas.",
       "hold": "Przytrzymaj i mów",
       "choose": "Wybierz",
-      "toEnd": "Na koniec rozmowy"
+      "toEnd": "Na koniec rozmowy",
+      "callTime": "Jedna rozmowa trwa najwyżej dziesięć minut. Dotknij, aby kontynuować."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1241,7 +1248,8 @@
       "noiseOff": "Maxi vuelve a escuchar todo el tiempo.",
       "hold": "Mantener y hablar",
       "choose": "Elegir",
-      "toEnd": "Al final de la conversación"
+      "toEnd": "Al final de la conversación",
+      "callTime": "Una conversación dura como máximo diez minutos. Toque para continuar."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

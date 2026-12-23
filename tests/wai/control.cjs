@@ -152,6 +152,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await idle();
       assert.ok(await page.evaluate(() => asked.length) < 9);
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + lang + '.png' });
+      // The large picture was open before: its room does not push the small form out of the screen.
+      await page.evaluate(() => document.querySelector('.maxi-dock .wai').classList.add('wai-open'));
       const box = await page.locator('.maxi-dock').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width && box.y > 250, JSON.stringify(box));
       await page.locator('.wai-dockbar button').nth(1).click();

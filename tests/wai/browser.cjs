@@ -531,8 +531,12 @@ const fs = require('node:fs');
         });
         assert.ok(await page.locator('.wai button').filter({ hasText: '🏭' }).isVisible(), 'the button for a loud workshop is there before the first call');
         const talkButton = page.locator('.wai button').filter({ hasText: /💬|Gespräch beenden|إنهاء المحادثة/ });
+        // Muted before: the call starts audible, a forgotten mute button must not look like a broken call.
+        const muteButton = page.locator('.wai-voice button').nth(2);
+        if (await muteButton.getAttribute('aria-pressed') !== 'true') await muteButton.click();
         await talkButton.click();
         await page.waitForFunction(() => globalThis.live.answer === 'v=0 answer');
+        assert.deepEqual([await muteButton.getAttribute('aria-pressed'), await page.evaluate(() => live.tracks.at(-1).enabled)], ['false', true]);
         assert.ok(await page.locator('.wai-stage').isVisible(), 'the large picture opens with the call');
         await page.locator('.wai-stage button').nth(1).click();
         assert.equal(await page.locator('.wai').getAttribute('data-state'), 'thinking', 'closing the picture does not end the call');
