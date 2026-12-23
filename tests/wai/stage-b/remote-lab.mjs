@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const GiB = 2 ** 30;
 const pins = '2292b9000975deef99cb18f94c4186a29df371c422a9cb4b88dcad31b292c7a7';
-const chain = 'd8b3e3aa3345110e37af2dc02c3e20b687357f9af59c7c22bb449cba1bffe7b9';
+const chain = '248bb4b2eb44b01c2adfd2d0e71a3c56e8e39730625028b229c5d80af9485507';
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const folders = ['tests/wai/stage-b', 'supabase/migrations', 'supabase/functions/werkstatt-ai'];
 
@@ -55,7 +55,7 @@ export function inspect([head, ...raw]) {
   }
   const sql = [...blobs.keys()].filter((p) => p.startsWith('supabase/migrations/') && p.endsWith('.sql')).sort();
   const manifest = sql.map((p) => blobs.get(p) + '  ' + p + '\n').join('');
-  requireCheck(sql.length === 38 && hash(manifest) === chain);
+  requireCheck(sql.length === 39 && hash(manifest) === chain);
   requireCheck(blobs.get('tests/wai/stage-b/images.json') === pins);
   requireCheck(blobs.has('tests/wai/stage-b/remote-lab.mjs') && git('rev-parse', 'HEAD').trim() === head);
   // Snapshot thresholds are necessary for the proposed fixed-size VM, never sufficient.

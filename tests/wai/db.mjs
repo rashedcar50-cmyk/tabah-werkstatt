@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 38);
+  assert.equal(files.length, 39);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -257,6 +257,7 @@ try {
   await setup.unsafe('rollback');
   // Without pg_cron nothing is scheduled and nothing fails.
   await setup.unsafe(await migration('0038_maxi_schedule'));
+  await setup.unsafe(await migration('0039_workshop_docs'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -268,7 +269,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0038 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0039 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -875,6 +876,40 @@ try {
   await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
   await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');
   await sql`delete from public.repairs where company_id='a' and maxi_diagnosen<>'[]'`;
+  // 0039: documents of the account. Members by their role, nobody else, the server's clock, no hard delete.
+  {
+    const as = (user, work) =>
+      sql.begin(async (tx) => {
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: 'authenticated' })}, true), set_config('request.jwt.claim.sub', ${user}, true)`;
+        await tx`set local role authenticated`;
+        return work(tx);
+      });
+    const put = (user, kind, id, data, company = 'a') => as(user, (tx) => tx`insert into public.workshop_docs(company_id,kind,id,data,updated_at) values(${company},${kind},${id},${tx.json(data)},'2000-01-01')
+      on conflict (company_id,kind,id) do update set data=excluded.data,deleted=false returning updated_at,updated_by`);
+    const [made] = await put(actor, 'estimates', 'e1', { total: 5 });
+    assert.ok(made.updated_at > new Date('2026-01-01') && made.updated_by === actor, 'time and writer come from the server');
+    await put(actor, 'journal', 'j1', { credit: 5 });
+    assert.equal((await as(actor, (tx) => tx`select count(*)::int as n from public.workshop_docs where company_id='a'`))[0].n, 2);
+    const stranger = crypto.randomUUID();
+    assert.equal((await as(stranger, (tx) => tx`select count(*)::int as n from public.workshop_docs`))[0].n, 0);
+    await assert.rejects(put(stranger, 'estimates', 'e2', {}), (e) => e.code === '42501');
+    await assert.rejects(put(actor, 'estimates', 'e3', {}, 'zz'), (e) => e.code === '42501');
+    await assert.rejects(put(actor, 'other', 'x', {}), (e) => ['23514', '42501'].includes(e.code));
+    await assert.rejects(as(actor, (tx) => tx`delete from public.workshop_docs`), (e) => e.code === '42501');
+    const role = (await sql`select role from public.company_memberships where company_id='a' and user_id=${actor}`)[0].role;
+    for (const [now, estimates, journal] of [['mechanic', false, false], ['accountant', false, true], ['office', true, true]]) {
+      await sql`update public.company_memberships set role=${now} where company_id='a' and user_id=${actor}`;
+      const seen = (await as(actor, (tx) => tx`select kind from public.workshop_docs order by kind`)).map((r) => r.kind);
+      assert.deepEqual(seen, [...(estimates ? ['estimates'] : []), ...(journal ? ['journal'] : [])], now);
+    }
+    await sql`update public.company_memberships set role=${role} where company_id='a' and user_id=${actor}`;
+    await assert.rejects(sql.begin(async (tx) => {
+      await tx`set local role anon`;
+      await tx`select * from public.workshop_docs`;
+    }), (e) => e.code === '42501');
+    await sql`truncate public.workshop_docs`;
+    console.log('0039 documents: members by role, strangers and anon out, server clock, no hard delete OK');
+  }
   // 0035: own entries only, the owner sees and removes all of the own workshop, nobody writes for someone else.
   {
     const as = (user, work) =>

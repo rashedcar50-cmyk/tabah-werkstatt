@@ -110,6 +110,19 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await fill({ f_account: '4930', f_debit: '1.200,50', f_credit: '' });
       await page.locator('#msave').click();
       assert.equal(await page.evaluate(() => db.journal.at(-1).debit), 1200.5);
+      // What was written belongs to the account (owner 24.12.2026): a moment after saving it is sent to the server.
+      await page.evaluate(() => {
+        const got = [];
+        const q = () => { const o = { select: () => o, eq: () => o, gte: () => o, order: () => o, range: () => Promise.resolve({ data: [], error: null }), upsert: (rows) => (got.push(...rows), Promise.resolve({ error: null })) }; return o; };
+        globalThis.supabaseClient = { from: q };
+        db.customers.forEach((c, i) => { c.cloudId = c.cloudId || 100 + i; });
+        db.vehicles.forEach((v, i) => { v.cloudId = v.cloudId || 200 + i; });
+        save();
+      });
+      await page.clock.runFor(4000);
+      await page.waitForFunction(() => Object.keys(db.settings.docBases?.[session.company.id]?.estimates || {}).length >= 2);
+      const kinds = await page.evaluate(() => Object.fromEntries(Object.entries(db.settings.docBases[session.company.id]).map(([k, v]) => [k, Object.keys(v).length])));
+      assert.ok(kinds.estimates >= 2 && kinds.journal >= 1, JSON.stringify(kinds));
       assert.deepEqual(errors, []);
       await page.close();
       console.log(lang, 'forms OK');

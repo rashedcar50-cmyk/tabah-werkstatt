@@ -124,8 +124,8 @@ test('six pins agree with docs, exact migration chain and tamper rejection', asy
   const { readFileSync } = await import('node:fs');
   const doc = readFileSync(new URL('../../../docs/werkstatt-ai-p1.md', import.meta.url), 'utf8');
   const chain = migrations();
-  assert.equal(chain.length, 38);
-  assert.deepEqual(chain.slice(-7).map((f) => f.name), ['0032_werkstatt_ai_web.sql', '0033_repair_diagnoses.sql', '0034_werkstatt_ai_voice.sql', '0035_maxi_log.sql', '0036_maxi_package.sql', '0037_maxi_guard.sql', '0038_maxi_schedule.sql']);
+  assert.equal(chain.length, 39);
+  assert.deepEqual(chain.slice(-8).map((f) => f.name), ['0032_werkstatt_ai_web.sql', '0033_repair_diagnoses.sql', '0034_werkstatt_ai_voice.sql', '0035_maxi_log.sql', '0036_maxi_package.sql', '0037_maxi_guard.sql', '0038_maxi_schedule.sql', '0039_workshop_docs.sql']);
   assert.equal(pins.reduce((n, p) => n + p.compressed, 0), 1459989551);
   for (const p of pins) assert.ok(doc.includes(p.repo + ':' + p.tag + ' | ' + p.index + ' | ' + p.amd64));
   await assert.rejects(verifyBundle(() => []), /digest/);
