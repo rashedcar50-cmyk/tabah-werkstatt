@@ -155,7 +155,8 @@
       "noiseOn": "Maxi hört jetzt nur, solange Sie den Knopf «Halten und sprechen» drücken.",
       "noiseOff": "Maxi hört wieder ständig zu.",
       "hold": "Halten und sprechen",
-      "choose": "Wählen"
+      "choose": "Wählen",
+      "toEnd": "Zum Ende des Gesprächs"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -309,7 +310,8 @@
       "noiseOn": "هلأ ماكسي بتسمع بس وإنت ضاغط على زر «اضغط واحكي».",
       "noiseOff": "ماكسي رجعت تسمع طول الوقت.",
       "hold": "اضغط واحكي",
-      "choose": "اختيار"
+      "choose": "اختيار",
+      "toEnd": "لآخر المحادثة"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -463,7 +465,8 @@
       "noiseOn": "Maxi now hears you only while you hold the button “Hold and speak”.",
       "noiseOff": "Maxi listens all the time again.",
       "hold": "Hold and speak",
-      "choose": "Choose"
+      "choose": "Choose",
+      "toEnd": "To the end of the conversation"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -617,7 +620,8 @@
       "noiseOn": "Maxi artık yalnızca «Basılı tut ve konuş» düğmesine bastığınız sürece duyar.",
       "noiseOff": "Maxi yine sürekli dinliyor.",
       "hold": "Basılı tut ve konuş",
-      "choose": "Seç"
+      "choose": "Seç",
+      "toEnd": "Görüşmenin sonuna"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -771,7 +775,8 @@
       "noiseOn": "Maxi sada čuje samo dok držite dugme „Drži i govori“.",
       "noiseOff": "Maxi ponovo stalno sluša.",
       "hold": "Drži i govori",
-      "choose": "Izaberi"
+      "choose": "Izaberi",
+      "toEnd": "Na kraj razgovora"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -925,7 +930,8 @@
       "noiseOn": "Теперь Maxi слышит вас, только пока вы держите кнопку «Держать и говорить».",
       "noiseOff": "Maxi снова слушает постоянно.",
       "hold": "Держать и говорить",
-      "choose": "Выбрать"
+      "choose": "Выбрать",
+      "toEnd": "В конец разговора"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1079,7 +1085,8 @@
       "noiseOn": "Maxi słyszy teraz tylko, gdy przytrzymujesz przycisk „Przytrzymaj i mów”.",
       "noiseOff": "Maxi znowu słucha cały czas.",
       "hold": "Przytrzymaj i mów",
-      "choose": "Wybierz"
+      "choose": "Wybierz",
+      "toEnd": "Na koniec rozmowy"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1233,7 +1240,8 @@
       "noiseOn": "Ahora Maxi solo le oye mientras mantiene pulsado «Mantener y hablar».",
       "noiseOff": "Maxi vuelve a escuchar todo el tiempo.",
       "hold": "Mantener y hablar",
-      "choose": "Elegir"
+      "choose": "Elegir",
+      "toEnd": "Al final de la conversación"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

@@ -530,3 +530,25 @@ body.maxi-beside .modal-back { padding-bottom: 55vh; }
 }
 .wai .wai-hold[hidden] { display: none !important; }
 :is(#content, #maxiDock) .wai .wai-hold.wai-held { background: #dc2626; border-color: #dc2626; }
+/* Back to the message box in a long conversation. */
+:is(#content, #maxiDock) .wai .wai-down {
+  position: fixed;
+  z-index: 29;
+  inset-inline: 0;
+  bottom: calc(6rem + env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: 52px;
+  height: 52px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--pri);
+  color: #fff;
+  font-size: 1.6rem;
+  line-height: 1;
+  box-shadow: 0 4px 16px #0005;
+  cursor: pointer;
+}
+.wai .wai-down[hidden] { display: none !important; }
+.wai [role='status'] { scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom)); }
