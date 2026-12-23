@@ -312,6 +312,8 @@
       stateText.textContent = stageState.textContent = s === 'idle' ? '' : T(s);
       reconnect.hidden = s !== 'lost';
     }
+    // The button for a loud workshop counts for this visit only, so nobody wonders later why Maxi does not hear.
+    let held = false;
     let paper = null;
     let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
@@ -427,11 +429,9 @@
     }
     const phone = WP.MaxiLive.create({
       // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
-      // When the session rests until somebody speaks, the user has the first word.
-      greeting: (rests) => {
+      greeting: () => {
         const recent = memo.length || Date.now() - lastTalk < 18e5, dropped = lostAt && Date.now() - lostAt < 18e5;
         lostAt = 0;
-        if (rests) return 'The user speaks first. Do not greet or introduce yourself, answer at once what the user says.' + (recent ? ' It is the same conversation as in MEMORY, go on with it.' : '');
         if (!recent) return T('hello') + ' (Greet the user now with this, in one short sentence, then listen.)';
         return (dropped ? 'The connection was lost and is back. ' : 'The user comes back to the same conversation. ') +
           'Do not introduce yourself again. Say in one short sentence, in the language of the conversation, what you were just doing together according to MEMORY and go on with it, then listen.';
@@ -523,7 +523,6 @@
       },
     });
     phone.mute(muted);
-    phone.hold(setting('maxiHold') === true);
     async function dictated(blob, seconds) {
       const body = new FormData();
       for (const [k, v] of Object.entries({ action: 'dictate', company_id: company, request_id: crypto.randomUUID(), lang, seconds: String(Math.max(1, Math.round(seconds))) })) body.set(k, v);
@@ -546,7 +545,6 @@
       talk.textContent = T(mode === 'talk' ? 'talkEnd' : 'talk');
       mute.textContent = T(muted ? 'unmute' : 'mute');
       mute.setAttribute('aria-pressed', String(muted));
-      const held = setting('maxiHold') === true;
       noise.hidden = !isLive;
       noise.setAttribute('aria-pressed', String(held));
       for (const b of holds) b.hidden = !(held && phone.active());
@@ -580,6 +578,7 @@
         if (kind === 'dictate') return record();
         if (!pending) flush();
         const call = phone.start();
+        if (held) note(T('noiseOn'));
         if (!beside) view('big'); // at once, the user closes it or leaves it (owner 23.12.2026)
         buttons();
         return call;
@@ -662,8 +661,7 @@
       buttons();
     };
     noise.onclick = () => {
-      const on = setting('maxiHold') !== true;
-      keep('maxiHold', on);
+      const on = held = !held;
       phone.hold(on);
       note(T(on ? 'noiseOn' : 'noiseOff'));
       buttons();

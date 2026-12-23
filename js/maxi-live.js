@@ -1,15 +1,14 @@
 // The live conversation with OpenAI (GPT-Live over WebRTC, owner 23.12.2026): sound flows directly between this device
 // and OpenAI, the workshop's server only opens the session (supabase/functions/maxi-voice). Text of both sides, web
 // sources and requests for program commands arrive on the data channel. One conversation lasts at most ten minutes and
-// ends by itself after a minute of silence, because every minute costs money. Before that it rests (session.paused)
-// until somebody speaks. In a loud workshop the microphone is open only while the user holds the button (hold, press).
+// ends by itself after a minute of silence, because every minute costs money. In a loud workshop the microphone is open only while the user holds the button (hold, press).
 (function (W) {
   const WP = W.WP = W.WP || {};
   const QUIET = 60000;
   // o: open(sdp) -> {sdp, id, seconds}, end(id, seconds, lookups), greeting, onState, onText(role, delta),
   //    onCommand(text) -> string, onSources(list), onProblem(code), onEnd()
   function create(o) {
-    let pc, channel, stream, sound, id = null, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false, rests = false;
+    let pc, channel, stream, sound, id = null, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false;
     let closed = false, calls = 0, limit = 600;
     const active = () => !!pc;
     const send = (message) => {
@@ -57,7 +56,7 @@
       switch (e.type) {
         case 'session.started':
           o.onState('listening');
-          send({ type: 'session.instructions.append', delegation_id: null, content: typeof o.greeting === 'function' ? o.greeting(rests) : o.greeting });
+          send({ type: 'session.instructions.append', delegation_id: null, content: typeof o.greeting === 'function' ? o.greeting() : o.greeting });
           break;
         case 'session.input_transcript.delta':
           alive();
@@ -67,14 +66,6 @@
           alive();
           speaking();
           o.onText('maxi', String(e.delta || ''));
-          break;
-        case 'session.paused':
-          clearTimeout(idle);
-          o.onState('resting');
-          break;
-        case 'session.resumed':
-          alive();
-          o.onState('listening');
           break;
         case 'session.delegation.created':
           alive();
@@ -193,7 +184,6 @@
         id = answer.id;
         begun = Date.now();
         limit = answer.seconds || limit;
-        rests = answer.rests === true;
         await mine.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
         timer = setTimeout(stop, limit * 1000);
         alive();
