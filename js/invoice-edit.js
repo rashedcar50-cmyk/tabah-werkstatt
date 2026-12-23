@@ -360,11 +360,16 @@ async function settleOnIssue(inv){
 }
 window.settleOnIssue=settleOnIssue;
 function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId='', template=null){
+  // An estimate (owner 23.12.2026) is written exactly like an invoice: customer, vehicle, part numbers, descriptions,
+  // quantities. It gets no invoice number, books nothing and can be changed at any time.
+  const est=kind==='estimate', arEst=db.settings.uiLang==='ar';
   invCalcExact=!(existing && existing.number && existing.lifecycle!=='draft' && !(Number(existing.calc)>=2));
-  const title = existing ? (t('editInvoice')+' '+(existing.number||'')) : (kind==='bar' ? t('cashSale') : t('createInv'));
+  if(est) invCalcExact=true;
+  const title = est ? (existing ? (arEst?'تعديل عرض السعر':'Kostenvoranschlag bearbeiten')+' '+(existing.number||'') : (arEst?'عرض سعر جديد':'Neuer Kostenvoranschlag'))
+    : existing ? (t('editInvoice')+' '+(existing.number||'')) : (kind==='bar' ? t('cashSale') : t('createInv'));
   const rate=workshop().hourlyRate||db.settings.hourlyRate||100;
   if(existing){ customerId=customerId||existing.customerId||''; vehicleId=vehicleId||existing.vehicleId||''; }
-  const issueLabel=db.settings.uiLang==='ar'?'إصدار الفاتورة':'Rechnung ausstellen';
+  const issueLabel=est?(arEst?'حفظ عرض السعر':'Kostenvoranschlag speichern'):db.settings.uiLang==='ar'?'إصدار الفاتورة':'Rechnung ausstellen';
   modal(title, `<div class="hy-desk">
     <div class="hy-bar">
       <label class="hy-f hy-f-w"><span>${t('customer')}</span><input id="fcustName" list="fcustList" autocomplete="off" placeholder="${esc(db.settings.uiLang==='ar'?'اكتب اسم العميل (جديد أو موجود)':'Kundenname eintippen (neu oder vorhanden)')}" value="${esc((()=>{const c=customerId&&customerOf(customerId); return c?(c.companyName||c.name||''):''; })())}"><datalist id="fcustList">${companyRows('customers').map(c=>`<option value="${esc(c.companyName||c.name)}">${esc(c.kdNr||'')}</option>`).join('')}</datalist><input type="hidden" id="fcust" value="${esc(customerId||'walkin')}"></label>
@@ -435,7 +440,7 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
     </div>
   </div>`,async ()=>{
     // An issued invoice is never overwritten -- see js/invoice-lifecycle.js.
-    if(existing && window.WP && WP.InvoiceLifecycle && WP.InvoiceLifecycle.isIssued(existing)) return toast(t('invLocked'));
+    if(existing && !est && window.WP && WP.InvoiceLifecycle && WP.InvoiceLifecycle.isIssued(existing)) return toast(t('invLocked'));
     const lines=collectInvoiceRows();
     if(window.WP&&WP.Quality) WP.Quality.legalToast();
     if(!lines.length) return toast(t('needLine'));
@@ -464,7 +469,7 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
     const previewMode=!!window.__invPreview; window.__invPreview=false;                // "Vorschau": show only, nothing is saved
     const payLater=!!window.__invPayLater; window.__invPayLater=false;                 // "Zahlung später": issued, nothing paid
     const payMethod=payLater?'open':payCode($('#pay')&&$('#pay').value);
-    if(!previewMode && !draftMode && !payLater && payMethod==='open' && !(existing&&existing.lifecycle!=='draft'))
+    if(!est && !previewMode && !draftMode && !payLater && payMethod==='open' && !(existing&&existing.lifecycle!=='draft'))
       return toast(db.settings.uiLang==='ar'?'اختر طريقة الدفع، أو اضغط «الدفع الآجل».':'Bitte Zahlungsart wählen oder „Zahlung später“ drücken.');
     const wasDraft=!!(existing && existing.lifecycle==='draft');
     const obj={id:existing?existing.id:id('i'),cloudId:existing&&existing.cloudId,companyId:session.company.id,vehicleId:$('#fv').value,km:veh.km||existing&&existing.km||'',customerId:custIdFinal,parts,labor,discount,tax,net,total,date:existing?existing.date:new Date().toISOString(),
@@ -488,6 +493,20 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
         obj.vehicleId=madeVeh.id;
       }
     };
+    if(est){
+      const doc={id:obj.id,companyId:obj.companyId,vehicleId:obj.vehicleId,customerId:obj.customerId,km:obj.km,parts,labor,discount,tax,net,total,lines,
+        date:existing?existing.date:new Date().toISOString(),number:(existing&&existing.number)||'',fee:Number(existing&&existing.fee||0),calc:2,updatedAt:obj.updatedAt};
+      if(previewMode){ showInvoiceDraftPreview(Object.assign({},doc,{estimate:true,number:doc.number||nextEstimateNumber()}), newCustName, pendingVeh, existing); return; }
+      materializeParties();
+      doc.customerId=obj.customerId; doc.vehicleId=obj.vehicleId;
+      if(!doc.number) doc.number=nextEstimateNumber();
+      const at=db.estimates.findIndex(x=>x.id===doc.id);
+      if(at>=0) db.estimates[at]=doc; else db.estimates.push(doc);
+      audit(existing?'estimate.update':'estimate.create',doc.number+' '+money(total));
+      save(); closeModal(); render();
+      setTimeout(()=>previewEstimate(doc.id),200);
+      return;
+    }
     if(previewMode){ showInvoiceDraftPreview(obj, newCustName, pendingVeh, existing); return; }
     if(draftMode){
       materializeParties();
@@ -579,9 +598,10 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
     askConfirm(issueLabel,
       [cName, t('serviceDate')+': '+(obj.serviceDate?deDate(obj.serviceDate):'-'), t('netTotal')+': '+money(net), t('tax')+': '+money(total-net), t('total')+': '+money(total), '', t('issueHint')].filter((x,i)=>x||i===5).concat(noLabor?['',arUi?'⚠ بدون أجور عمالة. إلغاء = رجوع لإضافتها، حفظ = إصدار بدونها.':'⚠ Ohne Arbeitslohn. Abbrechen = zurück, um ihn einzutragen; Speichern = ohne ausstellen.']:[]).join('\n'),
       issueOnce);
-  }, existing&&existing.lifecycle!=='draft'?t('saveEdit'):issueLabel);
+  }, !est&&existing&&existing.lifecycle!=='draft'?t('saveEdit'):issueLabel);
+  if(est){ for(const id of ['pay','fsd']){ const el=$('#'+id); if(el&&el.closest('label')) el.closest('label').style.display='none'; } }
   // "Save as draft": next to the issue button for a new invoice or a draft.
-  if((!existing || existing.lifecycle==='draft') && $('#msave')){
+  if(!est && (!existing || existing.lifecycle==='draft') && $('#msave')){
     const b=document.createElement('button'); b.type='button'; b.className='btn'; b.id='mdraft';
     b.textContent=db.settings.uiLang==='ar'?'حفظ كمسودة (بدون إصدار)':'Als Entwurf speichern';
     b.onclick=()=>{ window.__invDraftMode=true; try{ $('#msave').click(); } finally{ window.__invDraftMode=false; } };   // the flag lives only for this click, even when validation stops the save
@@ -855,6 +875,7 @@ function showInvoiceDraftPreview(obj, newCustName, pendingVeh, existing){
   const ar=db.settings.uiLang==='ar';
   const tmp=Object.assign({}, obj, {id:'preview-'+obj.id, lifecycle:'draft', number:'', paid:false,
     serviceDate:obj.serviceDate||todayISO(), date:new Date().toISOString()});
+  if(obj.estimate){ delete tmp.lifecycle; tmp.number=obj.number||''; tmp.date=obj.date||tmp.date; }
   if(existing && existing.number && existing.lifecycle!=='draft') tmp.number=existing.number;
   let tc=null, tv=null, page='';
   try{
@@ -881,6 +902,67 @@ function showInvoiceDraftPreview(obj, newCustName, pendingVeh, existing){
   box.addEventListener('click',e=>{ if(e.target===box) box.remove(); });
 }
 window.showInvoiceDraftPreview=showInvoiceDraftPreview;
+// ---- Estimates (Kostenvoranschlag): the invoice editor and the invoice sheet under another name ----
+function nextEstimateNumber(){
+  const year=new Date().getFullYear(), head='KV-'+year+'-';
+  const used=companyRows('estimates').map(x=>String(x.number||'')).filter(n=>n.startsWith(head)).map(n=>parseInt(n.slice(head.length),10)||0);
+  return head+String(Math.max(0,...used)+1).padStart(4,'0');
+}
+// An estimate from before (two amounts, no lines) opens with one line for parts and one for labour.
+function estimateLines(x){
+  if(Array.isArray(x.lines) && x.lines.length) return x.lines.map(l=>Object.assign({},l));
+  const tax=Number(x.tax==null?19:x.tax), out=[];
+  if(Number(x.parts)) out.push({sku:'',name:'Ersatzteile',qty:1,price:Number(x.parts),tax,kind:'parts'});
+  if(Number(x.labor)) out.push({sku:'',name:laborText(),qty:1,price:Number(x.labor),tax,kind:'labor'});
+  return out;
+}
+// The sheet of an estimate: built by the invoice printer from a copy that never stays among the invoices.
+function estimateMarkup(eid){
+  const x=companyRows('estimates').find(e=>e.id===eid);
+  if(!x) return '';
+  const tmp=Object.assign({},x,{id:'estimate-'+x.id,estimate:true,calc:2,lines:estimateLines(x),paid:false,payment:'open'});
+  db.invoices.push(tmp);
+  try{ return printDocMarkup('invoices', tmp.id); }
+  finally{ db.invoices=db.invoices.filter(i=>i!==tmp); }
+}
+function previewEstimate(eid){
+  const ar=db.settings.uiLang==='ar';
+  let page='';
+  try{ page=estimateMarkup(eid); }catch(e){ console.error(e); toast(String(e&&e.message||e)); }
+  if(!page) return;
+  document.querySelectorAll('.inv-preview-overlay').forEach(n=>n.remove());
+  const box=document.createElement('div'); box.className='ask-overlay inv-preview-overlay';
+  box.innerHTML=`<div class="ask-box" role="dialog" style="width:min(900px,98vw);height:94vh;display:flex;flex-direction:column;padding:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 8px"><h3 style="margin:0">${ar?'عرض سعر':'Kostenvoranschlag'}</h3>
+    <span><button type="button" class="btn primary" id="evpPrint">🖨️ ${t('print')}</button> <button type="button" class="btn" id="evpClose">${ar?'إغلاق':'Schließen'}</button></span></div>
+    <iframe title="Kostenvoranschlag" style="flex:1;width:100%;border:0;background:#fff"></iframe></div>`;
+  document.body.appendChild(box);
+  const frame=box.querySelector('iframe');
+  frame.srcdoc=page;
+  box.querySelector('#evpPrint').onclick=()=>{ try{ frame.contentWindow.focus(); frame.contentWindow.print(); }catch(e){ toast(String(e&&e.message||e)); } };
+  box.querySelector('#evpClose').onclick=()=>box.remove();
+  box.addEventListener('click',e=>{ if(e.target===box) box.remove(); });
+}
+function editEstimate(eid){
+  const x=companyRows('estimates').find(e=>e.id===eid);
+  if(!x || !canEdit()) return;
+  invoiceDesigner('estimate', x.customerId||'', Object.assign({},x,{lines:estimateLines(x)}), x.vehicleId||'');
+}
+// The customer agreed: the same lines open as a new invoice. The estimate stays as it is.
+function estimateToInvoice(eid){
+  const x=companyRows('estimates').find(e=>e.id===eid);
+  if(!x || !canEdit()) return;
+  session.page='invoices'; render();
+  setTimeout(()=>invoiceDesigner('invoice', x.customerId||'', null, x.vehicleId||'', {lines:estimateLines(x), discount:Number(x.discount||0), tax:Number(x.tax==null?19:x.tax)}),80);
+}
+function deleteEstimate(eid){
+  const x=companyRows('estimates').find(e=>e.id===eid), ar=db.settings.uiLang==='ar';
+  if(!x || !canEdit()) return;
+  askConfirm(ar?'حذف عرض السعر؟':'Kostenvoranschlag löschen?', [x.number||'', vehicleName(x.vehicleId), money(x.total)].filter(Boolean), ()=>{
+    db.estimates=db.estimates.filter(e=>e!==x); audit('estimate.delete',x.number||money(x.total)); save(); render();
+  });
+}
+Object.assign(window,{nextEstimateNumber,estimateLines,estimateMarkup,previewEstimate,editEstimate,estimateToInvoice,deleteEstimate});
 function previewInvoice(iid){
   try{
     modal(t('showDesign')||t('preview')||'Preview',

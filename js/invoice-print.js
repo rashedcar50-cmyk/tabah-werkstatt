@@ -54,7 +54,7 @@ function printLineName(s){
     .trim();
 }
 window.printLineName=printLineName;
-function customerBlock(cust,w){
+function customerBlock(cust,w,label){
   const rawFirma=cust.companyName|| (cust.type==='company'?cust.name:'');
   const rawPerson=cust.contact|| (!rawFirma?cust.name:'');
   const firma=dePrintName(rawFirma);
@@ -62,7 +62,7 @@ function customerBlock(cust,w){
   const tax=cust.taxId||cust.ustId||'';
   return `<div class="rh-cust">
     <div class="rh-sender" style="font-size:9.5px;color:#555;text-decoration:none;border-bottom:1px solid #999;display:inline-block;margin-bottom:6px;padding-bottom:1px">${esc(w.name)} · ${esc(w.address)}</div>
-    <div class="muted">Rechnungsempfänger</div>
+    <div class="muted">${label||'Rechnungsempfänger'}</div>
     ${firma?`<div><b>${esc(firma)}</b></div>`:''}
     ${person?`<div>${esc(((typeof salutationText==='function'&&salutationText(cust))?salutationText(cust)+' ':'')+person)}</div>`:''}
     ${cust.address?`<div>${esc(cust.address)}</div>`:''}
@@ -247,11 +247,13 @@ function totBlock(m){
       <div>19% MwSt.<span>${deMoney(m.vat19s)}</span></div>
       ${Number(m.vat7s)?`<div>7% MwSt.<span>${deMoney(m.vat7s)}</span></div>`:''}
       <div class="grand">Gesamtbetrag EUR inkl. MwSt.<span>${deMoney(m.total)}</span></div>
-      ${m.x.stornoOf?'':`<div>Bezahlt EUR<span>${deMoney(m.paidAmount)}</span></div>
+      ${m.x.stornoOf||m.x.estimate?'':`<div>Bezahlt EUR<span>${deMoney(m.paidAmount)}</span></div>
       <div>Offener Betrag EUR<span>${deMoney(m.openAmount)}</span></div>`}
     </div>
   </div>
-  ${m.x&&m.x.stornoOf
+  ${m.x&&m.x.estimate
+    ? `<p class="rh-pay">Dieser Kostenvoranschlag ist unverbindlich und gültig bis ${esc(estimateValidUntil(m.x))}. Er ist keine Rechnung.</p>`
+    : m.x&&m.x.stornoOf
     ? `<p class="rh-pay">Mit dieser Stornorechnung wird die Rechnung Nr. ${esc(m.x.stornoOfNumber||'')} vollständig aufgehoben.</p>`
     : `${m.x&&m.x.replacesNumber?`<p class="rh-pay">Diese Rechnung ersetzt die stornierte Rechnung Nr. ${esc(m.x.replacesNumber)}${m.x.replacesDate?' vom '+esc(String(m.x.replacesDate).slice(0,10).split('-').reverse().join('.')):''}.</p>`:''}${m.openAmount?`<p class="rh-pay">Bei Zahlung bitte Kundennummer und Rechnungsnummer angeben. Zahlbar ${Number(m.w.paymentDays||0)>0?('bis zum '+esc(m.dueDate)):'sofort'} ohne Abzug.</p>`:''}
   <p class="rh-legalhint">Eigentumsvorbehalt: Gelieferte Teile bleiben bis zur vollständigen Bezahlung unser Eigentum.</p>`}`;
@@ -263,15 +265,17 @@ function footBlock(w){
     <div>${esc(w.email)}<br>${esc(w.bank)}<br>Kontoinhaber: ${esc(w.accountHolder)}<br>IBAN: ${esc(w.iban)}<br>BIC: ${esc(w.bic)}</div>
   </div>`;
 }
+// An estimate holds for 30 days.
+function estimateValidUntil(x){ const d=new Date(x.date||Date.now()); d.setDate(d.getDate()+30); return deDate(d); }
 function metaTbl(m){
   const {cust,veh,kd,beleg,leistDate,x}=m;
   return `<table class="meta-tbl">
     <tr><td>Kundennummer:</td><td>${esc(kd||'-')}</td></tr>
-    <tr><td>${x.stornoOf?'Belegnummer':'Rechnungsnummer'}:</td><td>${esc(beleg)}</td></tr>
+    <tr><td>${x.estimate?'Angebotsnummer':x.stornoOf?'Belegnummer':'Rechnungsnummer'}:</td><td>${esc(beleg)}</td></tr>
     <tr><td>Auftragsnummer:</td><td>${esc(m.auftrag||'-')}</td></tr>
     <tr><td>Datum:</td><td>${deDate(x.date)}</td></tr>
-    <tr><td>Fällig am:</td><td>${esc(m.dueDate)}</td></tr>
-    <tr><td>Leistungsdatum:</td><td>${leistDate}</td></tr>
+    ${x.estimate?`<tr><td>Gültig bis:</td><td>${esc(estimateValidUntil(x))}</td></tr>`:`<tr><td>Fällig am:</td><td>${esc(m.dueDate)}</td></tr>
+    <tr><td>Leistungsdatum:</td><td>${leistDate}</td></tr>`}
     <tr><td>Kennzeichen:</td><td>${esc(veh.plate||'-')}</td></tr>
     <tr><td>Hersteller:</td><td>${esc(veh.make||'-')}</td></tr>
     <tr><td>Modell:</td><td>${esc(veh.model||'-')}</td></tr>
@@ -305,10 +309,10 @@ function buildWorkshopRechnung(x){
   // bottom of an A4 sheet. Styles: js/print.js.
   return `<div class="rechnung tpl-tabah tpl-${tpl}" dir="ltr" lang="de"><table class="pg"><tbody><tr><td><div class="rh-main">
       ${head}
-      ${(!x.stornoOf)?`<div class="rh-title" style="margin:8px 0 0;font-weight:700;font-size:20px">${x.lifecycle==='draft'&&!x.number?'ENTWURF – noch keine Rechnung (die Nummer wird beim Ausstellen vergeben)':(x.type==='Barverkauf'?'Barverkauf / Rechnung':'Rechnung')+' Nr. '+esc(x.number||'')}</div>`:''}
+      ${(!x.stornoOf)?`<div class="rh-title" style="margin:8px 0 0;font-weight:700;font-size:20px">${x.estimate?'Kostenvoranschlag'+(x.number?' Nr. '+esc(x.number):''):x.lifecycle==='draft'&&!x.number?'ENTWURF – noch keine Rechnung (die Nummer wird beim Ausstellen vergeben)':(x.type==='Barverkauf'?'Barverkauf / Rechnung':'Rechnung')+' Nr. '+esc(x.number||'')}</div>`:''}
       ${x.stornoOf?`<div class="rh-storno" style="margin:6px 0 10px;font-weight:700;font-size:15px">Stornorechnung Nr. ${esc(x.number||'')} zur Rechnung Nr. ${esc(x.stornoOfNumber||'')}${x.stornoOfDate?' vom '+deDate(x.stornoOfDate):''}</div>`:''}
       ${x.status==='storno'?`<div class="rh-storno" style="margin:6px 0 10px;font-weight:700;font-size:15px;color:#a40000">STORNIERT${x.stornoBy?' durch Stornorechnung Nr. '+esc(x.stornoBy):''}${x.stornoAt?' am '+deDate(x.stornoAt):''}</div>`:''}
-      <div class="rh-grid">${customerBlock(cust,w)}<div class="rh-meta">${metaTbl(m)}</div></div>
+      <div class="rh-grid">${customerBlock(cust,w,x.estimate?'Kunde':'')}<div class="rh-meta">${metaTbl(m)}</div></div>
       ${posTable(m.filled)}${totBlock(m)}${thanks}</div></td></tr></tbody><tfoot><tr><td><div class="pg-space"></div></td></tr></tfoot></table>${footBlock(w)}</div>`;
 }
 

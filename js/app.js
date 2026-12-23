@@ -1018,14 +1018,19 @@ function appointmentToRepair(aid){
 }
 window.appointmentToRepair=appointmentToRepair;
 function estimates(){
- const rows=companyRows('estimates');
+ const rows=companyRows('estimates'), ar=db.settings.uiLang==='ar';
  $('#content').innerHTML=head(t('estimates'),`<div class="toolbar"><button class="btn ok" id="scanEst">📷 ${t('scanSchein')}</button><button class="btn primary" id="add">${t('createQuote')}</button></div>`)+
  // Fix (audit 2026-11-08): this used to pass the invoices type here, so
  // the print/PDF/share buttons exported the unrelated invoices list, not
  // this estimates list.
  listShareBar('estimates')+
- table([t('vehicle'),t('partsCol'),t('laborCol'),t('discount'),t('tax'),t('total'),t('quoteFee')],rows.map(x=>[esc(vehicleName(x.vehicleId)),money(x.parts),money(x.labor),money(x.discount),x.tax+'%',money(x.total),money(x.fee)]), 'estimates');
- $('#add').onclick=()=>financeModal('estimate');
+ // Owner 23.12.2026: an estimate is written and printed like an invoice, only under its own name.
+ table([ar?'الرقم':'Nummer',t('date'),t('customer'),t('vehicle'),t('partsCol'),t('laborCol'),t('total'),t('action')],rows.slice().reverse().map(x=>[esc(x.number||'—'),esc(deDate(x.date)),esc(x.customerId?customerName(x.customerId):'—'),esc(vehicleName(x.vehicleId)),money(x.parts),money(x.labor),money(x.total),
+  `<button class="btn small primary" data-est="${esc(x.id)}" onclick="previewEstimate(this.dataset.est)">${t('preview')}</button>
+   ${canEdit()?`<button class="btn small" data-est="${esc(x.id)}" onclick="editEstimate(this.dataset.est)">${t('edit')}</button>
+   <button class="btn small ok" data-est="${esc(x.id)}" onclick="estimateToInvoice(this.dataset.est)">${t('toInvoice')}</button>
+   <button class="btn small bad" data-est="${esc(x.id)}" onclick="deleteEstimate(this.dataset.est)">${t('deleteBtn')}</button>`:''}`]), 'estimates');
+ $('#add').onclick=()=>invoiceDesigner('estimate');
  if($('#scanEst')) $('#scanEst').onclick=()=>scanScheinStartRepair('estimate');
 }
 function invoices(){
@@ -1166,6 +1171,7 @@ function deleteInvoice(iid){
   );
 }
 function financeModal(type, vehicleId='', customerId=''){
+ if(type==='estimate' && typeof invoiceDesigner==='function') return invoiceDesigner('estimate', customerId, null, vehicleId);
  const title=type==='estimate'?t('estimates'):type==='bar'?t('cashSale'):t('newInv');
  modal(title,`<div class="form-grid">
  <div class="field"><label>${t('vehicle')}</label><select id="fv"><option value="">${t('noCar')}</option>${companyRows('vehicles').map(v=>`<option value="${v.id}" ${v.id===vehicleId?'selected':''}>${esc(v.plate||v.vin)} · ${esc(v.make)} ${esc(v.model)}</option>`).join('')}</select></div>
