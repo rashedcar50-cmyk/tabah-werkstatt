@@ -84,7 +84,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.locator('#content button[onclick^="estimateToInvoice"]').first().click();
       await page.locator('#invRows tr').nth(1).waitFor();
       assert.deepEqual(await page.evaluate(() => [session.page, collectInvoiceRows().map((l) => l.sku + '|' + l.qty + '|' + l.price).join(), document.getElementById('fd').value, db.invoices.length, !!document.getElementById('mdraft')]), ['invoices', '0986494|2|50.25,|2|50', '10', before[0], true]);
-      await page.evaluate(() => { closeModal(); goPage('estimates'); });
+      // The invoice list too: its buttons stand side by side on a phone.
+      await page.evaluate(() => { closeModal(); db.invoices.push({ id: 'i1', companyId: session.company.id, number: 'RE-1', type: 'Rechnung', vehicleId: 'v1', total: 119, net: 100, tax: 19, date: '2026-12-01T10:00:00Z', payment: 'open', payments: [], lines: [{ name: 'x', qty: 1, price: 100, tax: 19 }] }); goPage('invoices'); });
+      const invActs = await page.evaluate(() => { const b = [...document.querySelector('#content .row-acts').children].map((x) => x.getBoundingClientRect()); return [b.length, new Set(b.map((r) => Math.round(r.top))).size]; });
+      assert.ok(invActs[0] >= 4 && invActs[1] === 1, 'invoice buttons in one line: ' + invActs);
+      await page.evaluate(() => { db.invoices = db.invoices.filter((x) => x.id !== 'i1'); goPage('estimates'); });
       // An estimate from before, with two amounts only, opens and prints too. Numbers with a dot for thousands.
       await page.evaluate(() => { db.estimates.push({ id: 'old', companyId: session.company.id, vehicleId: 'v1', parts: 1200.5, labor: 80, discount: 0, tax: 19, net: 1280.5, total: 1523.8, date: '2026-12-01T10:00:00Z' }); render(); });
       await page.evaluate(() => previewEstimate('old'));
