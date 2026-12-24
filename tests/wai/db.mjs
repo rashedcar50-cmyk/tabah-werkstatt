@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 44);
+  assert.equal(files.length, 45);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -263,6 +263,7 @@ try {
   await setup.unsafe(await migration('0042_docs_versions'));
   await setup.unsafe(await migration('0043_calls_proof'));
   await setup.unsafe(await migration('0044_own_chats'));
+  await setup.unsafe(await migration('0045_ocr_lock'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -274,7 +275,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0044 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0045 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -965,6 +966,12 @@ try {
     const others = (await sql`select count(*)::int as n from public.company_memberships m left join public.workshop_access a using (company_id) where m.user_id=${actor} and m.active and m.company_id<>${home} and (a.plan is null or a.plan='active')`)[0].n;
     if (!others) assert.equal(await scan(actor, 'h4'), 'month_limit');
     assert.equal(await scan(actor, 'h2'), 'ok', 'a picture read before stays readable');
+    // 0045: at 299, ten different pictures at the same moment: exactly one more is counted.
+    if (!others) {
+      await sql`delete from public.workshop_ocr_images where company_id=${home} and image_hash='h3'`;
+      const race = await Promise.all(Array.from({ length: 10 }, (_, i) => scan(actor, 'race' + i)));
+      assert.deepEqual([race.filter((v) => v === 'ok').length, race.filter((v) => v === 'month_limit').length], [1, 9], 'B17: ' + race.join());
+    }
     assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images where image_hash='x1'`)[0].n, 0, 'old rows are removed');
     await sql`update public.company_memberships set role='developer' where user_id=${actor} and company_id=${home}`;
     assert.equal(await scan(actor, 'h5'), 'ok', 'the platform owner is not counted');
