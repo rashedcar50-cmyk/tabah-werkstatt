@@ -124,8 +124,8 @@ test('six pins agree with docs, exact migration chain and tamper rejection', asy
   const { readFileSync } = await import('node:fs');
   const doc = readFileSync(new URL('../../../docs/werkstatt-ai-p1.md', import.meta.url), 'utf8');
   const chain = migrations();
-  assert.equal(chain.length, 43);
-  assert.deepEqual(chain.slice(-12).map((f) => f.name), ['0032_werkstatt_ai_web.sql', '0033_repair_diagnoses.sql', '0034_werkstatt_ai_voice.sql', '0035_maxi_log.sql', '0036_maxi_package.sql', '0037_maxi_guard.sql', '0038_maxi_schedule.sql', '0039_workshop_docs.sql', '0040_account_prefs.sql', '0041_ocr_fair_use.sql', '0042_docs_versions.sql', '0043_calls_proof.sql']);
+  assert.equal(chain.length, 44);
+  assert.deepEqual(chain.slice(-13).map((f) => f.name), ['0032_werkstatt_ai_web.sql', '0033_repair_diagnoses.sql', '0034_werkstatt_ai_voice.sql', '0035_maxi_log.sql', '0036_maxi_package.sql', '0037_maxi_guard.sql', '0038_maxi_schedule.sql', '0039_workshop_docs.sql', '0040_account_prefs.sql', '0041_ocr_fair_use.sql', '0042_docs_versions.sql', '0043_calls_proof.sql', '0044_own_chats.sql']);
   assert.equal(pins.reduce((n, p) => n + p.compressed, 0), 1459989551);
   for (const p of pins) assert.ok(doc.includes(p.repo + ':' + p.tag + ' | ' + p.index + ' | ' + p.amd64));
   await assert.rejects(verifyBundle(() => []), /digest/);

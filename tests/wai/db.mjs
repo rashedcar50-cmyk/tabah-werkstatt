@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 43);
+  assert.equal(files.length, 44);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -262,6 +262,7 @@ try {
   await setup.unsafe(await migration('0041_ocr_fair_use'));
   await setup.unsafe(await migration('0042_docs_versions'));
   await setup.unsafe(await migration('0043_calls_proof'));
+  await setup.unsafe(await migration('0044_own_chats'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -273,7 +274,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0043 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0044 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -1054,17 +1055,21 @@ try {
     const [kept] = await sql`select user_id, user_name, has_photo, at > now() - interval '1 minute' as fresh from public.maxi_log where question='P0171'`;
     assert.deepEqual([kept.user_id, kept.user_name === 'Fremd', kept.has_photo, kept.fresh], [worker, false, true, true]);
     const seen = (user) => as(user, (tx) => tx`select question from public.maxi_log order by question`).then((r) => r.map((x) => x.question));
-    assert.deepEqual([await seen(worker), await seen(boss), await seen(crypto.randomUUID())], [['P0171'], ['P0171', 'Umsatz'], []]);
+    assert.deepEqual([await seen(worker), await seen(boss), await seen(crypto.randomUUID())], [['P0171'], ['Umsatz'], []], '0044: the owner reads the own entries only');
+    const counted = (user) => as(user, (tx) => tx`select user_id, entries::int as n from public.maxi_log_counts('a') order by n, user_id`);
+    assert.deepEqual([(await counted(boss)).map((r) => r.n), (await counted(worker)).length, (await counted(crypto.randomUUID())).length], [[1, 1], 0, 0], '0044: the owner sees how often, the staff and strangers nothing');
     await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel) values('zz','text')`), /row-level security/);
     await assert.rejects(as(worker, (tx) => tx`update public.maxi_log set question='x'`), /permission denied/);
     await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel,photo) values('a','photo','https://x')`), (e) => e.code === '23514');
-    assert.equal((await as(worker, (tx) => tx`delete from public.maxi_log returning id`)).length, 0);
+    assert.equal((await as(crypto.randomUUID(), (tx) => tx`delete from public.maxi_log returning id`)).length, 0);
     await sql`update public.maxi_log set at = now() - interval '91 days' where question='P0171'`;
     await as(boss, (tx) => tx`insert into public.maxi_log(company_id,channel,question) values('a','voice','Neu')`);
     assert.deepEqual(await seen(boss), ['Neu', 'Umsatz']);
-    assert.equal((await as(boss, (tx) => tx`delete from public.maxi_log returning id`)).length, 2);
+    await as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel,question) values('a','text','Meins')`);
+    assert.equal((await as(boss, (tx) => tx`delete from public.maxi_log returning id`)).length, 2, 'the owner removes the own entries only');
+    assert.equal((await as(worker, (tx) => tx`delete from public.maxi_log returning id`)).length, 1);
     for (const r of roles) await sql`update public.company_memberships set role=${r.role} where company_id='a' and user_id=${r.user_id}`;
-    console.log('0035 history: own entries, owner sees all, no foreign writes, 90 days OK');
+    console.log('0035 history and 0044: own entries only, owner sees counts, no foreign writes, 90 days OK');
   }
   await reset();
   // 0031: reports from inside the app.
