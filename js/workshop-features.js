@@ -53,13 +53,13 @@
 
   // Maxi for the manager of a workshop with a running package (owner 23.12.2026). The server counts and refuses anyway
   // (migration 0036); this only shows the button. Anything unclear hides it.
-  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && state.maxi===true; };
+  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && (state.maxi===true ? session.user.role==='manager' : state.maxi==='staff'); };
   async function readMaxi(sb, cid){
     try{
       if(WP.features?.werkstattAI!==true || !session.user.role || session.user.role==='developer') return false;
       const r=await sb.rpc('maxi_package',{p_company:cid});
       // The manager with a running package; the staff only when the package includes them (migration 0037, review A2 B27).
-      return !r.error && r.data?.open===true && (session.user.role==='manager' || r.data?.staff===true);
+      return !r.error && r.data?.open===true && (r.data?.staff===true ? 'staff' : session.user.role==='manager');
     }catch(e){ return false; }
   }
 

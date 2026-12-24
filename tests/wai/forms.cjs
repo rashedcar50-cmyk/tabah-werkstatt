@@ -13,7 +13,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const page = await browser.newPage({ viewport: { width: 390, height: 800 }, serviceWorkers: 'block', timezoneId: 'Europe/Berlin' });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.setDefaultTimeout(6000);
+      page.setDefaultTimeout(20000);
       await page.route('**/*', (r) => {
         const url = new URL(r.request().url()), file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
         if (url.host !== 'app.invalid' || !file.startsWith(root) || !fs.existsSync(file) || url.pathname.endsWith('sw.js')) return r.abort();

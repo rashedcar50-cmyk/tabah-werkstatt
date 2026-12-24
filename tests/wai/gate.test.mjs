@@ -90,6 +90,16 @@ test('Maxi package: opens for the manager of that workshop only, closed when it 
     w.ctx.session.company = { id: 'b' };
     assert.equal(w.can(), false, 'another workshop is not open because of this one');
   }
+  // Review A2, B27: the staff only when the package of the workshop includes them, as the server decides.
+  for (const [staff, ok] of [[true, true], [false, false]]) {
+    const w = world();
+    w.ctx.WP.features.werkstattAI = true;
+    w.ctx.session.user.role = 'mechanic';
+    w.ctx.supabaseClient.rpc = () => Promise.resolve(pack({ open: true, staff }));
+    await w.settle();
+    await w.settle();
+    assert.equal(w.can(), ok, 'mechanic with staff ' + staff);
+  }
 });
 test('workshop with an owner section choice: denied for every role, also with all sections ticked', async () => {
   const w = world();
@@ -514,7 +524,7 @@ test('Maxi packages: contents, warnings at 70/90/100, the numbers of the server,
   assert.deepEqual(P.order.map((n) => Object.values(P.plans[n])), [[14.99, 300, false, 0], [24.99, 600, true, 0], [54.99, 600, true, 300]]);
   assert.deepEqual([0, 69, 70, 89, 90, 99, 100, 140].map(P.level), ['ok', 'ok', 'warn70', 'warn70', 'warn90', 'warn90', 'full', 'full']);
   const state = { plan: 'live', from: '2026-12-23T19:00:00Z', to: '2027-01-23T19:00:00Z', open: true, requests: 12, request_limit: 600, seconds: 61, second_limit: 18000 };
-  assert.deepEqual(P.usage(state), { plan: 'live', from: '2026-12-23', to: '2027-01-23', open: true, level: 'ok', meters: { requests: { used: 12, limit: 600, percent: 2, level: 'ok' }, live: { used: 2, limit: 300, percent: 0, level: 'ok' } } });
+  assert.deepEqual(P.usage(state), { plan: 'live', from: '2026-12-23', to: '2027-01-23', open: true, level: 'ok', liveFull: false, meters: { requests: { used: 12, limit: 600, percent: 2, level: 'ok' }, live: { used: 2, limit: 300, percent: 0, level: 'ok' } } });
   const text = P.usage({ ...state, plan: 'text', requests: 280, request_limit: 300, second_limit: 0 });
   assert.deepEqual([Object.keys(text.meters), text.level, P.suggest(text)], [['requests'], 'warn90', 'pro']);
   assert.deepEqual([P.suggest(P.usage(state)), P.suggest(P.usage({ ...state, requests: 600 })), P.usage(null), P.usage({ plan: 'gold' })], [null, null, null, null]);
@@ -596,7 +606,7 @@ test('Maxi parts: wish in three languages, vehicle by plate, one deliverable off
   assert.equal(asked[1], '/fz/search?vehicle=9&q=bremsscheibe&page=1');
   // ATE: the cheaper disc has one piece only, a pair is needed, so the dearer deliverable one is offered.
   assert.deepEqual(r.items.map((i) => [i.brand, i.no, i.net, i.qty, i.status.code]), [['ATE', 'A1', 40, 2, 'morgen'], ['Zimmermann', 'Z1', 45, 1, 'spaeter']]);
-  assert.deepEqual(S.sum(r.items[0]), { net: 80, gross: 95.2 });
+  assert.deepEqual(S.sum(r.items[0]), { net: 80, gross: 95.2, withDeposit: 95.2 });
   assert.deepEqual(S.orderBody(r.items[0], 'versand', 'Maxi'), { lines: [{ variant: 5000001, qty: 2 }], lieferung: 'versand', notiz: 'Maxi' });
   assert.equal(S.orderBody(r.items[0], 'irgendwas', '').lieferung, 'abholung');
   assert.deepEqual([(await S.offer(null, {}, io)).state, (await S.offer({ hsn: '12', tsn: '' }, {}, io)).state], ['noVehicle', 'noKey']);

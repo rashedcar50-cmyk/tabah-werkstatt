@@ -223,7 +223,7 @@ module.exports=async function(assert, root){
   const two = sum && sum({ net: 10, gross: 11.9, qty: 2, deposit: 5 });
   if (!two || two.gross !== 23.8 || two.withDeposit !== 33.8 || !/T\('withDeposit'\) \+ ': ' \+ money\(total\.withDeposit\)/.test(w)) bad('B23: 2 x 11,90 with 5,00 deposit each is 33,80 on the card');
   if (!/timeZone:'Europe\/Berlin'/.test(l) || !/timeZone: 'Europe\/Berlin'/.test(fs.readFileSync('js/maxi-control.js', 'utf8'))) bad('B25: today is the day in Germany');
-  if (!/r\.data\?\.open===true && \(session\.user\.role==='manager' \|\| r\.data\?\.staff===true\)/.test(f) || /r==='manager' && WP\.Features\?\.maxiOpen/.test(l.split("section==='ttKatalog'")[0])) bad('B27: staff only when the package includes them, then the page opens too');
+  if (!/r\.data\?\.staff===true \? 'staff' : session\.user\.role==='manager'/.test(f) || /r==='manager' && WP\.Features\?\.maxiOpen/.test(l.split("section==='ttKatalog'")[0])) bad('B27: staff only when the package includes them, then the page opens too');
   if (!/>= limit - 10 \? 'callTime' : 'callLost'/.test(v)) bad('B31: a lost connection is not called ten minutes');
   const T = (() => { const b = { }; b.window = b; b.WP = {}; vm.createContext(b); vm.runInContext(fs.readFileSync('js/maxi-text.js', 'utf8'), b); return b.WP.MaxiText; })();
   for (const lang of Object.keys(T)) if (/nichts wird gespeichert|nothing is saved|ما بينحفظ شي/.test(T[lang].practiceOn) || !T[lang].withDeposit) bad('B30/B23 text ' + lang);
