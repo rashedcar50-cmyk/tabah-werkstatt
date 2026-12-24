@@ -465,7 +465,22 @@
         if (photo) {
           const again = /foto/i.test(photo[1]);
           // "Take the B906" chooses from the list of cars that is open, no other page is needed for it.
-          if (!again && cars && shop.pickCar(photo[2], cars.hits)) return runCommand(photo[2]);
+          // The same for a part of a named car, however the order is worded: the offers belong into the conversation. The
+          // shop would open in another tab that Maxi cannot see (owner 25.12.2026).
+          if (!again && (cars && shop.pickCar(photo[2], cars.hits) || shop.forCar(photo[2], live('vehicles')))) {
+            relayed = true;
+            let found;
+            try {
+              found = partsFlow(photo[2]);
+            } finally {
+              relayed = false;
+            }
+            if (await found) {
+              const shown = shownSince(mark);
+              keepEntry({ channel: 'work', question: '⚙️ ' + photo[2], answer: shown });
+              return 'On the screen now:\n' + shown;
+            }
+          }
           if (again && !paper && !lastPaper) lastPaper = await WP.MaxiLog?.photo(company, uid);
           if (again && !paper && !lastPaper) return 'There is no photo yet. Ask the user to tap the camera button.';
           const answer = await look(photo[2], true, again);

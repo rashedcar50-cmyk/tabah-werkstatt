@@ -159,6 +159,24 @@ module.exports=async function(assert, root){
     assert(!same({}) && !same({model:'Sprinter'}) && !same({vin:'WVWZZZ1KZAW000000',model:'Sprinter 314 CDI'}) && !same({vin:'WDB9999991P000000'}), 'no guess when the car is not known exactly');
     assert(picked('Für HL CA 425 die Variante SPRINTER 3,5-t Kasten B906 314 CDI 906.633 105 kW auswählen')==='1' && picked('اختار 906')==='1' && picked('nimm den 214 CDI')==='2', 'a car of the list can be chosen by words');
     assert(!picked('Sprinter') && !picked('Ich brauche Ölfilter für HL CA 425') && !picked('B907'), 'words that fit several cars choose none');
+    const own=[{id:'v1',plate:'HL CA425'}];
+    assert(T.forCar('Beim geöffneten Mercedes Sprinter der Firma CASA, HL CA 425, die gespeicherten HSN und TSN prüfen und damit die Teiltool-Ölfiltersuche fortsetzen; nichts bestellen.',own) && T.forCar('Die aktuelle Ölfiltersuche für HL CA 425 fortsetzen und Bosch-Ölfilterangebote anzeigen',own), 'a part of a named car goes to the offers, however it is worded');
+    assert(!T.forCar('Rechnung für HL CA 425 mit Ölfilter suchen',own) && !T.forCar('Fahrzeug HL CA 425 suchen und öffnen',own) && !T.forCar('Ölfilter suchen',own), 'everything else stays an order to the program');
+    // The shop button opens on the exact car, else on the list as before.
+    {
+      const app=read('js/app.js'), code=app.slice(app.indexOf('const TT_EXACT'),app.indexOf('function openPartsShop'));
+      const go=async(v,answer,standalone)=>{
+        const went=[], tab={location:{replace:(u)=>went.push(u)}};
+        const box={console,URLSearchParams,AbortController,setTimeout,clearTimeout,encodeURIComponent,WP:{MaxiParts:T},teiltoolOpenUrl:(x)=>x.catalogVehicleId?'exact:'+x.catalogVehicleId+':'+x.model:'plain?hsn=1&tsn=2',fetch:answer};
+        box.window={navigator:{standalone},open:(u)=>{ if(u) went.push('direct:'+u); return u?null:tab; }};
+        vm.createContext(box); vm.runInContext(code+';this.f=openTeiltool;',box); box.f(v,'');
+        await new Promise((r)=>setTimeout(r,20));
+        return went.join();
+      };
+      const list=async()=>({ok:true,json:async()=>({vehicles:vans})}), car={hsn:'1313',tsn:'GMQ',vin:'WDB9066331P000000',model:'Sprinter'};
+      assert(/^exact:1:SPRINTER 3,5-t Kasten \(B906\) 314 CDI/.test(await go(car,list)), 'the shop opens on the exact car');
+      assert(await go({...car,vin:''},list)==='plain?hsn=1&tsn=2' && await go(car,async()=>{ throw Error('offline'); })==='plain?hsn=1&tsn=2' && await go(car,list,true)==='direct:plain?hsn=1&tsn=2', 'not sure, offline or the installed iPhone app: the list as before');
+    }
     // Answers on the workshop's rows.
     const store=(data)=>({rows:(n)=>data[n]||[]});
     const ctx=(data,today='2027-01-15')=>({lang:'de',can:()=>true,canEdit:true,today,store:store(data),mechanic:'M',issued:()=>data.invoices||[]});

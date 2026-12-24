@@ -575,6 +575,26 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.wai-confirm').count(), cardsBefore + 1);
         assert.deepEqual(await page.locator('.wai-confirm').last().locator('input').evaluateAll((l) => l.map((i) => i.value)), ['Karl Karte', '0170 9998887', 'karl@example.org', 'Weg 2, 20095 Hamburg']);
         assert.deepEqual(await page.evaluate(() => { const c = voiceCalls.pop(); return [c.action, c.message, c.file.type, voiceCalls.length]; }), ['look', 'Kunden anlegen', 'image/jpeg', 1]);
+        // A part of a named car, worded as an order to operate the program (owner 25.12.2026): the offers come into the
+        // conversation for the exact car, the program is not operated and nothing opens outside.
+        await page.route('https://teiltool-fahrzeugsuche.onrender.com/**', (r) => {
+          const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, url = new URL(r.request().url());
+          const body = {
+            '/fz/kba': { vehicles: [['41', 'Sprinter (B906)', '314 CDI (906.633)'], ['42', 'Sprinter (B907)', '314 CDI (907.633)']].map(([vehicleId, model, engine]) => ({ vehicleId, make: 'MB', model, engine, kw: 105 })) },
+            '/fz/search': { totalPages: 1, matches: url.searchParams.get('vehicle') === '41' ? [{ productId: '1000009', brand: 'BOSCH', articleNo: 'F026', name: 'Ölfilter', side: [] }] : [] },
+            '/wp/katalog/verfuegbarkeit': { artikel: [{ produkt: '1000009', variante: '5000009', paar: false, preis: { netto: '9.90', brutto: '11.78' }, verfuegbar: { stufen: [{ tage: 1, menge: 9 }] } }] },
+          }[url.pathname];
+          return r.fulfill({ status: body ? 200 : 204, headers: cors, contentType: 'application/json', body: body ? JSON.stringify(body) : '' });
+        });
+        await page.evaluate(() => {
+          globalThis.keptCar = db.vehicles[0];
+          db.vehicles[0] = { ...keptCar, hsn: '1313', tsn: 'GMQ', vin: 'WDB9066331P000000', engine_power_kw: 105 };
+          event({ type: 'response.event', delegation_id: 'd', event: { type: 'response.output_item.done', item: { type: 'function_call', name: 'workshop_command', call_id: 'k3', arguments: JSON.stringify({ command: 'Bedienen: Beim geöffneten Sprinter, HH-AB 123, HSN und TSN prüfen und damit die Teiltool-Ölfiltersuche fortsetzen; nichts bestellen.' }) } } });
+        });
+        await page.waitForFunction(() => JSON.stringify(live.sent).includes('BOSCH F026'));
+        assert.equal(await page.locator('.wai-part').count(), 1);
+        assert.equal(await page.evaluate(() => { db.vehicles[0] = keptCar; document.querySelector('.wai-part').remove(); return voiceCalls.length; }), 1);
+        await page.unroute('https://teiltool-fahrzeugsuche.onrender.com/**');
         // Loud workshop: the microphone hears only while the button is held.
         const noise = page.locator('.wai button').filter({ hasText: '🏭' }), hold = page.locator('.wai > .wai-hold'), hears = () => page.evaluate(() => live.tracks.at(-1).enabled);
         assert.equal(await hold.isVisible(), false);

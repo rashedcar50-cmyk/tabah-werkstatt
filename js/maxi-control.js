@@ -211,6 +211,7 @@
         el.click();
       }
       await settled();
+      if (/teiltool/i.test(hit.label) && !dialog()?.querySelector('#ttCatId')) return { ok: true, text: 'the shop opened in another tab. You cannot see or operate it. For offers and prices use the command "Ich brauche TEIL für KENNZEICHEN" instead, they appear here' };
       return { ok: true, text: 'pressed' + await answered() };
     }
     if (el.readOnly) return { ok: false, text: 'this field only shows something' };

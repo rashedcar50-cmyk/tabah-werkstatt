@@ -95,6 +95,9 @@
     const most = Math.max(0, ...points);
     return most && points.filter((n) => n === most).length === 1 ? hits[points.indexOf(most)] : null;
   }
+  // A wish for a part of a car of the workshop, and nothing to write: an invoice or an order with that part is another matter.
+  const WRITE = /rechnung|auftrag|(?<!\p{L})angebot(?!\p{L})|kostenvoranschlag|lager|einkauf|ausgabe|termin|beleg|druck|lösch|speichern|eintrag|notiz/iu;
+  const forCar = (text, vehicles) => !!(!WRITE.test(text) && wish(text) && vehicleIn(text, vehicles));
   const handOk = (side, want) => {
     const s = String(side || '').toLowerCase(), left = /links/.test(s), right = /rechts/.test(s);
     return !want || want === 'both' || left === right || (want === 'left' ? left : right);
@@ -190,6 +193,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { sameCar, pickCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);
