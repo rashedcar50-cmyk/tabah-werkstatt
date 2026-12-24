@@ -36,7 +36,7 @@ module.exports=async function(assert, root){
     s.window=s; s.db={settings:{},estimates:[],journal:[],katyCache:[],customers:[],vehicles:[]};
     s.session={company:{id:'w'},user:{role},page:'estimates'};
     s.save=()=>{ s.saved++; }; s.render=()=>{ s.drawn++; };
-    s.supabaseClient=client({me:()=>String(s.session.authId||'')}); s.toasts=[]; s.toast=(m)=>{ s.toasts.push(m); }; s.tx=(de)=>de;
+    s.supabaseClient=client({me:()=>String(s.session.authId||'')}); s.toasts=[]; s.toast=(m)=>{ s.toasts.push(m); }; s.tx=(de)=>de; s.estimateRecalc=(x)=>{ if(Array.isArray(x.lines)&&x.lines.length){ x.net=Math.round((x.lines.reduce((a,l)=>a+l.qty*l.price,0)-(x.discount||0))*100)/100; x.total=Math.round(x.net*119)/100; } return x; };
     vm.createContext(s); vm.runInContext('var db=window.db, session=window.session;\n'+src,s);
     return s;
   }
@@ -210,5 +210,26 @@ module.exports=async function(assert, root){
   F.db.settings.uiLang='en'; await F.WP.DocSync.run(false);
   vm.runInContext('session.authId="u-2"',F); await F.WP.DocSync.run(true);
   assert(F.db.settings.uiLang==='tr' && server.rows.get('w|prefs|u-3').data.uiLang==='en', 'A3 B22: everybody finds the own settings again');
+  // ---- Review A4 ----
+  // D02/D21: quantity on one device, discount on the other: both stay, the sums follow the lines, no copy because of sums or time.
+  const M1=device('M1'), M2=device('M2');
+  await M1.WP.DocSync.run(true);
+  M1.db.estimates.push({id:'d2',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0700',lines:[{sku:'A',qty:1,price:50}],discount:0,net:50,total:59.5,updatedAt:'2026-12-24T08:00:00Z'});
+  await M1.WP.DocSync.run(true); await M2.WP.DocSync.run(true);
+  Object.assign(M1.db.estimates.find(e=>e.id==='d2'),{lines:[{sku:'A',qty:3,price:50}],net:150,total:178.5,updatedAt:'2026-12-24T09:00:00Z'});
+  Object.assign(M2.db.estimates.find(e=>e.id==='d2'),{discount:10,net:40,total:47.6,updatedAt:'2026-12-24T09:05:00Z'});
+  await M1.WP.DocSync.run(false); await M2.WP.DocSync.run(false); await M1.WP.DocSync.run(true); await M2.WP.DocSync.run(true);
+  for(const d of [M1,M2]){ const e=d.db.estimates.find(x=>x.id==='d2'); assert(e.lines[0].qty===3 && e.discount===10 && e.net===140 && e.total===166.6 && e.updatedAt==='2026-12-24T09:05:00Z' && !d.db.estimates.some(x=>x.copyOf==='KV-2026-0700') && !d.toasts.length, 'A4 D02/D21: 3 x 50 with 10 discount is 166,60 on both devices, stored as printed: '+JSON.stringify(e)); }
+  assert(server.rows.get('w|estimates|d2').data.total===166.6, 'A4 D02: the account holds the recomputed sum');
+  // D07: the next person on the device has only a language in the account: real mode and the consent to speak are not taken over.
+  const SH=device('SH'); vm.runInContext('session.authId="u-a"',SH);
+  Object.assign(SH.db.settings,{uiLang:'de',maxiPractice:false,maxiSpeechOk:true});
+  await SH.WP.DocSync.run(true);
+  server.rows.set('w|prefs|u-b',{company_id:'w',kind:'prefs',id:'u-b',data:{uiLang:'ar'},deleted:false,rev:1,updated_at:'2026-12-24T00:00:'+String(++server.clock).padStart(6,'0')});
+  vm.runInContext('session.authId="u-b"',SH);
+  await SH.WP.DocSync.run(true);
+  assert(SH.db.settings.uiLang==='ar' && SH.db.settings.maxiPractice===undefined && SH.db.settings.maxiSpeechOk===undefined, 'A4 D07: real mode and speech consent of the person before are gone: '+JSON.stringify([SH.db.settings.maxiPractice,SH.db.settings.maxiSpeechOk]));
+  vm.runInContext('session.authId="u-a"',SH); await SH.WP.DocSync.run(true);
+  assert(SH.db.settings.maxiPractice===false && SH.db.settings.maxiSpeechOk===true && SH.db.settings.uiLang==='de', 'A4 D07: the first person finds the own choices again');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };

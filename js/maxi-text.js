@@ -163,7 +163,8 @@
       "deposit": "Altteilpfand",
       "partsUnsure": "Keine Antwort vom Teiltool-Server. Die Bestellung kann trotzdem angekommen sein: Bitte zuerst bei den Teiltool-Belegen oder in der E-Mail nachsehen, bevor Sie noch einmal bestellen.",
       "withDeposit": "Zusammen mit Pfand",
-      "logTimes": "mal"
+      "logTimes": "mal",
+      "mutedNow": "Das Mikrofon ist stummgeschaltet. Erst die Stummschaltung aufheben, dann diktieren."
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -325,7 +326,8 @@
       "deposit": "عربون القطعة القديمة",
       "partsUnsure": "ما إجا جواب من سيرفر تايلتول. ممكن الطلب يكون وصل: شوف أول بمستندات Teiltool أو بالإيميل قبل ما تطلب مرة تانية.",
       "withDeposit": "المجموع مع العربون",
-      "logTimes": "مرة"
+      "logTimes": "مرة",
+      "mutedNow": "المايك مكتوم. فكّ الكتم أول، بعدين احكي."
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -487,7 +489,8 @@
       "deposit": "Old part deposit",
       "partsUnsure": "No answer from the Teiltool server. The order may still have arrived: check the Teiltool documents or your e-mail before ordering again.",
       "withDeposit": "Total with deposit",
-      "logTimes": "times"
+      "logTimes": "times",
+      "mutedNow": "The microphone is muted. Unmute first, then dictate."
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -649,7 +652,8 @@
       "deposit": "Eski parça depozitosu",
       "partsUnsure": "Teiltool sunucusundan yanıt gelmedi. Sipariş yine de ulaşmış olabilir: yeniden sipariş vermeden önce Teiltool belgelerine veya e-postaya bakın.",
       "withDeposit": "Depozito dahil toplam",
-      "logTimes": "kez"
+      "logTimes": "kez",
+      "mutedNow": "Mikrofon kapalı. Önce sesi açın, sonra dikte edin."
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -811,7 +815,8 @@
       "deposit": "Kaucija za stari deo",
       "partsUnsure": "Nema odgovora sa Teiltool servera. Porudžbina je možda ipak stigla: pre nove porudžbine pogledajte Teiltool dokumente ili e-poštu.",
       "withDeposit": "Ukupno sa kaucijom",
-      "logTimes": "puta"
+      "logTimes": "puta",
+      "mutedNow": "Mikrofon je isključen. Prvo ga uključite, pa diktirajte."
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -973,7 +978,8 @@
       "deposit": "Залог за старую деталь",
       "partsUnsure": "Нет ответа от сервера Teiltool. Заказ всё же мог дойти: сначала проверьте документы Teiltool или почту, прежде чем заказывать снова.",
       "withDeposit": "Итого с залогом",
-      "logTimes": "раз"
+      "logTimes": "раз",
+      "mutedNow": "Микрофон выключен. Сначала включите его, потом диктуйте."
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1135,7 +1141,8 @@
       "deposit": "Kaucja za starą część",
       "partsUnsure": "Brak odpowiedzi serwera Teiltool. Zamówienie mogło jednak dotrzeć: przed ponownym zamówieniem sprawdź dokumenty Teiltool lub e-mail.",
       "withDeposit": "Razem z kaucją",
-      "logTimes": "razy"
+      "logTimes": "razy",
+      "mutedNow": "Mikrofon jest wyciszony. Najpierw go włącz, potem dyktuj."
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1297,7 +1304,8 @@
       "deposit": "Depósito por la pieza usada",
       "partsUnsure": "Sin respuesta del servidor de Teiltool. El pedido puede haber llegado: antes de pedir de nuevo, mire los documentos de Teiltool o el correo.",
       "withDeposit": "Total con depósito",
-      "logTimes": "veces"
+      "logTimes": "veces",
+      "mutedNow": "El micrófono está silenciado. Actívelo primero y luego dicte."
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

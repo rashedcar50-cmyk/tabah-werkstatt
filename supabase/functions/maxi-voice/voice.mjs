@@ -98,21 +98,22 @@ async function hash(value) {
   const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(sum)].map((n) => n.toString(16).padStart(2, '0')).join('');
 }
-// Ends a conversation at the provider. True only when the provider answered: ended now, or over already (it then
-// refuses with a 4xx). No answer, an error of the provider or a refused key is no proof, the database asks again
-// (review A2, B02).
+// Ends a conversation at the provider. True only on proof: ended now (2xx), or not there any more (404, 409, 410).
+// No answer, a faulty request or any other error proves nothing, the database asks again (reviews A2 B02, A4 D03).
 async function hangup(deps, name) {
   try {
     const response = await deps.call('live/sessions/' + encodeURIComponent(name) + '/hangup', null, undefined, 8000);
     await response.body?.cancel();
-    return response.status < 500 && ![401, 403, 408, 429].includes(response.status);
+    return response.ok || [404, 409, 410].includes(response.status);
   } catch {
     return false;
   }
 }
 async function serve(deps, request, token) {
   const raw = await read(request);
+  // Ending conversations works also while the voice is switched off for new ones (review A4, D10).
   if (raw?.action === 'hangup') return hangups(deps, raw);
+  if (deps.enabled !== true) fail('DISABLED');
   const b = checked(raw);
   const leave = deps.enter?.();
   if (leave === null) fail('BUSY');
@@ -125,7 +126,9 @@ async function serve(deps, request, token) {
     if (b.action === 'end') {
       // Whatever the page says, the conversation must be over at the provider. Without that proof nothing is settled:
       // the reservation stays, and the database goes on asking the provider until it is (migration 0043).
-      if (sessionId.test(b.live ?? '') && !await hangup(deps, b.live)) return { state: 'closing' };
+      // A page that lost the name of its conversation settles nothing either: the database knows the name and asks
+      // the provider itself (review A4, D04).
+      if (!sessionId.test(b.live ?? '') || !await hangup(deps, b.live)) return { state: 'closing' };
       // At least the 15 seconds that the provider charges for opening a session.
       const used = Math.ceil(Math.max(15, Math.min(b.seconds, live.seconds + 60)) * live.minute / 60) + Math.min(b.lookups, 20) * live.lookup;
       const state = await db.settle(ctx, Math.min(live.amount, used), Math.min(live.seconds, Math.ceil(b.seconds)));
@@ -225,7 +228,6 @@ export function handler(deps) {
     if (origin) headers['Access-Control-Allow-Origin'] = origin;
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply('BAD_REQUEST');
-    if (deps.enabled !== true) return reply('DISABLED');
     const token = request.headers.get('authorization')?.match(/^Bearer ([^\s,]+)$/i)?.[1];
     if (!token) return reply('AUTH');
     const work = serve(deps, request, token);

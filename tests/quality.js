@@ -248,3 +248,25 @@ module.exports=async function(assert, root){
   if (JSON.parse(sent[0][1].body).companyId !== 'ws1' || JSON.parse(sent[0][1].body).image !== 'i' || 'companyId' in JSON.parse(sent[1][1].body) || !/repeat_limit/.test(src)) bad('B06 page: ' + JSON.stringify(sent));
   console.log('OK   A3: scans counted for the open workshop, repeated reads bounded, hangup retried');
 }
+
+// Review A4 (24.12.2026): D01 an estimate changed elsewhere while open here is merged at the save, D02 sums follow the
+// lines, D06 no dictation while muted.
+{
+  const fs = require('fs'), vm = require('vm');
+  const bad = (m) => { console.error('FAIL A4 ' + m); process.exit(1); };
+  const e = fs.readFileSync('js/invoice-edit.js', 'utf8'), w = fs.readFileSync('js/werkstatt-ai.js', 'utf8');
+  if (!/window\.__estOpen=\{id:x\.id, doc:JSON\.parse\(JSON\.stringify\(x\)\)\}/.test(e) || !/WP\.DocSync\.merge\(opened, doc, now,/.test(e) || !/final=estimateRecalc\(three\.out\)/.test(e) || !/copyOf:doc\.number\|\|doc\.id/.test(e)) bad('D01: the editor compares with what it opened');
+  if (!/if \(muted\) \{\s*note\(T\('mutedNow'\)\);\s*return;\s*\}\s*waiting = true;/.test(w)) bad('D06: muted blocks dictation');
+  // The merge the editor uses, with the real sum function: quantity from the other device, discount from this one.
+  const box = { console }; box.window = box; box.globalThis = box; box.db = { settings: {} }; vm.createContext(box);
+  vm.runInContext(fs.readFileSync('js/invoice-print.js', 'utf8').split('\n').filter((l) => !/^\s*window\./.test(l)).join('\n'), box);
+  vm.runInContext(fs.readFileSync('js/doc-sync.js', 'utf8'), box);
+  const recalc = /function estimateRecalc\(x\)\{[^]*?\n\}/.exec(e)[0];
+  vm.runInContext(recalc, box);
+  const opened = { id: 'e', number: 'KV-1', lines: [{ sku: 'A', name: 'A', qty: 1, price: 50, tax: 19 }], discount: 0, net: 50, total: 59.5 };
+  const now = { ...opened, lines: [{ sku: 'A', name: 'A', qty: 3, price: 50, tax: 19 }], net: 150, total: 178.5 };
+  const doc = { ...opened, discount: 10, net: 40, total: 47.6 };
+  const out = vm.runInContext('(o,d,n)=>{ const t=WP.DocSync.merge(o,d,n,WP.DocSync.SUMS.concat(["calc"])); return {clash:t.clash, doc:estimateRecalc(t.out)}; }', box)(opened, doc, now);
+  if (out.clash.length || out.doc.lines[0].qty !== 3 || out.doc.discount !== 10 || out.doc.total !== 166.6) bad('D01/D02: 3 x 50 less 10 is 166,60: ' + JSON.stringify(out));
+  console.log('OK   A4: estimate merged at the save with sums from its lines, muted blocks dictation');
+}
