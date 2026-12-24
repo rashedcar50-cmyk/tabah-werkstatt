@@ -23,25 +23,20 @@
   }
   // o: company, T(key), add(parent, tag, text, class), locale, owner, sources(box, list), alive()
   async function show(box, o) {
-    let user = '', rows = 0;
+    const user = '';
+    let rows = 0;
     box.replaceChildren();
     o.add(box, 'strong', o.T('logTitle'));
     o.add(box, 'small', o.T(o.owner ? 'logOwner' : 'logNote'));
-    const pick = o.owner ? o.add(box, 'select', '') : null, list = o.add(box, 'div', '', 'wai-plans');
+    // The owner reads the own conversations like everybody (owner 24.12.2026, migration 0044). Of the staff only
+    // how often they used Maxi, never what was said.
+    const counts = o.owner ? o.add(box, 'div', '', 'wai-plans') : null, list = o.add(box, 'div', '', 'wai-plans');
     const more = o.add(box, 'button', o.T('logMore'), 'btn ghost');
     more.hidden = true;
-    if (pick) {
-      o.add(pick, 'option', o.T('logAll')).value = '';
-      pick.setAttribute('aria-label', o.T('logAll'));
-      const { data } = await Promise.resolve(client().rpc('wp_staff_directory', { p_company: o.company })).catch(() => ({}));
+    if (counts) {
+      const { data } = await Promise.resolve(client().rpc('maxi_log_counts', { p_company: o.company })).catch(() => ({}));
       if (!o.alive()) return;
-      for (const m of data || []) o.add(pick, 'option', m.display_name || m.role).value = m.user_id;
-      pick.onchange = () => {
-        user = pick.value;
-        rows = 0;
-        list.replaceChildren();
-        load();
-      };
+      for (const m of data || []) o.add(counts, 'small', (m.user_name || '—') + ': ' + Number(m.entries) + ' ' + o.T('logTimes'));
     }
     more.onclick = () => load();
     function entry(x) {
@@ -70,7 +65,6 @@
     async function load() {
       more.hidden = true;
       let q = client().from('maxi_log').select('id,at,user_id,user_name,channel,question,answer,sources,has_photo').eq('company_id', o.company);
-      if (user) q = q.eq('user_id', user);
       const mine = user, { data, error } = await q.order('at', { ascending: false }).range(rows, rows + PAGE - 1);
       if (!o.alive() || mine !== user) return;
       if (error) {

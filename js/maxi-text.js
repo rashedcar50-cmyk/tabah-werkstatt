@@ -131,8 +131,8 @@
       "stepDone": "Erledigt. Bitte auf dem Bildschirm prüfen.",
       "stepWish": "Auftrag im Programm",
       "logTitle": "Verlauf",
-      "logNote": "Der Inhaber der Werkstatt kann Gespräche und Fotos 90 Tage lang ansehen.",
-      "logOwner": "Gespräche, Suchen und Fotos aller Mitarbeiter, 90 Tage lang. Bitte sagen Sie es Ihren Mitarbeitern vorher.",
+      "logNote": "Nur Sie sehen Ihre Gespräche und Fotos, 90 Tage lang. Der Inhaber der Werkstatt sieht nur, wie oft Maxi benutzt wurde.",
+      "logOwner": "Sie sehen Ihre eigenen Gespräche, 90 Tage lang. Von Ihren Mitarbeitern sehen Sie nur, wie oft sie Maxi in den letzten 30 Tagen benutzt haben, nicht den Inhalt.",
       "logAll": "Alle Mitarbeiter",
       "logMore": "Mehr laden",
       "logEmpty": "Noch keine Gespräche.",
@@ -162,7 +162,8 @@
       "packMinutes": "Die Gesprächsminuten sind für diesen Monat verbraucht. Schreiben geht weiter.",
       "deposit": "Altteilpfand",
       "partsUnsure": "Keine Antwort vom Teiltool-Server. Die Bestellung kann trotzdem angekommen sein: Bitte zuerst bei den Teiltool-Belegen oder in der E-Mail nachsehen, bevor Sie noch einmal bestellen.",
-      "withDeposit": "Zusammen mit Pfand"
+      "withDeposit": "Zusammen mit Pfand",
+      "logTimes": "mal"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -292,8 +293,8 @@
       "stepDone": "تم. شوف الشاشة وتأكد.",
       "stepWish": "أمر بالبرنامج",
       "logTitle": "سجل المحادثات",
-      "logNote": "صاحب الورشة بيقدر يشوف المحادثات والصور لمدة 90 يوم.",
-      "logOwner": "محادثات وبحث وصور كل العمال، محفوظة 90 يوم. خبّر عمالك فيها من قبل.",
+      "logNote": "بس إنت بتشوف محادثاتك وصورك، لمدة 90 يوم. صاحب الورشة بيشوف بس كم مرة انستعملت ماكسي.",
+      "logOwner": "بتشوف محادثاتك إنت، لمدة 90 يوم. من عمالك بتشوف بس كم مرة استعملوا ماكسي بآخر 30 يوم، مو المحتوى.",
       "logAll": "كل العمال",
       "logMore": "تحميل المزيد",
       "logEmpty": "ما في محادثات لسا.",
@@ -323,7 +324,8 @@
       "packMinutes": "خلصت دقايق المكالمة لهالشهر. الكتابة لسا شغّالة.",
       "deposit": "عربون القطعة القديمة",
       "partsUnsure": "ما إجا جواب من سيرفر تايلتول. ممكن الطلب يكون وصل: شوف أول بمستندات Teiltool أو بالإيميل قبل ما تطلب مرة تانية.",
-      "withDeposit": "المجموع مع العربون"
+      "withDeposit": "المجموع مع العربون",
+      "logTimes": "مرة"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -453,8 +455,8 @@
       "stepDone": "Done. Please check on the screen.",
       "stepWish": "Task in the program",
       "logTitle": "History",
-      "logNote": "The workshop owner can see conversations and photos for 90 days.",
-      "logOwner": "Conversations, searches and photos of all staff, kept 90 days. Please tell your staff beforehand.",
+      "logNote": "Only you see your conversations and photos, for 90 days. The workshop owner only sees how often Maxi was used.",
+      "logOwner": "You see your own conversations, for 90 days. Of your staff you only see how often they used Maxi in the last 30 days, not the content.",
       "logAll": "All staff",
       "logMore": "Load more",
       "logEmpty": "No conversations yet.",
@@ -484,7 +486,8 @@
       "packMinutes": "The conversation minutes are used up for this month. Writing still works.",
       "deposit": "Old part deposit",
       "partsUnsure": "No answer from the Teiltool server. The order may still have arrived: check the Teiltool documents or your e-mail before ordering again.",
-      "withDeposit": "Total with deposit"
+      "withDeposit": "Total with deposit",
+      "logTimes": "times"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -614,8 +617,8 @@
       "stepDone": "Tamam. Lütfen ekrandan kontrol edin.",
       "stepWish": "Programda görev",
       "logTitle": "Geçmiş",
-      "logNote": "Servis sahibi konuşmaları ve fotoğrafları 90 gün boyunca görebilir.",
-      "logOwner": "Tüm çalışanların konuşmaları, aramaları ve fotoğrafları, 90 gün saklanır. Lütfen çalışanlarınıza önceden bildirin.",
+      "logNote": "Görüşmelerinizi ve fotoğraflarınızı 90 gün boyunca yalnızca siz görürsünüz. Atölye sahibi yalnızca Maxi'nin kaç kez kullanıldığını görür.",
+      "logOwner": "Kendi görüşmelerinizi 90 gün boyunca görürsünüz. Çalışanlarınızın yalnızca son 30 günde Maxi'yi kaç kez kullandığını görürsünüz, içeriği değil.",
       "logAll": "Tüm çalışanlar",
       "logMore": "Daha fazla",
       "logEmpty": "Henüz konuşma yok.",
@@ -645,7 +648,8 @@
       "packMinutes": "Bu ayın görüşme dakikaları bitti. Yazışma devam ediyor.",
       "deposit": "Eski parça depozitosu",
       "partsUnsure": "Teiltool sunucusundan yanıt gelmedi. Sipariş yine de ulaşmış olabilir: yeniden sipariş vermeden önce Teiltool belgelerine veya e-postaya bakın.",
-      "withDeposit": "Depozito dahil toplam"
+      "withDeposit": "Depozito dahil toplam",
+      "logTimes": "kez"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -775,8 +779,8 @@
       "stepDone": "Gotovo. Proverite na ekranu.",
       "stepWish": "Zadatak u programu",
       "logTitle": "Istorija",
-      "logNote": "Vlasnik servisa može da vidi razgovore i fotografije 90 dana.",
-      "logOwner": "Razgovori, pretrage i fotografije svih zaposlenih, 90 dana. Obavestite zaposlene unapred.",
+      "logNote": "Samo vi vidite svoje razgovore i fotografije, 90 dana. Vlasnik radionice vidi samo koliko puta je Maxi korišćen.",
+      "logOwner": "Vidite svoje razgovore, 90 dana. Od zaposlenih vidite samo koliko puta su koristili Maxi u poslednjih 30 dana, ne i sadržaj.",
       "logAll": "Svi zaposleni",
       "logMore": "Učitaj još",
       "logEmpty": "Još nema razgovora.",
@@ -806,7 +810,8 @@
       "packMinutes": "Minuti razgovora su potrošeni za ovaj mesec. Pisanje i dalje radi.",
       "deposit": "Kaucija za stari deo",
       "partsUnsure": "Nema odgovora sa Teiltool servera. Porudžbina je možda ipak stigla: pre nove porudžbine pogledajte Teiltool dokumente ili e-poštu.",
-      "withDeposit": "Ukupno sa kaucijom"
+      "withDeposit": "Ukupno sa kaucijom",
+      "logTimes": "puta"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -936,8 +941,8 @@
       "stepDone": "Готово. Проверьте на экране.",
       "stepWish": "Задание в программе",
       "logTitle": "История",
-      "logNote": "Владелец сервиса может видеть разговоры и фото 90 дней.",
-      "logOwner": "Разговоры, поиски и фото всех сотрудников, хранятся 90 дней. Сообщите об этом сотрудникам заранее.",
+      "logNote": "Ваши разговоры и фото видите только вы, 90 дней. Владелец мастерской видит только, сколько раз пользовались Maxi.",
+      "logOwner": "Вы видите свои разговоры, 90 дней. О сотрудниках вы видите только, сколько раз они пользовались Maxi за последние 30 дней, без содержания.",
       "logAll": "Все сотрудники",
       "logMore": "Загрузить ещё",
       "logEmpty": "Разговоров пока нет.",
@@ -967,7 +972,8 @@
       "packMinutes": "Минуты разговора на этот месяц израсходованы. Писать можно и дальше.",
       "deposit": "Залог за старую деталь",
       "partsUnsure": "Нет ответа от сервера Teiltool. Заказ всё же мог дойти: сначала проверьте документы Teiltool или почту, прежде чем заказывать снова.",
-      "withDeposit": "Итого с залогом"
+      "withDeposit": "Итого с залогом",
+      "logTimes": "раз"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1097,8 +1103,8 @@
       "stepDone": "Gotowe. Sprawdź na ekranie.",
       "stepWish": "Zadanie w programie",
       "logTitle": "Historia",
-      "logNote": "Właściciel warsztatu może przeglądać rozmowy i zdjęcia przez 90 dni.",
-      "logOwner": "Rozmowy, wyszukiwania i zdjęcia wszystkich pracowników, przez 90 dni. Poinformuj pracowników wcześniej.",
+      "logNote": "Tylko Ty widzisz swoje rozmowy i zdjęcia, przez 90 dni. Właściciel warsztatu widzi tylko, ile razy używano Maxi.",
+      "logOwner": "Widzisz własne rozmowy, przez 90 dni. O pracownikach widzisz tylko, ile razy używali Maxi w ostatnich 30 dniach, bez treści.",
       "logAll": "Wszyscy pracownicy",
       "logMore": "Wczytaj więcej",
       "logEmpty": "Nie ma jeszcze rozmów.",
@@ -1128,7 +1134,8 @@
       "packMinutes": "Minuty rozmów na ten miesiąc są wykorzystane. Pisanie nadal działa.",
       "deposit": "Kaucja za starą część",
       "partsUnsure": "Brak odpowiedzi serwera Teiltool. Zamówienie mogło jednak dotrzeć: przed ponownym zamówieniem sprawdź dokumenty Teiltool lub e-mail.",
-      "withDeposit": "Razem z kaucją"
+      "withDeposit": "Razem z kaucją",
+      "logTimes": "razy"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1258,8 +1265,8 @@
       "stepDone": "Hecho. Compruébelo en la pantalla.",
       "stepWish": "Tarea en el programa",
       "logTitle": "Historial",
-      "logNote": "El dueño del taller puede ver las conversaciones y fotos durante 90 días.",
-      "logOwner": "Conversaciones, búsquedas y fotos de todo el personal, durante 90 días. Avise antes a su personal.",
+      "logNote": "Solo usted ve sus conversaciones y fotos, durante 90 días. El dueño del taller solo ve cuántas veces se usó Maxi.",
+      "logOwner": "Usted ve sus propias conversaciones, durante 90 días. De su personal solo ve cuántas veces usó Maxi en los últimos 30 días, no el contenido.",
       "logAll": "Todo el personal",
       "logMore": "Cargar más",
       "logEmpty": "Aún no hay conversaciones.",
@@ -1289,7 +1296,8 @@
       "packMinutes": "Los minutos de conversación de este mes están agotados. Escribir sigue funcionando.",
       "deposit": "Depósito por la pieza usada",
       "partsUnsure": "Sin respuesta del servidor de Teiltool. El pedido puede haber llegado: antes de pedir de nuevo, mire los documentos de Teiltool o el correo.",
-      "withDeposit": "Total con depósito"
+      "withDeposit": "Total con depósito",
+      "logTimes": "veces"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;
