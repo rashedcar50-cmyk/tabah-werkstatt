@@ -12,7 +12,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.setDefaultTimeout(6000);
+      // Runners of the test service are slow at times: three rounds of steps took more than six seconds there.
+      page.setDefaultTimeout(20000);
       await page.route('**/*', (r) => {
         const url = new URL(r.request().url()), file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
         if (url.host !== 'app.invalid' || !file.startsWith(root) || !fs.existsSync(file) || url.pathname.endsWith('sw.js')) return r.abort();
