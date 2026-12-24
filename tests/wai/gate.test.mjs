@@ -96,6 +96,7 @@ test('Maxi package: opens for the manager of that workshop only, closed when it 
     w.ctx.WP.features.werkstattAI = true;
     w.ctx.session.user.role = 'mechanic';
     w.ctx.supabaseClient.rpc = () => Promise.resolve(pack({ open: true, staff }));
+    assert.equal(w.can(), false, 'closed until the answer is there');
     await w.settle();
     await w.settle();
     assert.equal(w.can(), ok, 'mechanic with staff ' + staff);
