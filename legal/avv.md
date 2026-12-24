@@ -390,14 +390,14 @@ Die folgenden Maßnahmen beschreiben das vereinbarte Schutzniveau. Der tatsächl
 | Bereich | Vereinbarte Maßnahme | Umsetzungsnachweis |
 |---|---|---|
 | Zutrittskontrolle | Nutzung geeigneter Rechenzentren mit geregelten physischen Zutrittsberechtigungen | Rechenzentren des Hosting-Anbieters Supabase (Amazon Web Services). Stand 24.12.2026: Region London (eu-west-2), Umzug nach Frankfurt geplant. Eigene Server betreibt der Auftragnehmer nicht. |
-| Zugangskontrolle | Individuelle Benutzerkonten, sichere Authentifizierung und Mehrfaktor-Authentifizierung für privilegierte Zugänge | [bitte ergänzen] |
+| Zugangskontrolle | Individuelle Benutzerkonten, sichere Authentifizierung und Mehrfaktor-Authentifizierung für privilegierte Zugänge | Jeder Benutzer hat ein eigenes Konto. Zwei-Faktor-Anmeldung ist für die Verwaltungszugänge des Auftragnehmers (Datenbank, Quelltext) seit dem 24.12.2026 eingeschaltet. |
 | Zugriffskontrolle | Rollenbasierte Berechtigungen und Zugriffe nach dem Erforderlichkeitsprinzip | Rollen im Programm: Inhaber, Leitung, Büro, Mechaniker, Buchhaltung, Lager. Die Datenbank prüft die Rolle bei jedem Zugriff (Row Level Security). |
 | Mandantentrennung | Technische Trennung der Daten unterschiedlicher Werkstätten einschließlich serverseitiger Berechtigungsprüfung | Jede Zeile gehört zu einer Werkstatt. Die Datenbank gibt Daten nur an Mitglieder dieser Werkstatt heraus (Row Level Security, automatische Tests bei jeder Änderung des Programms). |
 | Übertragungsschutz | Verschlüsselte Übertragung zwischen Endgeräten, Serverfunktionen und freigegebenen Dienstleistern | Ausschließlich HTTPS/TLS zwischen Gerät, Datenbank, Serverfunktionen und Dienstleistern. |
 | Speicherung | Verschlüsselung gespeicherter Daten und Sicherungskopien entsprechend dem Schutzbedarf | [bitte ergänzen] |
 | Eingabekontrolle | Nachvollziehbarkeit wesentlicher Änderungen und geschäftlicher Bestätigungen | [bitte ergänzen] |
 | Funktionen mit Außenwirkung | Verbindliche menschliche Bestätigung vor Bestellungen, Zahlungen und externen Übermittlungen mit Geschäftswirkung | Speichern, Löschen, Senden, Bestellen und Bezahlen durch Maxi nur nach einer Bestätigung des Benutzers auf dem Bildschirm (automatische Tests). |
-| Verfügbarkeit | Datensicherungen, Wiederherstellungskonzept und regelmäßige Wiederherstellungsprüfungen | [bitte ergänzen] |
+| Verfügbarkeit | Datensicherungen, Wiederherstellungskonzept und regelmäßige Wiederherstellungsprüfungen | Tägliche automatische Sicherung der Datenbank durch den Hosting-Anbieter, sieben Tage aufbewahrt (Stand 24.12.2026). Hochgeladene Dateien (Fotos, Belege) sind darin nicht enthalten. Eine Wiederherstellung wurde noch nicht geprobt: [bitte ergänzen] |
 | Wiederherstellung | Wiederherstellungszeit und maximaler Datenverlust nach festgelegtem Sicherungskonzept | [bitte ergänzen] |
 | Löschung | Regelmäßige, zweckgebundene Löschung abgelaufener Daten unabhängig von weiterer Nutzung | Gesprächsverlauf und verkleinerte Bilder von Maxi: tägliche automatische Löschung nach 90 Tagen, auch bei Werkstätten ohne weitere Nutzung. Gemeldete KI-Antworten: 180 Tage. |
 | KI-Datenminimierung | Übermittlung an KI-Dienste nur für die geöffnete Seite und die bewusst gesendeten Dokumente und Gespräche | Maxi erhält, was der Benutzer auf der offenen Seite sieht (siehe § 14 Abs. 11). Nie Passwörter oder Schlüssel, nicht die Seiten Einstellungen, Firma und Verbindungen. Kein Training von KI-Modellen mit Auftragsdaten. |
@@ -501,7 +501,7 @@ Erreichbarkeit: [bitte ergänzen]
 | Gemeldete KI-Antworten | Bei dokumentierter Erforderlichkeit höchstens 180 Tage, sofern keine besondere Rechtsgrundlage eine längere Aufbewahrung erfordert |
 | Technische Verbrauchsdaten | [bitte ergänzen] |
 | Sicherheitsprotokolle | [bitte ergänzen] |
-| Daten in Sicherungskopien | [bitte ergänzen] |
+| Daten in Sicherungskopien | Sieben Tage, danach automatisch überschrieben |
 | Daten bei externen KI-Diensten | Nach den dokumentierten, freigegebenen Vertrags- und Konfigurationsbedingungen [bitte ergänzen] |
 
 ### 4. Vertragsende
