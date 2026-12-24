@@ -120,14 +120,14 @@ test('voice: every command form that the model may use is understood by the prog
   const A = load('../../js/maxi-actions.js'), P = load('../../js/maxi-teile.js'), S = load('../../js/maxi-schein.js');
   const rows = { vehicles: [{ id: 'v1', plate: 'HH-AB 123' }], customers: [{ id: 'c1', name: 'Max Muster' }] };
   const forms = command.description.split('\n').slice(1, -1).join(' | ').split(' | ').map((f) =>
-    f.replace(/ \((?:order|only|leave|reads|operates|offers|vehicle|one|looks|searches|when)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
+    f.replace(/ \((?:order|only|leave|reads|operates|offers|opens|vehicle|one|looks|searches|when)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
       .replace('JJJJ-MM-TT', '2026-12-28').replace('HH:MM', '10:30').replace(/GRUND|BESCHWERDE/, 'Ölwechsel').replace('TEIL', 'Ölfilter').replace('MAIL', 'erika@example.org').replace('ADRESSE', 'Musterweg 1, 21493 Schwarzenbek')
   );
-  assert.equal(forms.length, 25);
-  const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
+  assert.equal(forms.length, 26);
+  const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.bill(f)?.lines.length ? 'bill' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
   assert.deepEqual(got, [
     'customer_find', 'customer_create', 'vehicle_find', 'appointment_list', 'appointment_list', 'appointment_create', 'repair_list', 'repair_create',
-    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo',
+    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'bill', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo',
   ]);
   assert.equal(A.parse('Neuer Kunde: Erika Beispiel, Tel. 0160 1112223', rows, '2026-12-23').args.name, 'Erika Beispiel');
   assert.deepEqual(A.parse(forms[1], rows, '2026-12-23').args, { name: 'Erika Beispiel', phone: '0160 1112223', email: 'erika@example.org', address: 'Musterweg 1, 21493 Schwarzenbek' });

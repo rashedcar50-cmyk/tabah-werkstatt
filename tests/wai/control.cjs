@@ -420,6 +420,33 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.equal(await old.locator('button').count(), 0);
       assert.equal(await page.evaluate(() => db.customers.length), people);
       await page.evaluate(() => [...document.querySelectorAll('.wai button[aria-pressed]')].find((b) => /[🧪✍]/u.test(b.textContent)).click());
+      // An invoice (owner 25.12.2026): Maxi opens it and writes the parts and the work into it. Nothing is saved by itself.
+      const bills = await page.evaluate(() => { Object.assign(db.vehicles.find((v) => v.id === 'v1'), { hsn: '8252', tsn: '472' }); return db.invoices.length; });
+      const billRows = () => page.evaluate(() => [...document.querySelectorAll('#modalRoot #invRows tr')].map((r) => ['.c-kind', '.c-sku', '.c-name', '.c-qty', '.c-price'].map((q) => r.querySelector(q).value)));
+      await say(lang === 'ar' ? 'اكتب فاتورة للسيارة' : 'Schreib die Rechnung', { answer: 'ok', commands: ['Rechnung für HH-AB 123: Meyle Radlagersatz; 2x Bremsflüssigkeit DOT4; Arbeit Einbau 80'] });
+      await page.locator('#modalRoot #invRows tr').nth(2).waitFor();
+      await idle();
+      assert.deepEqual(await billRows(), [['parts', '37-14 650 0002', 'MEYLE Radlagersatz', '1', '24.07'], ['parts', '', 'Bremsflüssigkeit DOT4', '2', '0'], ['labor', '', 'Arbeit Einbau', '1', '80']]);
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#fv').value, document.querySelector('#fcust').value, !!document.querySelector('.maxi-dock')]), ['v1', 'c1', true]);
+      // More parts go into the invoice that is open, no second one.
+      await say(lang === 'ar' ? 'وضيف كمان رومان ماكسجير' : 'Und noch das von Maxgear', { answer: 'ok', commands: ['Rechnung für HH-AB 123: Maxgear Radlagersatz'] });
+      await page.locator('#modalRoot #invRows tr').nth(3).waitFor();
+      await idle();
+      assert.deepEqual((await billRows()).map((r) => r[1]), ['37-14 650 0002', '', '', '33-0538']);
+      assert.equal(await page.evaluate(() => db.invoices.length), bills, 'nothing is saved before the user does it');
+      await page.evaluate(() => { document.querySelector('#modalRoot #invRows').innerHTML = ''; closeModal(); });
+      // The button for a new invoice stands twice on an empty list. For the user it is one button.
+      const twice = await page.evaluate(async () => {
+        goPage('invoices');
+        await new Promise((r) => setTimeout(r, 400));
+        const same = WP.MaxiControl.controls().filter((c) => c.el.id === 'inv' || c.el.id === 'inv2');
+        const r = await WP.MaxiControl.step({ do: 'press', target: same[0].label, row: '', value: '' }, { leave() {}, ask: () => Promise.resolve(false) });
+        const open = !!document.querySelector('#modalRoot #invRows');
+        document.querySelector('#modalRoot #invRows').innerHTML = '';
+        closeModal();
+        return [same.length, same.every((c) => c.label === same[0].label), r.ok, open];
+      });
+      assert.deepEqual(twice, [2, true, true, true]);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));
