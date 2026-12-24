@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 40);
+  assert.equal(files.length, 41);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -259,6 +259,7 @@ try {
   await setup.unsafe(await migration('0038_maxi_schedule'));
   await setup.unsafe(await migration('0039_workshop_docs'));
   await setup.unsafe(await migration('0040_account_prefs'));
+  await setup.unsafe(await migration('0041_ocr_fair_use'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -270,7 +271,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0040 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0041 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -877,6 +878,32 @@ try {
   await sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','[{"codes":["P0171"]}]')`;
   await assert.rejects(sql`insert into public.repairs(company_id,maxi_diagnosen) values('a','{}')`, (e) => e.code === '23514');
   await sql`delete from public.repairs where company_id='a' and maxi_diagnosen<>'[]'`;
+  // 0041: reading papers has a monthly limit per workshop, the same picture counts once, the trial keeps its five.
+  {
+    const scan = async (user, hash) => (await sql`select public.consume_ocr(${user}, ${hash}) as v`)[0].v;
+    const role = (await sql`select role from public.company_memberships where company_id='a' and user_id=${actor}`)[0].role;
+    const plans = await sql`select company_id, plan, trial_ends_at from public.workshop_access`;
+    await sql`truncate public.workshop_ocr_images`;
+    await sql`update public.company_memberships set role='manager' where user_id=${actor}`;
+    await sql`update public.workshop_access set plan='active'`;
+    assert.deepEqual([await scan(actor, 'h1'), await scan(actor, 'h1'), await scan(actor, 'h2')], ['ok', 'ok', 'ok']);
+    const home = (await sql`select company_id from public.workshop_ocr_images limit 1`)[0].company_id;
+    assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images`)[0].n, 2);
+    await sql`insert into public.workshop_ocr_images(company_id,image_hash) select ${home}, 'x'||i from generate_series(1,298) i`;
+    await sql`update public.workshop_ocr_images set created_at=now()-interval '200 days' where image_hash='x1'`;
+    assert.equal(await scan(actor, 'h3'), 'ok', 'an old picture does not count for this month');
+    const others = (await sql`select count(*)::int as n from public.company_memberships m left join public.workshop_access a using (company_id) where m.user_id=${actor} and m.active and m.company_id<>${home} and (a.plan is null or a.plan='active')`)[0].n;
+    if (!others) assert.equal(await scan(actor, 'h4'), 'month_limit');
+    assert.equal(await scan(actor, 'h2'), 'ok', 'a picture read before stays readable');
+    assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images where image_hash='x1'`)[0].n, 0, 'old rows are removed');
+    await sql`update public.company_memberships set role='developer' where user_id=${actor} and company_id=${home}`;
+    assert.equal(await scan(actor, 'h5'), 'ok', 'the platform owner is not counted');
+    assert.equal(await scan(crypto.randomUUID(), 'h6'), 'denied');
+    await sql`truncate public.workshop_ocr_images`;
+    for (const p of plans) await sql`update public.workshop_access set plan=${p.plan}, trial_ends_at=${p.trial_ends_at} where company_id=${p.company_id}`;
+    await sql`update public.company_memberships set role=${role} where user_id=${actor}`;
+    console.log('0041 OCR fair use: 300 per month, same picture once, old rows removed, owner free, strangers denied OK');
+  }
   // 0039: documents of the account. Members by their role, nobody else, the server's clock, no hard delete.
   {
     const as = (user, work) =>

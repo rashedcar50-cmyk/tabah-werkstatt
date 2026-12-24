@@ -110,6 +110,7 @@
         if(typeof u==='string' && /\/functions\/v1\/(expense-ocr|purchase-ocr|vehicle-ocr|schein-ocr|autosiastik-scan)/.test(u)){
           p.then(r=>{ if(r&&r.status===403) r.clone().json().then(j=>{
             if(j&&j.error==='trial_limit') toast(tx('In der Testphase sind 5 gescannte Bilder enthalten. Bitte Daten von Hand eingeben oder das Abo bestätigen.','الفترة التجريبية تشمل 5 صور مقروءة فقط. أدخل البيانات يدوياً أو أكّد الاشتراك.'));
+            else if(j&&j.error==='month_limit') toast(tx('In diesem Monat wurden schon 300 Bilder gelesen. Bitte die Daten von Hand eingeben. Ab dem nächsten Monat geht es wieder.','انقرأت 300 صورة بهالشهر. دخّل البيانات بإيدك، ومن الشهر الجاي بيرجع يشتغل.'));
             else if(j&&j.error==='locked') toast(tx('Der Zugang ist pausiert, bis das Abo bestätigt ist.','الحساب متوقف حتى يتم تأكيد الاشتراك.'));
           }).catch(()=>{}); }).catch(()=>{});
         }

@@ -179,3 +179,18 @@ module.exports=async function(assert, root){
     assert(/table\(\[t\('skuCol'\),t\('colDesc'\)\|\|'Bezeichnung',t\('qty'\),t\('minQty'\)/.test(app), 'Q25: the stock list names the part, not "Name / Firma"');
   }
 };
+
+// A12 (review 23.12.2026): scans have a monthly fair-use limit for every workshop, and the page says so.
+{
+  const fs = require('fs');
+  const m = fs.readFileSync('supabase/migrations/0041_ocr_fair_use.sql', 'utf8');
+  const c = fs.readFileSync('js/company-check.js', 'utf8');
+  const ok = /n >= 300 then full_one := true/.test(m) && /return 'month_limit'/.test(m) && /Europe\/Berlin/.test(m) && /n >= 5 then return 'trial_limit'/.test(m)
+    && /j\.error==='month_limit'/.test(c);
+  if (!ok) { console.error('FAIL A12 scan limit'); process.exit(1); }
+  for (const f of ['schein-ocr', 'vehicle-ocr', 'expense-ocr', 'purchase-ocr', 'autosiastik-scan']) {
+    const s = fs.readFileSync('supabase/functions/' + f + '/index.ts', 'utf8');
+    if (!/verdict === "denied" \? 401 : 403/.test(s)) { console.error('FAIL A12 ' + f + ' passes the verdict on'); process.exit(1); }
+  }
+  console.log('OK   A12 scans: 300 pictures per month and workshop, message on the page');
+}
