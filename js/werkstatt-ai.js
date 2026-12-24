@@ -832,7 +832,7 @@
           done(result);
         };
         giveUp = () => end(false);
-        yes.onclick = () => end(current() ? act() : false);
+        yes.onclick = () => end(current() && setting('maxiPractice') === false ? act() : false);
         no.onclick = () => end(false);
         log.scrollTop = log.scrollHeight;
       });
@@ -1092,6 +1092,7 @@
         newId: (prefix) => test ? 'maxi_' + crypto.randomUUID() : call('id', prefix),
         kdNr: () => test ? '' : call('nextKdNr') || '',
         orderNumber: () => test ? '' : call('nextAuftragNumber') || '',
+        estimateNumber: () => test ? '' : call('nextEstimateNumber') || '',
         tecrmi: WP.MaxiSources?.open() === true,
         issued: () => call('issuedInvoices') || live('invoices').filter((x) => x.number && x.lifecycle !== 'draft'),
       };
@@ -1117,6 +1118,13 @@
       box = {};
       practiceText();
     };
+    // The same when the mode was changed on another device of this person and arrived with the sync (review A2, B07).
+    const modeChanged = () => {
+      expire();
+      box = {};
+      practiceText();
+    };
+    W.addEventListener('maxi-mode', modeChanged);
     practiceText();
     // Shows a result: an answer, or a card that must be confirmed. Returns what Maxi says during a call.
     // Values that can be corrected on a card. Enter must not send the message box below.
@@ -1522,6 +1530,7 @@
       endSeen.disconnect();
       growth.disconnect();
       added.disconnect();
+      W.removeEventListener('maxi-mode', modeChanged);
       W.removeEventListener('offline', dropped);
       W.removeEventListener('online', online);
       W.removeEventListener('pagehide', close);

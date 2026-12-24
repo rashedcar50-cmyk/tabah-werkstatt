@@ -12,13 +12,13 @@ export function migrations() {
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const files = readdirSync(dir).filter((x) => x.endsWith('.sql')).sort();
   check(
-    files.length === 41 && files[24] === '0025_saved_logins.sql' &&
+    files.length === 42 && files[24] === '0025_saved_logins.sql' &&
       files[25] === '0026_werkstatt_ai_mock.sql' && files[26] === '0027_werkstatt_ai_rpc.sql' &&
       files[27] === '0028_werkstatt_ai_identity.sql' && files[28] === '0029_werkstatt_ai_limits.sql' &&
       files[29] === '0030_werkstatt_ai_invariants.sql' && files[30] === '0031_werkstatt_ai_report.sql' &&
       files[31] === '0032_werkstatt_ai_web.sql' && files[32] === '0033_repair_diagnoses.sql' &&
       files[33] === '0034_werkstatt_ai_voice.sql' && files[34] === '0035_maxi_log.sql' && files[35] === '0036_maxi_package.sql' &&
-      files[36] === '0037_maxi_guard.sql' && files[37] === '0038_maxi_schedule.sql' && files[38] === '0039_workshop_docs.sql' && files[39] === '0040_account_prefs.sql' && files[40] === '0041_ocr_fair_use.sql' &&
+      files[36] === '0037_maxi_guard.sql' && files[37] === '0038_maxi_schedule.sql' && files[38] === '0039_workshop_docs.sql' && files[39] === '0040_account_prefs.sql' && files[40] === '0041_ocr_fair_use.sql' && files[41] === '0042_docs_versions.sql' &&
       files.every((f, i) => f.startsWith(String(i + 1).padStart(4, '0') + '_')),
     'migration sequence',
   );

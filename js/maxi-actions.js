@@ -481,7 +481,7 @@
       }
       case 'estimate_create': {
         const net = round2(a.parts + a.labor);
-        const row = { id: ctx.newId('e'), companyId: ctx.companyId, vehicleId: vehicle?.id || '', parts: a.parts, labor: a.labor, discount: 0, tax: 19, net, total: round2(net * 1.19), date: ctx.now, fee: 0 };
+        const row = { id: ctx.newId('e'), companyId: ctx.companyId, vehicleId: vehicle?.id || '', parts: a.parts, labor: a.labor, discount: 0, tax: 19, net, total: round2(net * 1.19), date: ctx.now, fee: 0, number: ctx.estimateNumber?.() || '' };
         ctx.store.add('estimates', row, eur(row.total));
         return done(eur(row.total));
       }

@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 41);
+  assert.equal(files.length, 42);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -260,6 +260,7 @@ try {
   await setup.unsafe(await migration('0039_workshop_docs'));
   await setup.unsafe(await migration('0040_account_prefs'));
   await setup.unsafe(await migration('0041_ocr_fair_use'));
+  await setup.unsafe(await migration('0042_docs_versions'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -271,7 +272,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0041 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0042 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -943,8 +944,28 @@ try {
       await tx`set local role anon`;
       await tx`select * from public.workshop_docs`;
     }), (e) => e.code === '42501');
+    // 0042: the server counts a version; a change based on an older version is refused, never written over.
+    {
+      const call = (user, kind, rows, company = 'a') => as(user, (tx) => tx`select public.workshop_docs_put(${company}, ${kind}, ${tx.json(rows)}) as v`).then((r) => r[0].v);
+      await sql`truncate public.workshop_docs`;
+      assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 1 }, rev: 0 }]), { done: [{ id: actor, rev: 1 }], refused: [] });
+      assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 2 }, rev: 0 }]), { done: [], refused: [actor] }, 'a second "new" is refused');
+      assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 2 }, rev: 1 }]), { done: [{ id: actor, rev: 2 }], refused: [] });
+      assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 3 }, rev: 1 }]), { done: [], refused: [actor] }, 'a change based on an old version is refused');
+      assert.equal((await sql`select data->>'n' as n from public.workshop_docs where kind='prefs'`)[0].n, '2');
+      await as(actor, (tx) => tx`update public.workshop_docs set data='{"n":9}'::jsonb, rev=1 where kind='prefs'`);
+      assert.equal(Number((await sql`select rev from public.workshop_docs where kind='prefs'`)[0].rev), 3, 'a direct write counts too, a device cannot set the version');
+      await assert.rejects(call(stranger, 'prefs', [{ id: stranger, data: {}, rev: 0 }]), (e) => e.code === '42501');
+      assert.deepEqual(await call(stranger, 'prefs', [{ id: actor, data: { n: 0 }, rev: 3 }]), { done: [], refused: [actor] }, 'a stranger changes nothing');
+      await assert.rejects(call(actor, 'prefs', [{ id: people[1], data: {}, rev: 0 }]), (e) => e.code === '42501');
+      await assert.rejects(call(actor, 'prefs', { id: 'x' }), (e) => e.code === '22023');
+      await assert.rejects(sql.begin(async (tx) => {
+        await tx`set local role anon`;
+        await tx`select public.workshop_docs_put('a', 'prefs', '[]'::jsonb)`;
+      }), (e) => e.code === '42501');
+    }
     await sql`truncate public.workshop_docs`;
-    console.log('0039 documents and 0040 own settings: members by role, strangers and anon out, server clock, no hard delete OK');
+    console.log('0039 documents and 0040 own settings: members by role, strangers and anon out, server clock, no hard delete; 0042 versions refuse stale writes OK');
   }
   // 0035: own entries only, the owner sees and removes all of the own workshop, nobody writes for someone else.
   {

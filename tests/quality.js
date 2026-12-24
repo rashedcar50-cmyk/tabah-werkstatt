@@ -194,3 +194,13 @@ module.exports=async function(assert, root){
   }
   console.log('OK   A12 scans: 300 pictures per month and workshop, message on the page');
 }
+
+// Review A2 (24.12.2026): B32 quick estimate gets a number, B01 documents are sent with their version.
+{
+  const fs = require('fs');
+  const a = fs.readFileSync('js/maxi-actions.js', 'utf8'), w = fs.readFileSync('js/werkstatt-ai.js', 'utf8'), d = fs.readFileSync('js/doc-sync.js', 'utf8');
+  const ok = /number: ctx\.estimateNumber\?\.\(\) \|\| ''/.test(a) && /estimateNumber: \(\) => test \? '' : call\('nextEstimateNumber'\)/.test(w)
+    && /rpc\('workshop_docs_put'/.test(d) && !/\.upsert\(/.test(d) && /rev: b\?\.r \|\| 0/.test(d);
+  if (!ok) { console.error('FAIL A2 B32/B01 static'); process.exit(1); }
+  console.log('OK   A2: quick estimate numbered, documents sent with their version');
+}

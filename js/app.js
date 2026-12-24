@@ -1025,7 +1025,7 @@ function estimates(){
  // this estimates list.
  listShareBar('estimates')+
  // Owner 23.12.2026: an estimate is written and printed like an invoice, only under its own name.
- table([ar?'الرقم':'Nummer',t('date'),t('customer'),t('vehicle'),t('partsCol'),t('laborCol'),t('total'),t('action')],rows.slice().reverse().map(x=>['<span class="nw">'+esc(x.number||'—')+'</span>',esc(deDate(x.date)),'<span class="nw">'+esc(x.customerId?customerName(x.customerId):'—')+'</span>','<span class="nw">'+esc(vehicleName(x.vehicleId))+'</span>',money(x.parts),money(x.labor),money(x.total),
+ table([ar?'الرقم':'Nummer',t('date'),t('customer'),t('vehicle'),t('partsCol'),t('laborCol'),t('total'),t('action')],rows.slice().reverse().map(x=>['<span class="nw">'+esc(x.number||'—')+'</span>'+(x.copyOf?' <span class="badge" title="'+esc(x.copyOf)+'">'+(ar?'نسخة هالجهاز':'Kopie dieses Geräts')+'</span>':''),esc(deDate(x.date)),'<span class="nw">'+esc(x.customerId?customerName(x.customerId):'—')+'</span>','<span class="nw">'+esc(vehicleName(x.vehicleId))+'</span>',money(x.parts),money(x.labor),money(x.total),
   `<div class="row-acts"><button class="btn small primary" data-est="${esc(x.id)}" onclick="previewEstimate(this.dataset.est)">${t('preview')}</button>
    ${canEdit()?`<button class="btn small" data-est="${esc(x.id)}" onclick="editEstimate(this.dataset.est)">${t('edit')}</button>
    <button class="btn small ok" data-est="${esc(x.id)}" onclick="estimateToInvoice(this.dataset.est)">${t('toInvoice')}</button>
