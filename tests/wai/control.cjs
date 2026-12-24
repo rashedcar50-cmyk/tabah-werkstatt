@@ -188,13 +188,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.equal(await lines.first().isVisible(), false);
       // Memory: the content of a photo, offers for a car known only from it, and earlier conversations after a restart.
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, shop = [];
+      let several = false;
       await page.route('https://teiltool-fahrzeugsuche.onrender.com/**', (r) => {
         const url = new URL(r.request().url());
         if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
         shop.push(url.pathname + url.search);
         const hub = (productId, brand, articleNo) => ({ productId, brand, articleNo, name: 'Radlagersatz', side: ['Vorderachse'], criteria: [{ name: 'Innendurchmesser', value: '38 mm' }] });
         const body = {
-          '/fz/kba': { vehicles: [{ vehicleId: 5, kw: 49 }] },
+          '/fz/kba': { vehicles: several ? [{ vehicleId: 7, make: 'MB', model: 'Sprinter (B906)', engine: '314 CDI' }, { vehicleId: 8, make: 'MB', model: 'Sprinter (B910)', engine: '214 CDI' }] : [{ vehicleId: 5, kw: 49 }] },
           '/fz/search': { totalPages: 1, matches: [hub('1000001', 'MEYLE', '37-14 650 0002'), hub('1000002', 'MAXGEAR', '33-0538')] },
           '/wp/katalog/verfuegbarkeit': { artikel: [['1000001', '15.53'], ['1000002', '7.97']].map(([produkt, netto]) => ({ produkt, variante: '5' + produkt, paar: false, preis: { netto, brutto: '19' }, verfuegbar: { stufen: [{ tage: 1, menge: 10 }] } })) },
         }[url.pathname];
@@ -224,6 +225,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.equal(shop.filter((x) => x.includes('bestellen')).length, 0);
       const kept = await page.evaluate(() => [asked[0].memory.includes('Max Muster'), globalThis.history_.at(-1).answer]);
       assert.match(kept[1], /Meyle\.[^]*31,06/);
+      // Several cars for one number: the user says which one, the offers follow for exactly that car.
+      several = true;
+      await say(lang === 'ar' ? 'بدي رومان لنفس السيارة' : 'Radlager nochmal', { answer: 'Welches Auto?', commands: ['Ich brauche Radlagersatz für HSN 8252 TSN 472 Hyundai Getz'] });
+      await page.locator('.wai-log button', { hasText: '314 CDI' }).waitFor();
+      await idle();
+      const seenBefore = shop.length;
+      await page.locator('.wai textarea').fill(lang === 'ar' ? 'اختار B906' : 'Nimm den B906');
+      await page.locator('.wai footer button').first().click();
+      await page.waitForFunction((n) => document.querySelectorAll('.wai-part').length === n, 4);
+      assert.equal(shop[seenBefore], '/fz/search?vehicle=7&q=radlagersatz&page=1', 'the chosen car, no second question');
+      several = false;
       await page.evaluate(() => goPage('dashboard'));
       await page.evaluate(() => goPage('werkstattai'));
       await page.waitForFunction(() => document.querySelector('#content > .wai')?.textContent.includes('OpenAI'));

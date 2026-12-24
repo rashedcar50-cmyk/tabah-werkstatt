@@ -152,6 +152,13 @@ module.exports=async function(assert, root){
       ['Ich brauche Bremsen vorne für B-XY 123','bremsscheibe+bremsbelagsatz'],['بدي ديسكات فرامل قدام','bremsscheibe'],['Ich brauche Innenraumluftfilter für B-XY 123','innenraumluftfilter'],['بدي فرامل','bremsscheibe+bremsbelagsatz'],
       ['Ich brauche Kupplung für B-XY 123','kupplungssatz'],['Ich brauche Radlagersatz vorne rechts und links für HSN 8252 TSN 472','radlagersatz']].filter(([t,w])=>want(t)!==w).map(([t])=>t+' -> '+want(t));
     assert(!parts.length, 'Q14-Q16: the named part and both parts of a sentence: '+parts.join(' | '));
+    // Owner 25.12.2026: four cars for one number of the paper, but the workshop's car is known exactly.
+    const vans=[['1','SPRINTER 3,5-t Kasten (B906)','314 CDI (906.631, 906.633, 906.635, 906.637)'],['2','SPRINTER 3-t Kasten (B910)','214 CDI (910.621, 910.623)'],['3','SPRINTER 3,5-t Kasten (B907, B910)','314 CDI (910.631, 910.633)'],['4','SPRINTER 3,5-t Kasten (B907, B910)','314 CDI RWD (907.631, 907.633, 907.635, 907.637)']].map(([vehicleId,model,engine])=>({vehicleId,make:'MERCEDES-BENZ',model,engine,kw:105}));
+    const same=(v)=>T.sameCar(v,vans)?.vehicleId, picked=(t)=>T.pickCar(t,vans)?.vehicleId;
+    assert(same({vin:'WDB9066331P000000'})==='1' && same({vin:'WDB9106331P000000'})==='3' && same({model:'Sprinter 3,5t Kasten (B906) 314 CDI (906.631, 906.633, 906.635, 906.637)'})==='1', 'the identification number or the saved catalogue name decides the car');
+    assert(!same({}) && !same({model:'Sprinter'}) && !same({vin:'WVWZZZ1KZAW000000',model:'Sprinter 314 CDI'}) && !same({vin:'WDB9999991P000000'}), 'no guess when the car is not known exactly');
+    assert(picked('Für HL CA 425 die Variante SPRINTER 3,5-t Kasten B906 314 CDI 906.633 105 kW auswählen')==='1' && picked('اختار 906')==='1' && picked('nimm den 214 CDI')==='2', 'a car of the list can be chosen by words');
+    assert(!picked('Sprinter') && !picked('Ich brauche Ölfilter für HL CA 425') && !picked('B907'), 'words that fit several cars choose none');
     // Answers on the workshop's rows.
     const store=(data)=>({rows:(n)=>data[n]||[]});
     const ctx=(data,today='2027-01-15')=>({lang:'de',can:()=>true,canEdit:true,today,store:store(data),mechanic:'M',issued:()=>data.invoices||[]});

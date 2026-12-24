@@ -464,6 +464,8 @@
       try {
         if (photo) {
           const again = /foto/i.test(photo[1]);
+          // "Take the B906" chooses from the list of cars that is open, no other page is needed for it.
+          if (!again && cars && shop.pickCar(photo[2], cars.hits)) return runCommand(photo[2]);
           if (again && !paper && !lastPaper) lastPaper = await WP.MaxiLog?.photo(company, uid);
           if (again && !paper && !lastPaper) return 'There is no photo yet. Ask the user to tap the camera button.';
           const answer = await look(photo[2], true, again);
@@ -1404,7 +1406,9 @@
       };
       no.onclick = () => done(T('cancelled'));
     }
+    let cars = null; // the cars to choose from, so that "take the B906" works by voice
     async function findParts(vehicle, want) {
+      cars = null;
       const wait = add(log, 'div', T('partsSearching'), 'wai-a'), token = await bearer();
       const K = WP.Katalog || {};
       const r = await shop.offer(vehicle, want, { call: shopCall, token, leaves: K.leaves, findLeaves: K.findLeaves, oneSide: K.oneSide, status: K.status });
@@ -1412,6 +1416,7 @@
       wait.remove();
       if (r.state === 'pick') {
         note(T('partsPick'));
+        cars = { hits: r.hits, vehicle, want };
         for (const hit of r.hits) {
           add(log, 'button', [hit.make, hit.model, hit.engine, hit.kw ? Math.round(hit.kw) + ' kW' : ''].filter(Boolean).join(' · '), 'btn ghost').onclick = () => {
             if (current()) findParts({ ...vehicle, catalogVehicleId: String(hit.vehicleId) }, want);
@@ -1446,7 +1451,16 @@
     // A wish for a part: the vehicle comes from the plate in the message, else from the paper just scanned.
     function partsFlow(message) {
       if (!shop || !WP.Katalog || roleCan('ttKatalog') !== true) return false;
-      const want = shop.wish(message) || (wanted && shop.vehicleIn(message, live('vehicles')) ? wanted : null);
+      const other = shop.vehicleIn(message, live('vehicles')), wish = shop.wish(message);
+      const car = cars && (!other || other.id === cars.vehicle.id) && shop.pickCar(message, cars.hits);
+      if (car) {
+        const open = cars;
+        flush();
+        if (!relayed) add(log, 'div', message, 'wai-q');
+        input.value = '';
+        return findParts({ ...open.vehicle, catalogVehicleId: String(car.vehicleId) }, wish || open.want).then(() => true);
+      }
+      const want = wish || (wanted && other ? wanted : null);
       if (!want) return false;
       // "For the same car" is something the assistant knows from the conversation. Only a plate decides at once.
       if (isLive && WP.MaxiLog && !relayed && !shop.vehicleIn(message, live('vehicles'))) return false;
@@ -1704,7 +1718,7 @@
         look(message, false, /\bfoto|\bphoto|\bbild|fahrzeugschein|صور|ورق/i.test(message));
         return true;
       };
-      if (able && control.first(message)) return operate();
+      if (able && control.first(message) && !(cars && shop.pickCar(message, cars.hits))) return operate();
       // Without a photo at hand a question about "the paper" goes to the assistant, which remembers it.
       const mark = log.children.length, known = message && (!(isLive && WP.MaxiLog) && paperFlow(message) || partsFlow(message) || command(message));
       if (known) {
