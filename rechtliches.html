@@ -12,13 +12,12 @@
 <p class="noprint">Stand: 24.12.2026 · <a href="privacy.html">Datenschutz</a> · <a href="impressum.html">Impressum</a></p>
 <div class="box">
 <p><b>Vorlagen, keine geprüften Verträge.</b> Diese Texte stammen aus der Rechtsprüfung vom 23.12.2026 und wurden nicht von einem Anwalt geprüft. Gelb markierte Stellen <mark>[bitte ergänzen]</mark> müssen vor der Verwendung ausgefüllt werden. Jede Werkstatt bleibt für ihre eigenen Kunden- und Beschäftigtendaten verantwortlich.</p>
-<p><b>Vor Abschluss anpassen:</b> § 14 der AVV und die Zeile „KI-Datenminimierung“ in Anlage 2 sprechen davon, Kundendaten vor der Übermittlung an KI-Dienste zu entfernen oder zu begrenzen. Seit dem 24.12.2026 liest Maxi die offene Seite so, wie der Benutzer sie sieht, also mit Namen, Anschriften, Kennzeichen und Fahrzeug-Identnummern (siehe <a href="privacy.html">Datenschutz</a>). Der Vertragstext muss dazu passen, bevor er unterschrieben wird.</p>
 <p lang="ar" dir="rtl"><b>نماذج، مو عقود مراجَعة.</b> هالنصوص من المراجعة القانونية بتاريخ 23.12.2026 وما راجعها محامي. الأماكن المعلّمة بالأصفر <mark dir="ltr">[bitte ergänzen]</mark> لازم تتعبّى قبل الاستعمال.</p>
 </div>
-<nav class="noprint"><ol><li><a href="#avv">Vereinbarung zur Auftragsverarbeitung (AVV)</a> (90 Stellen auszufüllen)</li><li><a href="#beschaeftigte">Information für Beschäftigte</a> (23 Stellen auszufüllen)</li><li><a href="#mikrofon">Hinweis zum Mikrofon</a> (2 Stellen auszufüllen)</li><li><a href="#dsfa">Datenschutz-Folgenabschätzung (DSFA)</a> (68 Stellen auszufüllen)</li></ol></nav>
+<nav class="noprint"><ol><li><a href="#avv">Vereinbarung zur Auftragsverarbeitung (AVV)</a> (73 Stellen auszufüllen)</li><li><a href="#beschaeftigte">Information für Beschäftigte</a> (24 Stellen auszufüllen)</li><li><a href="#mikrofon">Hinweis zum Mikrofon</a> (2 Stellen auszufüllen)</li><li><a href="#dsfa">Datenschutz-Folgenabschätzung (DSFA)</a> (67 Stellen auszufüllen)</li></ol></nav>
 <section id="avv"><p class="noprint"><button type="button" onclick="printOne('avv')">Drucken / als PDF speichern</button> <a href="#top">nach oben</a></p><h2>Vereinbarung zur Auftragsverarbeitung gemäß Art. 28 DSGVO</h2>
-<p><strong>Version:</strong> <mark>[bitte ergänzen]</mark><br />
-<strong>Stand:</strong> <mark>[bitte ergänzen]</mark></p>
+<p><strong>Version:</strong> 1.0<br />
+<strong>Stand:</strong> 24.12.2026</p>
 <h3>Vertragsparteien</h3>
 <p><strong>Auftraggeber – Verantwortlicher</strong></p>
 <p>Firma: <mark>[bitte ergänzen]</mark><br />
@@ -359,7 +358,7 @@ Datenschutzbeauftragter, sofern benannt: <mark>[bitte ergänzen]</mark></p>
 <p>Der Auftragnehmer gewährleistet vor Freigabe entsprechender Funktionen geeignete technische Bestätigungsmechanismen für speichernde, löschende, zahlungsauslösende oder bestellende Geschäftsvorgänge.</p>
 </li>
 <li>
-<p>Die Verarbeitung erfolgt nach dem Grundsatz der Datenminimierung. Nicht erforderliche Identifikationsdaten sollen vor der Übermittlung an externe KI-Dienste entfernt oder pseudonymisiert werden.</p>
+<p>Die Verarbeitung erfolgt nach dem Grundsatz der Datenminimierung. Damit Maxi das Programm wie der Benutzer bedienen kann, erhält der KI-Dienst den Inhalt der Seite oder des Fensters, das der Benutzer gerade geöffnet hat, einschließlich der dort sichtbaren Kunden- und Fahrzeugdaten (Namen, Anschriften, Kontaktdaten, Kennzeichen, Fahrzeug-Identnummern, Rechnungszeilen und Beträge). Nicht übermittelt werden Passwörter und Schlüssel, die Seiten für Einstellungen, Firmendaten und Verbindungen sowie Datenbestände, die nicht geöffnet sind. Der Auftraggeber gibt diese Verarbeitung mit der Auswahl in Anlage 1 Nr. 8 frei.</p>
 </li>
 </ol>
 <h3>§ 15 Berichtigung, Rückgabe und Löschung</h3>
@@ -514,7 +513,7 @@ Unterschrift oder elektronische Bestätigung: <mark>[bitte ergänzen]</mark></p>
 <tr>
 <td>Zutrittskontrolle</td>
 <td>Nutzung geeigneter Rechenzentren mit geregelten physischen Zutrittsberechtigungen</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Rechenzentren des Hosting-Anbieters Supabase (Amazon Web Services). Stand 24.12.2026: Region London (eu-west-2), Umzug nach Frankfurt geplant. Eigene Server betreibt der Auftragnehmer nicht.</td>
 </tr>
 <tr>
 <td>Zugangskontrolle</td>
@@ -524,17 +523,17 @@ Unterschrift oder elektronische Bestätigung: <mark>[bitte ergänzen]</mark></p>
 <tr>
 <td>Zugriffskontrolle</td>
 <td>Rollenbasierte Berechtigungen und Zugriffe nach dem Erforderlichkeitsprinzip</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Rollen im Programm: Inhaber, Leitung, Büro, Mechaniker, Buchhaltung, Lager. Die Datenbank prüft die Rolle bei jedem Zugriff (Row Level Security).</td>
 </tr>
 <tr>
 <td>Mandantentrennung</td>
 <td>Technische Trennung der Daten unterschiedlicher Werkstätten einschließlich serverseitiger Berechtigungsprüfung</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Jede Zeile gehört zu einer Werkstatt. Die Datenbank gibt Daten nur an Mitglieder dieser Werkstatt heraus (Row Level Security, automatische Tests bei jeder Änderung des Programms).</td>
 </tr>
 <tr>
 <td>Übertragungsschutz</td>
 <td>Verschlüsselte Übertragung zwischen Endgeräten, Serverfunktionen und freigegebenen Dienstleistern</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Ausschließlich HTTPS/TLS zwischen Gerät, Datenbank, Serverfunktionen und Dienstleistern.</td>
 </tr>
 <tr>
 <td>Speicherung</td>
@@ -549,7 +548,7 @@ Unterschrift oder elektronische Bestätigung: <mark>[bitte ergänzen]</mark></p>
 <tr>
 <td>Funktionen mit Außenwirkung</td>
 <td>Verbindliche menschliche Bestätigung vor Bestellungen, Zahlungen und externen Übermittlungen mit Geschäftswirkung</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Speichern, Löschen, Senden, Bestellen und Bezahlen durch Maxi nur nach einer Bestätigung des Benutzers auf dem Bildschirm (automatische Tests).</td>
 </tr>
 <tr>
 <td>Verfügbarkeit</td>
@@ -564,27 +563,27 @@ Unterschrift oder elektronische Bestätigung: <mark>[bitte ergänzen]</mark></p>
 <tr>
 <td>Löschung</td>
 <td>Regelmäßige, zweckgebundene Löschung abgelaufener Daten unabhängig von weiterer Nutzung</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Gesprächsverlauf und verkleinerte Bilder von Maxi: tägliche automatische Löschung nach 90 Tagen, auch bei Werkstätten ohne weitere Nutzung. Gemeldete KI-Antworten: 180 Tage.</td>
 </tr>
 <tr>
 <td>KI-Datenminimierung</td>
-<td>Begrenzung der an KI-Dienste übertragenen Kundendaten, Dokumente und Gesprächskontexte</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Übermittlung an KI-Dienste nur für die geöffnete Seite und die bewusst gesendeten Dokumente und Gespräche</td>
+<td>Maxi erhält, was der Benutzer auf der offenen Seite sieht (siehe § 14 Abs. 11). Nie Passwörter oder Schlüssel, nicht die Seiten Einstellungen, Firma und Verbindungen. Kein Training von KI-Modellen mit Auftragsdaten.</td>
 </tr>
 <tr>
 <td>Mikrofon</td>
 <td>Bewusste Aktivierung, gut sichtbare Statusanzeige, jederzeitiges Beenden und Schutz vor unbeabsichtigter Aufnahme</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Sichtbare Statusanzeige, Stummtaste, bei Stummschaltung wird kein Diktat gestartet oder gesendet. Ein Gespräch endet nach höchstens zehn Minuten; der Server beendet es beim Anbieter, auch wenn das Gerät ausfällt. Das Mikrofon ist während eines Gesprächs offen (kein Tastendruck je Satz).</td>
 </tr>
 <tr>
 <td>Gesprächsdaten</td>
 <td>Trennung personenbezogener Gesprächsinhalte von erforderlichen technischen Verbrauchsdaten</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Inhalte (Gesprächsverlauf) und Verbrauchszahlen (Anzahl, Dauer, Kosten) liegen in getrennten Tabellen.</td>
 </tr>
 <tr>
 <td>Beschäftigtenschutz</td>
 <td>Beschränkung und Protokollierung administrativer Zugriffe auf Beschäftigtendaten</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Jede Person liest und löscht nur ihren eigenen Gesprächsverlauf. Der Inhaber der Werkstatt sieht je Person nur die Anzahl der Nutzungen der letzten 30 Tage.</td>
 </tr>
 <tr>
 <td>Endgeräte</td>
@@ -599,7 +598,7 @@ Unterschrift oder elektronische Bestätigung: <mark>[bitte ergänzen]</mark></p>
 <tr>
 <td>Testumgebungen</td>
 <td>Trennung von Test- und Produktivdaten sowie Verwendung synthetischer Testdaten</td>
-<td><mark>[bitte ergänzen]</mark></td>
+<td>Getrenntes Testprojekt mit erfundenen Daten. Tests laufen nicht auf den Daten der Werkstätten.</td>
 </tr>
 <tr>
 <td>Vorfallmanagement</td>
@@ -629,7 +628,7 @@ Dokumentierte Abweichungen: <mark>[bitte ergänzen]</mark><br />
 Freigabe der Maßnahmen: <mark>[bitte ergänzen]</mark></p>
 <hr />
 <h2>Anlage 3 – Unterauftragsverarbeiter</h2>
-<p>Stand: <mark>[bitte ergänzen]</mark></p>
+<p>Stand: 24.12.2026</p>
 <h3>A. Vorgesehene unmittelbare Unterauftragsverarbeiter</h3>
 <table>
 <thead>
@@ -747,12 +746,12 @@ Freigabe der Maßnahmen: <mark>[bitte ergänzen]</mark></p>
 <p>Auftraggeber: <mark>[bitte ergänzen]</mark><br />
 E-Mail: <mark>[bitte ergänzen]</mark><br />
 Vertretung: <mark>[bitte ergänzen]</mark></p>
-<p>Weisungsempfänger beim Auftragnehmer: <mark>[bitte ergänzen]</mark><br />
-E-Mail: <mark>[bitte ergänzen]</mark></p>
+<p>Weisungsempfänger beim Auftragnehmer: Rashid Tabah, Geschäftsführer<br />
+E-Mail: teiltool.de@gmail.com</p>
 <h3>2. Sicherheits- und Datenschutzkontakte</h3>
 <p>Datenschutzkontakt Auftraggeber: <mark>[bitte ergänzen]</mark><br />
 Datenschutzkontakt Auftragnehmer: teiltool.de@gmail.com<br />
-Meldestelle für Datenschutzvorfälle: <mark>[bitte ergänzen]</mark><br />
+Meldestelle für Datenschutzvorfälle: teiltool.de@gmail.com, Telefon 016096585124<br />
 Erreichbarkeit: <mark>[bitte ergänzen]</mark></p>
 <h3>3. Vereinbarte Speicher- und Löschfristen</h3>
 <table>
@@ -819,7 +818,7 @@ Ansprechpartner für Datenmigration: <mark>[bitte ergänzen]</mark></p>
 <p>Anwendbare gesetzliche Vorschriften zum Wechsel von Datenverarbeitungsdiensten bleiben unberührt.</p>
 <hr /></section><section id="beschaeftigte"><p class="noprint"><button type="button" onclick="printOne('beschaeftigte')">Drucken / als PDF speichern</button> <a href="#top">nach oben</a></p><h2>Datenschutzinformation für Beschäftigte zur Nutzung der KI-Assistenz Maxi</h2>
 <p><strong>Information nach Art. 13 und gegebenenfalls Art. 14 DSGVO</strong></p>
-<p>Stand: <mark>[bitte ergänzen]</mark></p>
+<p>Stand: 24.12.2026 (Vorlage)</p>
 <h3>1. Verantwortliche Stelle</h3>
 <p>Unternehmen: <mark>[bitte ergänzen]</mark><br />
 Anschrift: <mark>[bitte ergänzen]</mark><br />
@@ -970,7 +969,7 @@ Kontakt: <mark>[bitte ergänzen]</mark></p>
 </blockquote>
 <p>Die Zustimmung des Kunden wird abgewartet, bevor seine Stimme erfasst wird, und in geeigneter Form festgehalten.</p></section><section id="dsfa"><p class="noprint"><button type="button" onclick="printOne('dsfa')">Drucken / als PDF speichern</button> <a href="#top">nach oben</a></p><h2>Datenschutz-Folgenabschätzung gemäß Art. 35 DSGVO</h2>
 <p><strong>Verarbeitungstätigkeit:</strong> KI-Assistenz Maxi in der Werkstattsoftware</p>
-<p>Version: <mark>[bitte ergänzen]</mark><br />
+<p>Version: 1.0 (Vorlage)<br />
 Datum: <mark>[bitte ergänzen]</mark><br />
 Verantwortlicher: <mark>[bitte ergänzen]</mark><br />
 Auftragsverarbeiter: Autoteile und Autoservice Tabah UG (haftungsbeschränkt)<br />

@@ -2,7 +2,7 @@
 
 **Verarbeitungstätigkeit:** KI-Assistenz Maxi in der Werkstattsoftware
 
-Version: [bitte ergänzen]  
+Version: 1.0 (Vorlage)  
 Datum: [bitte ergänzen]  
 Verantwortlicher: [bitte ergänzen]  
 Auftragsverarbeiter: Autoteile und Autoservice Tabah UG (haftungsbeschränkt)  
