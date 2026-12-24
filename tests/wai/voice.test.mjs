@@ -48,7 +48,7 @@ test('voice: session with the chosen voice, reserved first, open until its end i
   // Ninety seconds and two lookups. Never less than the opening charge, never more than reserved.
   for (const [seconds, lookups, amount] of [[90, 2, 105000], [0, 0, 12500], [9999, 99, 600000]]) {
     const g = fixture();
-    assert.deepEqual(await (await g.send({ action: 'end', company_id: 'abc', request_id: id, seconds, lookups })).json(), { state: 'settled' });
+    assert.deepEqual(await (await g.send({ action: 'end', company_id: 'abc', request_id: id, seconds, lookups, live: 'live_1' })).json(), { state: 'settled' });
     assert.deepEqual(g.events, [['settle', amount]]);
   }
 });
@@ -210,6 +210,20 @@ test('voice: the server can end every conversation, a page without signs of life
   assert.deepEqual(await (await half.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: ['b2'] }, 'over already counts as ended');
   const down = fixture({ answer: () => Promise.reject(Error('network')) });
   assert.deepEqual(await (await down.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0, live: 'live_1' })).json(), { state: 'closing' });
+  // Review A4. D03: a faulty request is no proof either. D04: without the name of the conversation nothing is settled.
+  // D10: conversations are ended also while the voice is switched off for new ones.
+  for (const status of [400, 405, 422, 401, 429]) {
+    const odd = fixture({ answer: () => new Response(null, { status }), deps: { signed: () => true } });
+    assert.deepEqual(await (await odd.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: [] }, 'status ' + status);
+  }
+  const gone = fixture({ answer: () => new Response(null, { status: 410 }), deps: { signed: () => true } });
+  assert.deepEqual(await (await gone.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: ['a1', 'b2'] });
+  const nameless = fixture();
+  assert.deepEqual(await (await nameless.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0 })).json(), { state: 'closing' });
+  assert.equal(nameless.events.some(([what]) => what === 'settle'), false);
+  const off = fixture({ deps: { enabled: false, signed: () => true } });
+  assert.deepEqual(await (await off.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: ['a1', 'b2'] });
+  assert.equal((await off.send({ company_id: 'abc', request_id: id, action: 'beat' })).status, 503);
   const fine = fixture();
   assert.deepEqual(await (await fine.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0, live: 'live_1' })).json(), { state: 'settled' });
   assert.deepEqual(ends(d), ['live/sessions/a1/hangup', 'live/sessions/b2/hangup']);

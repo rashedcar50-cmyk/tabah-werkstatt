@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 47);
+  assert.equal(files.length, 48);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -266,6 +266,7 @@ try {
   await setup.unsafe(await migration('0045_ocr_lock'));
   await setup.unsafe(await migration('0046_review_a3'));
   await setup.unsafe(await migration('0047_ocr_workshop'));
+  await setup.unsafe(await migration('0048_review_a4'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -277,7 +278,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0047 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0048 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -902,6 +903,13 @@ try {
     await sql`update werkstatt_ai_private.package set ends=clock_timestamp()+interval '90 seconds' where company_id='a' and clock_timestamp()>=starts and clock_timestamp()<ends`;
     const brief = await db.access(ctx(), talk);
     assert.ok(brief.state === 'new' && brief.seconds >= 80 && brief.seconds <= 90, 'B14: ' + JSON.stringify(brief));
+    // 0048 (review A4, D09): the page reports the end late: never more seconds than were granted.
+    await fresh('live');
+    await sql`update werkstatt_ai_private.package set ends=clock_timestamp()+interval '90 seconds' where company_id='a' and clock_timestamp()>=starts and clock_timestamp()<ends`;
+    const lateEnd = ctx(), granted = (await db.access(lateEnd, talk)).seconds;
+    await sql`update werkstatt_ai_private.request set created_at=now()-interval '200 seconds' where request_id=${lateEnd.id}`;
+    await db.settle(lateEnd, 500000, 200);
+    assert.ok(granted <= 90 && (await row(lateEnd)).seconds === granted, 'D09: ' + granted + ' granted, ' + (await row(lateEnd)).seconds + ' charged');
     // B12: the page corrects the clock of the server by five seconds at most.
     await fresh('live');
     const liar2 = ctx();
@@ -981,9 +989,9 @@ try {
         assert.equal((await sql`select company_id from public.workshop_ocr_images where image_hash='w1'`)[0].company_id, other, 'B06: counted for the open workshop');
         await sql`delete from public.workshop_ocr_images where image_hash='w1'`;
       }
-      assert.equal(await at('not-mine', 'w2'), 'ok');
-      assert.equal((await sql`select company_id from public.workshop_ocr_images where image_hash='w2'`)[0].company_id, own, 'a workshop the person does not belong to is ignored');
-      await sql`delete from public.workshop_ocr_images where image_hash='w2'`;
+      // 0048 (review A4, D12): a named workshop the person does not belong to: refused, nothing counted anywhere.
+      assert.equal(await at('not-mine', 'w2'), 'denied');
+      assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images where image_hash='w2'`)[0].n, 0);
     }
     const home = (await sql`select company_id from public.workshop_ocr_images limit 1`)[0].company_id;
     assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images`)[0].n, 2);
