@@ -3045,7 +3045,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
     sql[27]==='0028_werkstatt_ai_identity.sql' &&
     sql[28]==='0029_werkstatt_ai_limits.sql' &&
     sql[29]==='0030_werkstatt_ai_invariants.sql' && sql[30]==='0031_werkstatt_ai_report.sql' &&
-    sql[31]==='0032_werkstatt_ai_web.sql' && sql[32]==='0033_repair_diagnoses.sql' && sql[33]==='0034_werkstatt_ai_voice.sql' && sql[34]==='0035_maxi_log.sql' && sql[35]==='0036_maxi_package.sql' && sql[36]==='0037_maxi_guard.sql' && sql[37]==='0038_maxi_schedule.sql' && sql[38]==='0039_workshop_docs.sql' && sql[39]==='0040_account_prefs.sql' && sql[40]==='0041_ocr_fair_use.sql' && sql[41]==='0042_docs_versions.sql' &&
+    sql[31]==='0032_werkstatt_ai_web.sql' && sql[32]==='0033_repair_diagnoses.sql' && sql[33]==='0034_werkstatt_ai_voice.sql' && sql[34]==='0035_maxi_log.sql' && sql[35]==='0036_maxi_package.sql' && sql[36]==='0037_maxi_guard.sql' && sql[37]==='0038_maxi_schedule.sql' && sql[38]==='0039_workshop_docs.sql' && sql[39]==='0040_account_prefs.sql' && sql[40]==='0041_ocr_fair_use.sql' && sql[41]==='0042_docs_versions.sql' && sql[42]==='0043_calls_proof.sql' &&
     sql.every((f,i)=>f.startsWith(String(i+1).padStart(4,'0')+'_')), 'WAI follows saved logins without migration gaps or duplicate numbers');
   for(const file of ['index.html','sw.js']){
     const source=fs.readFileSync(path.join(root,file),'utf8');

@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 42);
+  assert.equal(files.length, 43);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -261,6 +261,7 @@ try {
   await setup.unsafe(await migration('0040_account_prefs'));
   await setup.unsafe(await migration('0041_ocr_fair_use'));
   await setup.unsafe(await migration('0042_docs_versions'));
+  await setup.unsafe(await migration('0043_calls_proof'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -272,7 +273,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0042 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0043 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -761,7 +762,7 @@ try {
     await sql`update werkstatt_ai_private.request set created_at=now()-interval '300 seconds' where request_id=${liar.id}`;
     assert.equal(await db.settle(liar, 12500, 0), 'settled');
     const told = (await rows()).find((r) => r.request_id === liar.id);
-    assert.ok(told.seconds >= 280 && told.seconds <= 285 && told.actual >= 233333 + 30000 && told.actual <= 270000, JSON.stringify(told));
+    assert.ok(told.seconds >= 295 && told.seconds <= 300 && told.actual >= 245000 + 30000 && told.actual <= 285000, JSON.stringify(told));
     // Two calls at once cannot share the last minutes.
     await fresh('live');
     await fill(28, 'voice-2026-12-23-v1', 100, 600);
@@ -813,30 +814,97 @@ try {
     assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_FULL');
     await db.settle(costly, 60000);
     assert.equal((await db.access(ctx(), web)).code, 'PACKAGE_FULL');
-    // Signs of life, hanging up and settling what nobody ended.
+    // Signs of life, hanging up and settling what nobody ended (0043: settled on proof of the provider only).
+    await sql.unsafe(`create schema if not exists net;
+      create table if not exists net._http_response(id bigint primary key, status_code integer, content text);
+      create table if not exists net.asked(id bigserial primary key, body jsonb);
+      create or replace function net.http_post(url text, body jsonb, headers jsonb) returns bigint language sql as 'insert into net.asked(body) values(body) returning id';
+      insert into werkstatt_ai_private.reaper(url, public_key) values ('https://${'a'.repeat(20)}.supabase.co/functions/v1/maxi-voice', '${'k'.repeat(30)}') on conflict do nothing;
+      truncate net.asked, net._http_response, werkstatt_ai_private.reaper_ask, werkstatt_ai_private.reaper_open`);
     const reap = async () => (await sql`select werkstatt_ai_private.reap() as r`)[0].r;
+    const answer = (status, ended) => sql`insert into net._http_response(id, status_code, content) select id, ${status}, ${JSON.stringify({ ended })} from werkstatt_ai_private.reaper_ask on conflict do nothing`;
     const age = (c, seconds) => sql`update werkstatt_ai_private.request set created_at=created_at-make_interval(secs=>${seconds}),beat_at=beat_at-make_interval(secs=>${seconds}) where request_id=${c.id}`;
+    const row = async (c) => (await rows()).find((r) => r.request_id === c.id);
     await fresh('live');
-    const quiet = ctx(), dead = ctx();
+    const quiet = ctx(), dead = ctx(), over = ctx();
     await db.access(quiet, talk);
     assert.equal(await db.beat(quiet, 'live_abc'), 'reserved');
     assert.equal(await db.beat(ctx()), undefined, 'an unknown call has no life');
-    assert.deepEqual([(await rows())[0].live_id, (await rows())[0].beat_at], ['live_abc', null]);
-    await age(quiet, 300);
-    assert.equal((await reap()).settled, 0, 'a page that gives no signs may use its time');
-    await age(quiet, 380);
-    assert.equal((await reap()).settled, 1);
-    assert.deepEqual([(await rows())[0].seconds, (await rows())[0].actual, (await rows())[0].state], [600, 575000, 'settled']);
+    assert.ok((await row(quiet)).live_id === 'live_abc' && (await row(quiet)).beat_at, 'B10: registering is the first sign of life');
+    await age(quiet, 90);
+    assert.deepEqual(await reap(), { asked: 0, proven: 0, settled: 0, unproven: 0, stuck: 0 });
+    await age(quiet, 20);
+    assert.deepEqual(await reap(), { asked: 1, proven: 0, settled: 0, unproven: 0, stuck: 0 }, 'asked, not settled without proof');
+    const [{ body: asked }] = await sql`select body from net.asked`;
+    assert.deepEqual([asked.action, JSON.parse(asked.p_body).ids, /^[a-f0-9]{64}$/.test(asked.p_mac)], ['hangup', ['live_abc'], true]);
+    await answer(503, []);
+    assert.deepEqual(await reap(), { asked: 1, proven: 0, settled: 0, unproven: 0, stuck: 0 }, 'B02: an error of the provider proves nothing, asked again');
+    await answer(200, ['live_abc', 'unknown']);
+    assert.deepEqual(await reap(), { asked: 0, proven: 1, settled: 1, unproven: 0, stuck: 0 });
+    assert.ok(Math.abs((await row(quiet)).seconds - 45) <= 2 && (await row(quiet)).state === 'settled' && (await row(quiet)).hung_at, 'B10: a page that vanished at once pays the opening, not ten minutes');
     assert.equal(await db.beat(quiet), undefined, 'the page hears that the call is over');
+    // Longer than granted while the page is still there: asked when the time is over, charged with the granted time.
+    await fresh('live');
+    await db.access(over, talk);
+    await db.beat(over, 'live_over');
+    await age(over, 601);
+    assert.equal(await db.beat(over), 'reserved');
+    assert.equal((await reap()).asked, 1, 'B11: asked as soon as the granted time is over');
+    await answer(200, ['live_over']);
+    await reap();
+    assert.deepEqual([(await row(over)).seconds, (await row(over)).actual, (await row(over)).state], [600, 575000, 'settled']);
+    // The provider never confirms: 15 minutes later settled anyway and noted for the operator.
     await fresh('live');
     await db.access(dead, talk);
+    await db.beat(dead, 'live_dead');
     await age(dead, 60);
     assert.equal(await db.beat(dead), 'reserved');
     await age(dead, 110);
+    assert.equal((await reap()).asked, 1);
+    await age(dead, 14 * 60);
     assert.equal((await reap()).settled, 0);
     await age(dead, 60);
-    assert.equal((await reap()).settled, 1);
-    assert.ok(Math.abs((await rows())[0].seconds - 105) <= 2, 'charged until the last sign of life');
+    const late = await reap();
+    assert.deepEqual([late.unproven, late.settled, (await sql`select live_id from werkstatt_ai_private.reaper_open`).map((r) => r.live_id)], [1, 1, ['live_dead']]);
+    assert.ok(Math.abs((await row(dead)).seconds - 105) <= 2, 'charged until the last sign of life');
+    // B03: every overdue conversation is asked for, 20 per message.
+    await fresh('live');
+    await sql`truncate net.asked`;
+    const many = Array.from({ length: 21 }, () => ctx());
+    await sql`insert into werkstatt_ai_private.request(company_id,actor,request_id,fingerprint,period,model,tariff,reserved,seconds,state,created_at,live_id,beat_at)
+      select 'a',${actor},id::uuid,${lease.fingerprint},(select period from werkstatt_ai_private.budget where scope='a' order by period desc limit 1),'gpt-live-1.2','voice-2026-12-23-v1',600000,600,'reserved',now()-interval '200 seconds','live_'||left(id,8),now()-interval '200 seconds'
+      from unnest(${many.map((c) => c.id)}::text[]) id`;
+    assert.equal((await reap()).asked, 21);
+    assert.deepEqual((await sql`select body from net.asked order by id`).map((r) => JSON.parse(r.body.p_body).ids.length), [20, 1]);
+    await answer(200, many.map((c) => 'live_' + c.id.slice(0, 8)));
+    assert.deepEqual([(await reap()).settled, (await rows()).filter((r) => r.state === 'reserved').length], [21, 0]);
+    // B26: a reservation that nobody closed stays charged in full after 15 minutes.
+    await fresh('live');
+    const lostStep = ctx(), nameless = ctx();
+    await db.access(lostStep, web);
+    await db.access(nameless, talk);
+    assert.equal((await reap()).stuck, 0);
+    await sql`update werkstatt_ai_private.request set created_at=created_at-interval '16 minutes'`;
+    assert.equal((await reap()).stuck, 2);
+    assert.deepEqual([(await row(lostStep)).actual, (await row(lostStep)).state, (await row(nameless)).seconds, (await row(nameless)).actual], [150000, 'settled', 15, 600000]);
+    // B14: a conversation never gets more time than the package still runs.
+    await fresh('live');
+    await sql`update werkstatt_ai_private.package set ends=clock_timestamp()+interval '90 seconds' where company_id='a' and clock_timestamp()>=starts and clock_timestamp()<ends`;
+    const brief = await db.access(ctx(), talk);
+    assert.ok(brief.state === 'new' && brief.seconds >= 80 && brief.seconds <= 90, 'B14: ' + JSON.stringify(brief));
+    // B12: the page corrects the clock of the server by five seconds at most.
+    await fresh('live');
+    const liar2 = ctx();
+    await db.access(liar2, talk);
+    await sql`update werkstatt_ai_private.request set created_at=now()-interval '300 seconds' where request_id=${liar2.id}`;
+    await db.settle(liar2, 12500, 0);
+    assert.ok((await row(liar2)).seconds >= 295 && (await row(liar2)).seconds <= 300);
+    // B15/B16: the money limit is the package plus all extras, also after an upgrade and a downgrade; a test package keeps its own.
+    await fresh('text');
+    const cap = async (...a) => (await sql`select werkstatt_ai_private.package_change('a',${a[0] ?? null},${a[1] ?? 0},${a[2] ?? 0}) as r`)[0].r.cap;
+    assert.deepEqual([await cap(null, 100), await cap('pro'), await cap('live', 0, 10), await cap('text')], [17500000, 26500000, 53500000, 18500000]);
+    await sql`update werkstatt_ai_private.package set test=true, cap=100000000 where company_id='a'`;
+    assert.equal(await cap('pro', 10), 100000000);
     // Opening, following, changing. The staff switch.
     await fresh('text');
     await sql`truncate werkstatt_ai_private.package`;
@@ -864,7 +932,7 @@ try {
     await fresh('live');
     const [{ r: tidied }] = await sql`select werkstatt_ai_private.tidy() as r`;
     assert.ok('log' in tidied && 'report' in tidied && 'reserved_stuck' in tidied);
-    console.log('0037 guard: server clock, held minutes, steps, money, signs of life, renewal, change, staff OK');
+    console.log('0037 guard and 0043 proof: server clock, held minutes, steps, money, signs of life, hangup proof, stuck reservations, package end, limits, renewal, change, staff OK');
     assert.deepEqual([(await read(actor, 'a')).plan, await read(crypto.randomUUID(), 'a'), await read(actor, 'zz')], ['live', null, null]);
     await assert.rejects(sql.begin(async (tx) => {
       await tx`set local role authenticated`;
