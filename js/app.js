@@ -166,7 +166,7 @@ function login(){
  <button type="button" class="btn full" id="registerLink" style="margin-top:10px">${D26('registerNew')}</button>
  <div class="login-fail" id="loginErr"></div>
  <div class="wp-pitch"><b>Tabah Werkstatt – Werkstattsoftware</b><br>Kunden, Fahrzeuge, Aufträge, Rechnungen und E-Rechnung für Kfz-Werkstätten. Neu hier? Registrieren Sie Ihre Werkstatt mit „Neue Werkstatt registrieren“.</div>
- <p class="muted" style="margin-top:14px;font-size:.8rem"><a href="impressum.html">${t('impressum')}</a> · <a href="privacy.html">${t('privacy')}</a></p>
+ <p class="muted" style="margin-top:14px;font-size:.8rem"><a href="impressum.html">${t('impressum')}</a> · <a href="privacy.html">${t('privacy')}</a> · <a href="rechtliches.html">${(typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'مستندات قانونية':'Rechtliche Unterlagen'}</a></p>
  </div></div>`;
  if(typeof scrubUiLang==='function') scrubUiLang($('#app'));
  window._loginFails = window._loginFails || 0;
