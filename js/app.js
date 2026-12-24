@@ -434,7 +434,34 @@ function teiltoolOpenUrl(vehicleId, invId){
   if(!/^[0-9]{6,20}$/.test(theme)) return u;
   return u+(u.indexOf('?')>=0?'&':'?')+'preview_theme_id='+theme;
 }
-function openTeiltool(vehicleId, invId){ window.open(teiltoolOpenUrl(vehicleId, invId),'_blank','noopener'); }
+// One number of the paper (HSN/TSN) often stands for several cars, the shop then asks which one. The workshop's car is
+// usually known exactly (js/maxi-teile.js, sameCar): the shop opens on it (owner 25.12.2026). Not sure, too slow or
+// not reachable: the list as before.
+const TT_EXACT=new Map();
+async function teiltoolExact(v){
+  const key=[v.hsn,v.tsn,v.vin,v.model,v.engine_power_kw].join('|');
+  if(TT_EXACT.has(key)) return TT_EXACT.get(key);
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),3500);
+  try{
+    const r=await fetch('https://teiltool-fahrzeugsuche.onrender.com/fz/kba?hsn='+encodeURIComponent(String(v.hsn).trim())+'&tsn='+encodeURIComponent(String(v.tsn).trim().toUpperCase().slice(0,3)),{signal:ctl.signal});
+    const hits=r.ok ? ((await r.json()).vehicles||[]).filter(h=>h&&/^[0-9]{1,9}$/.test(String(h.vehicleId))) : [];
+    const hit=hits.length>1 ? WP.MaxiParts.sameCar(v,hits) : null;
+    const car=hit ? {catalogVehicleId:String(hit.vehicleId), make:hit.make, model:[hit.model,hit.engine].filter(Boolean).join(' '), engine_power_kw:hit.kw, engine_displacement_cm3:hit.ccm, fuel_type:hit.fuel} : null;
+    if(r.ok) TT_EXACT.set(key,car);
+    return car;
+  }catch(e){ return null; }
+  finally{ clearTimeout(timer); }
+}
+function openTeiltool(vehicleId, invId){
+  const plain=teiltoolOpenUrl(vehicleId, invId);
+  const v=vehicleId && typeof vehicleId==='object' ? vehicleId : (vehicleId && typeof vehicleOf==='function' ? vehicleOf(vehicleId) : null);
+  // In the installed iPhone app an empty window cannot be sent on to the shop.
+  const able=v && /[?&]hsn=/.test(plain) && WP.MaxiParts && (v.vin||v.model) && !window.navigator.standalone;
+  const tab=able ? window.open('','_blank') : null;
+  if(!tab){ window.open(plain,'_blank','noopener'); return; }
+  try{ tab.opener=null; }catch(e){}
+  teiltoolExact(v).then(car=>{ tab.location.replace(car ? teiltoolOpenUrl(car, invId) : plain); });
+}
 function openPartsShop(){
   const u=shopUrl();
   if(!u){ toast('Shop-URL in Einstellungen eintragen'); return; }
