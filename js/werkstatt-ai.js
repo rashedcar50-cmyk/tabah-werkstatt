@@ -628,6 +628,7 @@
       }
       await voice.start(kind, kind === 'talk' ? T('hello') : '');
     }
+    let dropRecording = false;
     function stopTracks(stream) {
       for (const track of stream.getTracks()) track.stop();
     }
@@ -656,6 +657,12 @@
           recorder = null;
           if (!current()) return;
           buttons();
+          // Muted while dictating (review A2, B09): the recording is thrown away, nothing leaves the device.
+          if (dropRecording) {
+            dropRecording = false;
+            chunks.length = 0;
+            return;
+          }
           if (isLive) {
             dictated(new Blob(chunks, { type: (type || 'audio/mp4').split(';')[0] }), (Date.now() - since) / 1000);
             return;
@@ -695,6 +702,10 @@
     mute.onclick = () => {
       muted = !muted;
       keep('maxiMuted', muted);
+      if (muted && recorder) {
+        dropRecording = true;
+        recorder.stop();
+      }
       voice.mute(muted);
       phone.mute(muted);
       buttons();
@@ -997,7 +1008,8 @@
       if (!plansBox.hidden) drawPlans();
     }
     const packLines = () => Object.entries(pack.meters).map(([meter, m]) => ltr(m.used + ' / ' + m.limit) + ' ' + T(meter === 'live' ? 'liveMin' : 'requests'));
-    const warning = () => !pack.open ? ' · ' + T('packExpired') : pack.level === 'ok' ? '' : ' · ' + T(pack.level === 'full' ? 'level100' : pack.level === 'warn90' ? 'level90' : 'level70');
+    const warning = () => !pack.open ? ' · ' + T('packExpired') : (pack.level === 'ok' ? '' : ' · ' + T(pack.level === 'full' ? 'level100' : pack.level === 'warn90' ? 'level90' : 'level70')) +
+      (pack.liveFull && pack.level !== 'full' ? ' · ' + T('packMinutes') : '');
     function drawPlans() {
       plansBox.replaceChildren();
       if (pack) {
@@ -1337,7 +1349,10 @@
       add(card, 'strong', T('partsOrder'));
       add(card, 'div', [item.brand, item.no, item.name, item.side].filter(Boolean).join(' · '));
       add(card, 'div', item.qty + ' ' + T('pieces') + ' · ' + money(total.net) + ' ' + T('net') + ' · ' + money(total.gross) + ' ' + T('gross'));
-      if (item.deposit > 0) add(card, 'div', '+ ' + T('deposit') + ' ' + item.qty + ' × ' + money(item.deposit));
+      if (item.deposit > 0) {
+        add(card, 'div', '+ ' + T('deposit') + ' ' + item.qty + ' × ' + money(item.deposit));
+        add(card, 'strong', T('withDeposit') + ': ' + money(total.withDeposit) + ' ' + T('gross'));
+      }
       const where = add(card, 'div', '');
       add(card, 'small', T('partsExtra'));
       const test = setting('maxiPractice') !== false;

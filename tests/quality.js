@@ -204,3 +204,28 @@ module.exports=async function(assert, root){
   if (!ok) { console.error('FAIL A2 B32/B01 static'); process.exit(1); }
   console.log('OK   A2: quick estimate numbered, documents sent with their version');
 }
+
+// Review A2 (24.12.2026), page side: B09 B23 B24 B25 B27 B30 B31.
+{
+  const fs = require('fs'), vm = require('vm');
+  const bad = (m) => { console.error('FAIL A2 ' + m); process.exit(1); };
+  const box = { console }; box.window = box; box.globalThis = box; vm.createContext(box);
+  vm.runInContext(fs.readFileSync('js/maxi-plans.js', 'utf8'), box);
+  const usage = box.WP.MaxiPlans.usage;
+  const live = usage({ plan: 'live', from: '2026-12-31T23:00:00Z', to: '2027-01-31T23:00:00Z', open: true, requests: 12, request_limit: 600, seconds: 18000, second_limit: 18000, full: false });
+  if (!(live.level === 'ok' && live.liveFull === true && live.meters.live.level === 'full')) bad('B24: used-up minutes do not close the package: ' + JSON.stringify(live));
+  if (!(live.from === '2027-01-01' && live.to === '2027-01-31')) bad('B25: package days as in Germany: ' + live.from + ' ' + live.to);
+  if (usage({ plan: 'text', from: '2026-12-01', to: '2027-01-01', open: true, requests: 300, request_limit: 300, seconds: 0, second_limit: 0 }).level !== 'full') bad('B24: used-up requests still close');
+  const w = fs.readFileSync('js/werkstatt-ai.js', 'utf8'), t = fs.readFileSync('js/maxi-teile.js', 'utf8'), l = fs.readFileSync('js/lookup.js', 'utf8'), f = fs.readFileSync('js/workshop-features.js', 'utf8'), v = fs.readFileSync('js/maxi-live.js', 'utf8');
+  if (!/if \(muted && recorder\) \{\s*dropRecording = true;\s*recorder\.stop\(\);/.test(w) || !/if \(dropRecording\) \{\s*dropRecording = false;\s*chunks\.length = 0;\s*return;/.test(w)) bad('B09: mute throws a running dictation away');
+  const sumSrc = /const sum = \(item\) => \(\{[^]*?\}\);/.exec(t)?.[0];
+  const sum = sumSrc && vm.runInNewContext(sumSrc + ' sum', {});
+  const two = sum && sum({ net: 10, gross: 11.9, qty: 2, deposit: 5 });
+  if (!two || two.gross !== 23.8 || two.withDeposit !== 33.8 || !/T\('withDeposit'\) \+ ': ' \+ money\(total\.withDeposit\)/.test(w)) bad('B23: 2 x 11,90 with 5,00 deposit each is 33,80 on the card');
+  if (!/timeZone:'Europe\/Berlin'/.test(l) || !/timeZone: 'Europe\/Berlin'/.test(fs.readFileSync('js/maxi-control.js', 'utf8'))) bad('B25: today is the day in Germany');
+  if (!/r\.data\?\.open===true && \(session\.user\.role==='manager' \|\| r\.data\?\.staff===true\)/.test(f) || /r==='manager' && WP\.Features\?\.maxiOpen/.test(l.split("section==='ttKatalog'")[0])) bad('B27: staff only when the package includes them, then the page opens too');
+  if (!/>= limit - 10 \? 'callTime' : 'callLost'/.test(v)) bad('B31: a lost connection is not called ten minutes');
+  const T = (() => { const b = { }; b.window = b; b.WP = {}; vm.createContext(b); vm.runInContext(fs.readFileSync('js/maxi-text.js', 'utf8'), b); return b.WP.MaxiText; })();
+  for (const lang of Object.keys(T)) if (/nichts wird gespeichert|nothing is saved|ما بينحفظ شي/.test(T[lang].practiceOn) || !T[lang].withDeposit) bad('B30/B23 text ' + lang);
+  console.log('OK   A2 page: mute and dictation, deposit total, minutes, German days, staff gate, call end reason, practice text');
+}

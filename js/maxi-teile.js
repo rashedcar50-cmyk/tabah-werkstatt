@@ -155,7 +155,9 @@
     const best = hits.filter((o) => size(o) === most), brand = best.filter((o) => o.item.brand && text.toLowerCase().includes(o.item.brand.toLowerCase()));
     return best.length === 1 ? best[0] : brand.length === 1 ? brand[0] : null;
   }
-  const sum = (item) => ({ net: Math.round(item.net * item.qty * 100) / 100, gross: Math.round(item.gross * item.qty * 100) / 100 });
+  // withDeposit: what is really charged for the parts, the deposit for old parts included (review A2, B23).
+  const sum = (item) => ({ net: Math.round(item.net * item.qty * 100) / 100, gross: Math.round(item.gross * item.qty * 100) / 100,
+    withDeposit: Math.round((item.gross + (Number(item.deposit) || 0)) * item.qty * 100) / 100 });
   const orderBody = (item, delivery, note) => ({
     lines: [{ variant: Number(item.variant), qty: item.qty }], lieferung: delivery === 'versand' ? 'versand' : 'abholung',
     notiz: String(note || '').slice(0, 300),

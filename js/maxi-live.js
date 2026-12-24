@@ -188,7 +188,8 @@
         pulse = setInterval(async () => {
           const mineNow = id;
           if (!mineNow || await o.beat?.(mineNow) !== false || id !== mineNow) return;
-          o.onProblem('callTime');
+          // Ended for time, or because the server heard nothing from this page for too long (review A2, B31).
+          o.onProblem((Date.now() - begun) / 1000 >= limit - 10 ? 'callTime' : 'callLost');
           finish();
         }, BEAT);
         limit = answer.seconds || limit;

@@ -365,7 +365,10 @@ function minStock(x){ const v=x&&x.minQty; if(v===undefined||v===null||v==='') r
 function isLowStock(x){ return Number(x.qty||0)<=minStock(x); }
 window.minStock=minStock; window.isLowStock=isLowStock;
 function todayISO(){
-  const d=new Date(), p=n=>String(n).padStart(2,'0');                       // the local day, not the UTC day (review 12.12.2026, P2-06)
+  // The day in Germany, where the workshop is: not the UTC day (review 12.12.2026, P2-06) and not the day of a device
+  // whose clock is set to another country (review A2 of 24.12.2026, B25).
+  try{ const s=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'}); if(/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; }catch(e){}
+  const d=new Date(), p=n=>String(n).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
 }
 function openRepairs(){
@@ -602,7 +605,8 @@ function roleCan(section){
  const r=session.user.role;
  // Werkstatt AI: the platform owner, and the manager of a workshop whose Maxi package is running (owner 23.12.2026);
  // flag and confirmed sections still apply. Other staff roles stay closed.
- if(section==='werkstattai') return WP.features?.werkstattAI===true && (r==='developer' || (r==='manager' && WP.Features?.maxiOpen?.()===true)) &&
+ // A worker only when the package of the workshop includes its staff (review A2, B27): the server says so.
+ if(section==='werkstattai') return WP.features?.werkstattAI===true && (r==='developer' || WP.Features?.maxiOpen?.()===true) &&
   typeof WP.Features?.aiAllowed==='function' && WP.Features.aiAllowed()===true;
  if(r==='developer') return true;
  // Sections the platform owner chose for this workshop (js/workshop-features.js, owner 20.12.2026).

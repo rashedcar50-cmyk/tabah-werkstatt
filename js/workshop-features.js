@@ -56,9 +56,10 @@
   const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && state.maxi===true; };
   async function readMaxi(sb, cid){
     try{
-      if(WP.features?.werkstattAI!==true || session.user.role!=='manager') return false;
+      if(WP.features?.werkstattAI!==true || !session.user.role || session.user.role==='developer') return false;
       const r=await sb.rpc('maxi_package',{p_company:cid});
-      return !r.error && r.data?.open===true;
+      // The manager with a running package; the staff only when the package includes them (migration 0037, review A2 B27).
+      return !r.error && r.data?.open===true && (session.user.role==='manager' || r.data?.staff===true);
     }catch(e){ return false; }
   }
 
