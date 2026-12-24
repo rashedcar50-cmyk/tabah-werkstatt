@@ -1,6 +1,7 @@
 // Maxi operates the program (owner 23.12.2026: every command of the program, except its secrets, design and basics).
-// screen() describes what is open by its labels only: names, plates, amounts and field contents are left out, the user
-// sees them on the screen. step() carries out one step with the rights of the user. Whatever is not plainly opening,
+// screen() describes what is open: labels, the values of the fields and what stands on the page, as the user reads it
+// (owner 24.12.2026: Maxi must read any page it opened, in every workshop). Never passwords or keys, and nothing of the
+// pages the user alone may operate. step() carries out one step with the rights of the user. Whatever is not plainly opening,
 // searching or filling in is asked first (o.ask), so nothing is saved, deleted, sent or paid without a tap.
 (function (W) {
   const WP = W.WP = W.WP || {}, D = W.document;
@@ -77,9 +78,23 @@
     if (/^(?:checkbox|radio)$/.test(el.type)) return el.checked ? 'an' : 'aus';
     if (el.tagName === 'SELECT') {
       const options = [...el.options].map((x) => x.textContent.trim()).filter(Boolean);
-      return options.length <= 20 && !options.some((x) => personal(x, names)) ? 'Auswahl: ' + options.map((x) => x.slice(0, 40)).join(' / ') : 'Auswahl aus ' + options.length + ' Einträgen, Name oder Kennzeichen nennen';
+      const chosen = el.selectedOptions?.[0]?.textContent.trim().slice(0, 80) || '';
+      return (options.length <= 20 ? 'Auswahl: ' + options.map((x) => x.slice(0, 40)).join(' / ') : 'Auswahl aus ' + options.length + ' Einträgen, Name oder Kennzeichen nennen') + (chosen ? '. Gewählt: ' + chosen : '');
     }
-    return el.readOnly ? 'nur Anzeige' : el.value ? 'ausgefüllt' : 'leer';
+    // Owner 24.12.2026: Maxi reads what the user sees, so it can check and work like the user. Never a password.
+    const secret = /key|schl[üu]ssel|token|passwor|secret|kennwort|(?:^|[^a-z])pin(?:$|[^a-z])/i.test([el.id, el.name, labelOf(el)].join(' '));
+    const value = secret ? '' : String(el.value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    return (el.readOnly ? 'nur Anzeige' : value ? 'ausgefüllt' : 'leer') + (value ? ': ' + value : '');
+  }
+  // What stands on the open page or window, as the user reads it (owner 24.12.2026: Maxi must be able to read any page
+  // it opened, to compare a vehicle, check an invoice or go on working). Without Maxi's own panel, without anything
+  // hidden, and never from the pages the user alone may operate.
+  function content(root, room) {
+    if (!root || room < 200) return '';
+    const copy = root.cloneNode(true);
+    for (const x of copy.querySelectorAll('.wai, .maxi-dock, script, style, input, select, textarea, [type=password], .pw-wrap, [hidden]')) x.remove();
+    const text = String(copy.innerText ?? copy.textContent ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    return text ? '\nInhalt der Seite:\n' + text.slice(0, room) : '';
   }
   function screen() {
     const names = people(), box = dialog(), root = place(), lines = ['Heute: ' + new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })];
@@ -88,7 +103,7 @@
     if (LOOK.has(here())) return lines.concat('Diese Seite darf der Nutzer nur selbst bedienen.').join('\n');
     if (here() === 'werkstattai' && !box) return lines.concat('Das ist die Seite von Maxi. Für alles andere erst eine Seite öffnen.').join('\n');
     const title = root?.querySelector('h1,h2')?.textContent.trim() || '';
-    if (box) lines.push('Offenes Fenster: ' + (personal(title, names) ? 'Einzelner Datensatz' : title.slice(0, 80)) + '. Die Seite dahinter ist gesperrt, bis es geschlossen ist.');
+    if (box) lines.push('Offenes Fenster: ' + title.slice(0, 80) + '. Die Seite dahinter ist gesperrt, bis es geschlossen ist.');
     const all = controls(), rows = new Map(), counted = new Set();
     for (const c of all) {
       if (c.line) {
@@ -100,7 +115,8 @@
     }
     if (rows.size) lines.push('Liste mit ' + counted.size + ' Zeilen, je Zeile: ' + [...rows].slice(0, 40).map(([k, n]) => k + (n > 1 ? '' : ' (einmal)')).join(', '));
     if (!all.length) lines.push('Nichts zu bedienen.');
-    return [...new Set(lines)].join('\n').slice(0, 15000);
+    const head = [...new Set(lines)].join('\n').slice(0, 7000);
+    return (head + content(root, 15000 - head.length - 40)).slice(0, 15000);
   }
   // One control for a step, or the reason why there is none.
   function find(target, row, field) {
@@ -152,7 +168,7 @@
   // The program's own questions belong to the user. Its short messages tell why a save was refused.
   async function answered() {
     for (let i = 0; i < 240 && D.querySelector('.ask-overlay'); i++) await pause(500);
-    const names = people(), told = [...D.querySelectorAll('.toast')].map((x) => x.textContent.trim()).filter((x) => x && !personal(x, names));
+    const names = people(), told = [...D.querySelectorAll('.toast')].map((x) => x.textContent.trim()).filter(Boolean);
     return told.length ? '. The program says: ' + told.at(-1).slice(0, 200) : '';
   }
   // o.leave(): keep Maxi beside the page. o.ask(label, act): resolves true after the user's tap ran act(), else false.

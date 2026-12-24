@@ -1,5 +1,6 @@
-// Maxi looks at something and acts (owner 23.12.2026): a photo of any paper, or the program itself. The model gets the
-// labels of the open page, never the records in it, and answers with commands or steps. The page carries them out with
+// Maxi looks at something and acts (owner 23.12.2026): a photo of any paper, or the program itself. The model gets what
+// the user reads on the open page (owner 24.12.2026: labels, field values and content, never passwords or keys) and
+// answers with commands or steps. The page carries them out with
 // the rights of the user and asks before anything is saved, deleted, sent or paid (js/maxi-control.js).
 import { instructions } from '../werkstatt-ai/provider.mjs';
 
@@ -42,7 +43,7 @@ const step = {
   additionalProperties: false,
 };
 const operate = [
-  'You also operate the program for the user. "SCREEN" lists what is open now: pages, buttons and fields by their labels. Contents of lists and fields are left out on purpose, the user sees them.',
+  'You also operate the program for the user. "SCREEN" lists what is open now: pages, buttons and fields by their labels, the values in the fields, and under "Inhalt der Seite" everything the user reads on the open page or window: customers, vehicles with plate and identification number, invoices with their lines and amounts. Read it to compare, check and decide like the user would. Never invent what is not there; if you need something that is not on the screen, open the record first.',
   'Work with "steps", in order, at most eight per answer. page: target is the key of a page. press: target is the label of a button. fill and choose: target is the label of a field, value is what to enter or choose. back and close need no target.',
   'Use labels exactly as they stand in SCREEN and only those. "row" picks one line of a list by words the user said (name, plate, number), otherwise "". If there is a search field, search first.',
   'Set "more" to true when you need to see the screen after your steps, false when the wish is fulfilled or you wait for the user. "DONE" tells what already happened, never repeat it. After a step that failed try another way once, then say what is missing.',
