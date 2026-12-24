@@ -1470,6 +1470,14 @@
     // the form of the program or adds to the invoice that is open. Nothing is saved, the user checks and saves.
     let known = []; // every offer of this conversation
     function billFlow(message) {
+      const edit = shop?.billEdit(message);
+      if (edit) {
+        flush();
+        if (!relayed) add(log, 'div', message, 'wai-q');
+        input.value = '';
+        editBill(edit);
+        return true;
+      }
       const want = shop?.bill(message);
       if (!want) return false;
       const vehicle = shop.vehicleIn(want.car, live('vehicles'));
@@ -1483,6 +1491,41 @@
       if (!relayed) add(log, 'div', message, 'wai-q');
       input.value = '';
       return writeBill(vehicle, want.lines).then(() => true);
+    }
+    // The lines of the open invoice as they stand there, numbered, so that they can be named, changed and removed.
+    const billRows = () => [...document.querySelectorAll('#modalRoot .modal #invRows tr')];
+    const rowText = (tr, i) => {
+      const v = (q) => String(tr.querySelector(q)?.value || '').trim(), price = W.latNum(v('.c-price')) || 0;
+      return (i + 1) + ') ' + [v('.c-qty') + ' ×', v('.c-name'), v('.c-sku'), money(price) + ' ' + T('net')].filter(Boolean).join(' ');
+    };
+    const billNow = () => billRows().filter((tr) => tr.querySelector('.c-name')?.value || tr.querySelector('.c-sku')?.value).map((tr) => rowText(tr, billRows().indexOf(tr))).join('\n');
+    // Works in the open form only. Nothing is saved, so no card is needed.
+    function editBill(edit) {
+      if (call('canEdit') !== true || roleCan('invoices') !== true) return note(T('denied'));
+      const rows = billRows();
+      if (!rows.length) return note(T('billNone'));
+      if (edit.do === 'delete') {
+        const low = (x) => String(x || '').toLowerCase(), hits = new Set();
+        for (const w of edit.which) {
+          if (/^\d{1,2}$/.test(w)) hits.add(rows[Number(w) - 1]);
+          else for (const tr of rows) if (low(tr.querySelector('.c-name')?.value + ' ' + tr.querySelector('.c-sku')?.value).includes(low(w))) hits.add(tr);
+        }
+        hits.delete(undefined);
+        if (!hits.size) return note(T('billNoRow') + '\n' + billNow());
+        for (const tr of hits) tr.remove();
+        W.numberInvoiceRows();
+      } else if (edit.do === 'set') {
+        const tr = rows[edit.row - 1];
+        if (!tr) return note(T('billNoRow') + '\n' + billNow());
+        for (const [k, q] of [['kind', '.c-kind'], ['sku', '.c-sku'], ['name', '.c-name'], ['qty', '.c-qty'], ['price', '.c-price']]) {
+          if (edit[k] === undefined) continue;
+          const el = tr.querySelector(q);
+          el.value = ['qty', 'price'].includes(k) ? String(edit[k]).replace('.', ',') : edit[k];
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      W.refreshInvoiceSums();
+      note([T('billOpen'), billNow()].filter(Boolean).join('\n'));
     }
     async function writeBill(vehicle, wanted) {
       if (call('canEdit') !== true || roleCan('invoices') !== true || typeof W.invoiceDesigner !== 'function') return note(T('denied'));
@@ -1501,7 +1544,7 @@
           }
           hit = shop.lineOffer(l.text, searched[key]);
         }
-        const buy = hit ? hit.item.net : null, price = l.price ?? (hit ? W.applyMarkup(buy, W.partsMarkup()) : 0);
+        const buy = hit ? hit.item.net : null, price = l.price ?? (hit ? W.applyMarkup(buy, W.partsMarkup()) : l.time ? Number(W.workshop?.().hourlyRate || db.settings.hourlyRate) || 0 : 0);
         lines.push({ sku: hit ? hit.item.no : '', name: hit ? [hit.item.brand, hit.item.name].join(' ') : l.text, qty: l.qty || hit?.item.qty || 1, tax: 19, kind: l.labor ? 'labor' : 'parts', price, ...(hit ? { buy, autoPrice: l.price === null } : {}) });
         if (!price) bare.push(l.text);
       }
@@ -1520,7 +1563,7 @@
         W.invoiceDesigner('invoice', vehicle.customerId || '', null, vehicle.id, lines.length ? { lines, tax: 19, discount: 0 } : null);
       }
       leave();
-      note([T('billOpen'), ...lines.map((l) => '• ' + [l.qty + ' ×', l.name, l.sku, l.price ? money(l.price) + ' ' + T('net') : ''].filter(Boolean).join(' ')), bare.length ? T('billBare') + ' ' + bare.join(', ') : ''].filter(Boolean).join('\n'));
+note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(', ') : ''].filter(Boolean).join('\n'));
     }
     // A wish for a part: the vehicle comes from the plate in the message, else from the paper just scanned.
     function partsFlow(message) {
