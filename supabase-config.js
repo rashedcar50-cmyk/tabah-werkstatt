@@ -1,2 +1,2 @@
 window.SUPABASE_URL = "https://asakehfbffmoxnvqceet.supabase.co";
-window.SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFzYWtlaGZiZmZtb3hudnFjZWV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxNDY1MDMsImV4cCI6MjExMzcyMjUwM30.VMdDK6arimkVWl69WRu3-eujpXdsGmWV-VRvOMCA19s"
+window.SUPABASE_KEY = "sb_publishable_Z-eDm-HSgzmJSC6ibV6RzA_nLzfwSOH"
