@@ -110,7 +110,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const idle = () => page.waitForFunction(() => !document.querySelector('.wai footer button')?.disabled && document.querySelector('.wai').dataset.state === 'idle');
       await page.evaluate(() => goPage('werkstattai'));
       await page.waitForFunction(() => document.querySelector('.wai small')?.textContent.includes('OpenAI') || document.querySelector('.wai')?.textContent.includes('OpenAI'));
-      // Open, change, save: Maxi stays beside the page, one tap before saving, names and numbers never leave the device.
+      // Open, change, save: Maxi stays beside the page, one tap before saving.
       await say(word.open, { steps: [step('page', 'customers')], more: true }, { steps: [step('press', word.edit, 'Max Muster')], more: true },
         { steps: [step('fill', word.phone, '', '0151 7778889'), step('press', word.save)], more: false, answer: 'Fertig.' });
       await cards.waitFor();
@@ -122,8 +122,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.equal(await last(), 'Fertig.');
       const sent = await page.evaluate(() => asked);
       assert.equal(sent.length, 3);
-      assert.ok(!/Muster|Beispiel|0160|HH-AB|max@|Weg 1/.test(sent.map((b) => b.screen).join()), 'no record in what the model is shown');
-      assert.ok(sent[2].screen.includes('"' + word.phone + '": ausgefüllt') && sent[1].done.includes('page customers -> ok'), sent[2].screen);
+      // Owner 24.12.2026: Maxi reads what the user reads on the open page, in every workshop: the list with its
+      // records and the values of an open form. Maxi's own panel is not part of it.
+      assert.ok(/Inhalt der Seite:[^]*Max Muster/.test(sent[1].screen) && /Inhalt der Seite:[^]*Erika Beispiel/.test(sent[1].screen), 'the list is readable: ' + sent[1].screen.slice(-400));
+      assert.ok(sent[2].screen.includes('"' + word.phone + '": ausgefüllt: 0160 1112223') && sent[1].done.includes('page customers -> ok'), sent[2].screen);
+      assert.ok(!sent.some((b) => /OpenAI/.test(b.screen.split('Inhalt der Seite:')[1] || '')), 'the panel of Maxi is not read back');
       // Deleting: the user says no, nothing happens and Maxi stops.
       await say(word.open, { steps: [step('press', word.del, 'Erika Beispiel')], more: true }, { answer: 'x' });
       await cards.waitFor();
