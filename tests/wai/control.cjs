@@ -163,7 +163,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       // History: own entries with question, answer, sources, photo only after a tap. Of the staff the owner sees how
       // often they used Maxi, no list to choose a person from (owner 24.12.2026).
       await page.evaluate(() => {
-        const row = { company_id: session.company.id, at: '2026-12-22T08:00:00Z', user_id: 'u1', user_name: 'Test', channel: 'photo', question: 'P0171 suchen', answer: '<b>Falschluft</b>', has_photo: true };
+        const row = { company_id: session.company.id, at: '2026-12-22T08:00:00Z', user_id: 'u2', user_name: 'Ali', channel: 'photo', question: 'P0171 suchen', answer: '<b>Falschluft</b>', has_photo: true };
         globalThis.history_.push({ id: 'p1', ...row, photo: 'data:image/jpeg;base64,/9j/4AAQ', sources: [{ url: 'https://forum.example/a', title: 'Forum' }, { url: 'javascript:1', title: 'x' }] });
       });
       const written = await page.evaluate(() => globalThis.history_.filter((x) => x.user_id === 'u1').map((x) => [x.channel, x.question, x.answer]));
@@ -171,7 +171,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const toggle = page.locator('.wai-mode button').nth(2), lines = page.locator('.wai-logrow'), photoRow = page.locator('.wai-logrow', { hasText: 'P0171 suchen' });
       await toggle.click();
       await lines.first().waitFor();
-      assert.equal(await lines.count(), written.length);
+      // The stand-in table has no row security: that part is tested against the real database (tests/wai/db.mjs).
+      assert.equal(await lines.count(), written.length + 1);
       assert.equal(await page.locator('.wai-plans select').count(), 0, 'no list of persons');
       assert.ok((await page.locator('.wai-plans small').allInnerTexts()).some((t) => /^Ali: 4 /.test(t)), 'how often, not what');
       assert.equal(await page.locator('.wai-logpic').count(), 0);
