@@ -5,20 +5,20 @@
 ## مرة واحدة في Supabase
 
 1. افتح https://supabase.com/dashboard
-2. مشروع `jljzobaggesefsdeslrf`
+2. مشروع `asakehfbffmoxnvqceet`
 3. Edge Functions → Deploy من المجلد `supabase/functions/schein-ocr`
    أو من الطرفية:
 
 ```
-supabase functions deploy schein-ocr --project-ref jljzobaggesefsdeslrf
-supabase secrets set OPENAI_API_KEY=sk-xxxxx --project-ref jljzobaggesefsdeslrf
+supabase functions deploy schein-ocr --project-ref asakehfbffmoxnvqceet
+supabase secrets set OPENAI_API_KEY=sk-xxxxx --project-ref asakehfbffmoxnvqceet
 ```
 
 4. Secrets → `OPENAI_API_KEY` = مفتاح OpenAI
 
 بعدها البرنامج يستدعي:
 
-`https://jljzobaggesefsdeslrf.supabase.co/functions/v1/schein-ocr`
+`https://asakehfbffmoxnvqceet.supabase.co/functions/v1/schein-ocr`
 
 الصورة تروح للسيرفر، المفتاح يبقى هناك.
 
@@ -32,15 +32,15 @@ supabase secrets set OPENAI_API_KEY=sk-xxxxx --project-ref jljzobaggesefsdeslrf
 ## مرة واحدة في Supabase
 
 ```
-supabase functions deploy autosiastik-scan --project-ref jljzobaggesefsdeslrf
-supabase secrets set AUTOSIASTIK_ACCESS_KEY=xxxxx --project-ref jljzobaggesefsdeslrf
+supabase functions deploy autosiastik-scan --project-ref asakehfbffmoxnvqceet
+supabase secrets set AUTOSIASTIK_ACCESS_KEY=xxxxx --project-ref asakehfbffmoxnvqceet
 ```
 
 المفتاح يُؤخذ من صفحة الحساب على fahrzeugschein-scanner.de.
 
 بعدها البرنامج يستدعي:
 
-`https://jljzobaggesefsdeslrf.supabase.co/functions/v1/autosiastik-scan`
+`https://asakehfbffmoxnvqceet.supabase.co/functions/v1/autosiastik-scan`
 
 الصورة تروح للسيرفر، المفتاح يبقى هناك، وما في أي حقل بالواجهة لإدخاله —
 هذا مقصود (لا نسخة احتياطية جهاز/متصفح لهذا المفتاح على عكس OpenAI).
@@ -51,7 +51,7 @@ supabase secrets set AUTOSIASTIK_ACCESS_KEY=xxxxx --project-ref jljzobaggesefsde
 ممكن تستهلك رصيد مسح إضافي. لتفعيلها عمداً:
 
 ```
-supabase secrets set AUTOSIASTIK_ALLOW_KBA=true --project-ref jljzobaggesefsdeslrf
+supabase secrets set AUTOSIASTIK_ALLOW_KBA=true --project-ref asakehfbffmoxnvqceet
 ```
 
 وبعدها لازم الطلب نفسه (من التطبيق) يطلبها بوضوح (`getKbaData:true`) — تفعيل
