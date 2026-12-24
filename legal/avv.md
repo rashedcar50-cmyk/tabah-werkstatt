@@ -499,19 +499,19 @@ Erreichbarkeit: [bitte ergänzen]
 | Gesprächsverlauf | Sofern freigegeben, höchstens 90 Tage |
 | Verkleinerte Bilder im Gesprächsverlauf | Sofern freigegeben, höchstens 90 Tage |
 | Gemeldete KI-Antworten | Bei dokumentierter Erforderlichkeit höchstens 180 Tage, sofern keine besondere Rechtsgrundlage eine längere Aufbewahrung erfordert |
-| Technische Verbrauchsdaten | [bitte ergänzen] |
+| Technische Verbrauchsdaten | 13 Monate (Anzahl, Dauer und Kosten, ohne Inhalte) |
 | Sicherheitsprotokolle | [bitte ergänzen] |
 | Daten in Sicherungskopien | Sieben Tage, danach automatisch überschrieben |
 | Daten bei externen KI-Diensten | Nach den dokumentierten, freigegebenen Vertrags- und Konfigurationsbedingungen [bitte ergänzen] |
 
 ### 4. Vertragsende
 
-Exportformat: [bitte ergänzen]  
+Exportformat: JSON und CSV  
 Exportverfahren: [bitte ergänzen]  
-Abruffrist: [bitte ergänzen]  
-Endgültige Löschfrist: [bitte ergänzen]  
+Abruffrist: Bereitstellung innerhalb von 30 Tagen nach Vertragsende  
+Endgültige Löschfrist: weitere 30 Tage nach Bereitstellung, ausgenommen gesetzlich aufzubewahrende Unterlagen  
 Löschverfahren für Sicherungskopien: [bitte ergänzen]  
-Ansprechpartner für Datenmigration: [bitte ergänzen]
+Ansprechpartner für Datenmigration: Rashid Tabah, teiltool.de@gmail.com
 
 Anwendbare gesetzliche Vorschriften zum Wechsel von Datenverarbeitungsdiensten bleiben unberührt.
 
