@@ -104,13 +104,22 @@
   (function(){
     if(window.__wpOcrWrap||typeof window.fetch!=='function') return; window.__wpOcrWrap=true;
     const orig=window.fetch;
-    window.fetch=function(u){
-      const p=orig.apply(this,arguments);
+    window.fetch=function(u, init){
+      const scan=typeof u==='string' && /\/functions\/v1\/(expense-ocr|purchase-ocr|vehicle-ocr|schein-ocr|autosiastik-scan)/.test(u);
+      // The open workshop pays for the picture, not another one the person also belongs to (review A2/A3, B06).
       try{
-        if(typeof u==='string' && /\/functions\/v1\/(expense-ocr|purchase-ocr|vehicle-ocr|schein-ocr|autosiastik-scan)/.test(u)){
+        if(scan && init && typeof init.body==='string' && session?.company?.id){
+          const b=JSON.parse(init.body);
+          if(b && typeof b==='object' && !Array.isArray(b) && !b.companyId) init={...init, body:JSON.stringify({...b, companyId:session.company.id})};
+        }
+      }catch(e){}
+      const p=scan ? orig.call(this,u,init) : orig.apply(this,arguments);
+      try{
+        if(scan){
           p.then(r=>{ if(r&&r.status===403) r.clone().json().then(j=>{
             if(j&&j.error==='trial_limit') toast(tx('In der Testphase sind 5 gescannte Bilder enthalten. Bitte Daten von Hand eingeben oder das Abo bestätigen.','الفترة التجريبية تشمل 5 صور مقروءة فقط. أدخل البيانات يدوياً أو أكّد الاشتراك.'));
             else if(j&&j.error==='month_limit') toast(tx('In diesem Monat wurden schon 300 Bilder gelesen. Bitte die Daten von Hand eingeben. Ab dem nächsten Monat geht es wieder.','انقرأت 300 صورة بهالشهر. دخّل البيانات بإيدك، ومن الشهر الجاي بيرجع يشتغل.'));
+            else if(j&&j.error==='repeat_limit') toast(tx('Dieses Bild wurde in diesem Monat schon 5-mal gelesen. Bitte die Daten von Hand eingeben.','هالصورة انقرأت 5 مرات بهالشهر. دخّل البيانات بإيدك.'));
             else if(j&&j.error==='locked') toast(tx('Der Zugang ist pausiert, bis das Abo bestätigt ist.','الحساب متوقف حتى يتم تأكيد الاشتراك.'));
           }).catch(()=>{}); }).catch(()=>{});
         }

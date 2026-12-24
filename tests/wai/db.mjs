@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 46);
+  assert.equal(files.length, 47);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -265,6 +265,7 @@ try {
   await setup.unsafe(await migration('0044_own_chats'));
   await setup.unsafe(await migration('0045_ocr_lock'));
   await setup.unsafe(await migration('0046_review_a3'));
+  await setup.unsafe(await migration('0047_ocr_workshop'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -276,7 +277,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0046 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0047 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -965,6 +966,25 @@ try {
     await sql`update public.company_memberships set role='manager' where user_id=${actor}`;
     await sql`update public.workshop_access set plan='active'`;
     assert.deepEqual([await scan(actor, 'h1'), await scan(actor, 'h1'), await scan(actor, 'h2')], ['ok', 'ok', 'ok']);
+    // 0047: the same picture five times a month at most; the open workshop pays, a foreign one is not accepted.
+    {
+      const [{ company_id: own }] = await sql`select company_id from public.workshop_ocr_images limit 1`;
+      const at = async (company, hash) => (await sql`select public.consume_ocr(${actor}, ${hash}, ${company}) as v`)[0].v;
+      assert.deepEqual([await scan(actor, 'h1'), await scan(actor, 'h1'), await scan(actor, 'h1'), await scan(actor, 'h1')], ['ok', 'ok', 'ok', 'repeat_limit'], 'B19');
+      await sql`delete from public.workshop_ocr_images where image_hash='h1'`;
+      await scan(actor, 'h1');
+      const mine = (await sql`select company_id from public.company_memberships where user_id=${actor} and active order by company_id`).map((r) => r.company_id);
+      const other = mine.find((c) => c !== own);
+      if (other) {
+        await sql`update public.company_memberships set role='manager' where user_id=${actor}`;
+        assert.equal(await at(other, 'w1'), 'ok');
+        assert.equal((await sql`select company_id from public.workshop_ocr_images where image_hash='w1'`)[0].company_id, other, 'B06: counted for the open workshop');
+        await sql`delete from public.workshop_ocr_images where image_hash='w1'`;
+      }
+      assert.equal(await at('not-mine', 'w2'), 'ok');
+      assert.equal((await sql`select company_id from public.workshop_ocr_images where image_hash='w2'`)[0].company_id, own, 'a workshop the person does not belong to is ignored');
+      await sql`delete from public.workshop_ocr_images where image_hash='w2'`;
+    }
     const home = (await sql`select company_id from public.workshop_ocr_images limit 1`)[0].company_id;
     assert.equal((await sql`select count(*)::int as n from public.workshop_ocr_images`)[0].n, 2);
     await sql`insert into public.workshop_ocr_images(company_id,image_hash) select ${home}, 'x'||i from generate_series(1,298) i`;

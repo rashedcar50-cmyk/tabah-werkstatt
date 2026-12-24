@@ -189,7 +189,7 @@ module.exports=async function(assert, root){
     && /j\.error==='month_limit'/.test(c);
   if (!ok) { console.error('FAIL A12 scan limit'); process.exit(1); }
   for (const f of ['schein-ocr', 'vehicle-ocr', 'expense-ocr', 'purchase-ocr', 'autosiastik-scan']) {
-    const s = fs.readFileSync('supabase/functions/' + f + '/index.ts', 'utf8');
+    const s = fs.readFileSync('supabase/functions/' + f + '/index.ts', 'utf8') + fs.readFileSync('supabase/functions/_shared/ocr-gate.ts', 'utf8');
     if (!/verdict === "denied" \? 401 : 403/.test(s)) { console.error('FAIL A12 ' + f + ' passes the verdict on'); process.exit(1); }
   }
   console.log('OK   A12 scans: 300 pictures per month and workshop, message on the page');
@@ -228,4 +228,23 @@ module.exports=async function(assert, root){
   const T = (() => { const b = { }; b.window = b; b.WP = {}; vm.createContext(b); vm.runInContext(fs.readFileSync('js/maxi-text.js', 'utf8'), b); return b.WP.MaxiText; })();
   for (const lang of Object.keys(T)) if (/nichts wird gespeichert|nothing is saved|ما بينحفظ شي/.test(T[lang].practiceOn) || !T[lang].withDeposit) bad('B30/B23 text ' + lang);
   console.log('OK   A2 page: mute and dictation, deposit total, minutes, German days, staff gate, call end reason, practice text');
+}
+
+// Review A2/A3: B06 the open workshop pays for a read picture, B19 the same picture five times at most, C02 hangup is retried.
+{
+  const fs = require('fs'), vm = require('vm');
+  const bad = (m) => { console.error('FAIL A3 ' + m); process.exit(1); };
+  const g = fs.readFileSync('supabase/functions/_shared/ocr-gate.ts', 'utf8'), m = fs.readFileSync('supabase/migrations/0047_ocr_workshop.sql', 'utf8'), v = fs.readFileSync('supabase/functions/maxi-voice/voice.mjs', 'utf8');
+  if (!/p_company: typeof body\?\.companyId === "string"/.test(g) || !/one is null or m\.company_id = one/.test(m) || !/reads < 5/.test(m) || !/return 'repeat_limit'/.test(m)) bad('B06/B19 server');
+  if (!/i < 3 && !await hangup\(deps, name\)/.test(v)) bad('C02 hangup retry');
+  // The page adds the open workshop to every scan request and leaves other requests alone.
+  const sent = [], box = { console, session: { company: { id: 'ws1' } }, toast() {}, tx: (a) => a };
+  box.window = box; box.fetch = (u, init) => (sent.push([u, init]), Promise.resolve({ status: 200 }));
+  vm.createContext(box);
+  const src = fs.readFileSync('js/company-check.js', 'utf8'), a = src.indexOf("if(window.__wpOcrWrap"), b = src.indexOf('})();', a);
+  vm.runInContext('(function(){' + src.slice(a, b) + '})();', box);
+  box.fetch('https://x.supabase.co/functions/v1/schein-ocr', { method: 'POST', body: JSON.stringify({ image: 'i' }) });
+  box.fetch('https://x.supabase.co/functions/v1/other', { method: 'POST', body: JSON.stringify({ image: 'i' }) });
+  if (JSON.parse(sent[0][1].body).companyId !== 'ws1' || JSON.parse(sent[0][1].body).image !== 'i' || 'companyId' in JSON.parse(sent[1][1].body) || !/repeat_limit/.test(src)) bad('B06 page: ' + JSON.stringify(sent));
+  console.log('OK   A3: scans counted for the open workshop, repeated reads bounded, hangup retried');
 }
