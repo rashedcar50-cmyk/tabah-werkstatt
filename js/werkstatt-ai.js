@@ -639,6 +639,11 @@
         return;
       }
       if (waiting || !current()) return;
+      // Muted means muted: no recording is started and nothing is sent (review A4, D06).
+      if (muted) {
+        note(T('mutedNow'));
+        return;
+      }
       waiting = true;
       let stream;
       try {

@@ -501,8 +501,24 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
       doc.customerId=obj.customerId; doc.vehicleId=obj.vehicleId;
       if(!doc.number) doc.number=nextEstimateNumber();
       const at=db.estimates.findIndex(x=>x.id===doc.id);
-      if(at>=0) db.estimates[at]=doc; else db.estimates.push(doc);
-      audit(existing?'estimate.update':'estimate.create',doc.number+' '+money(total));
+      // Another device changed this estimate while it was open here (review A4, D01): what only one side changed is
+      // kept from that side. If both changed the same thing, the account's version stays and this one becomes a copy.
+      const opened=window.__estOpen&&window.__estOpen.id===doc.id?window.__estOpen.doc:null, now=at>=0?db.estimates[at]:null;
+      let final=doc;
+      if(opened && now && window.WP&&WP.DocSync&&JSON.stringify(now)!==JSON.stringify(opened)){
+        const three=WP.DocSync.merge(opened, doc, now, Array.isArray(now.lines)&&now.lines.length?WP.DocSync.SUMS.concat(['calc']):[]);
+        if(three.clash.length){
+          final=Object.assign({},doc,{id:'e_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),number:'',copyOf:doc.number||doc.id});
+          final.number=nextEstimateNumber();
+          db.estimates.push(final);
+          toast(tx('Dieser Kostenvoranschlag wurde inzwischen auf einem anderen Gerät geändert. Ihre Fassung liegt als eigene Kopie in der Liste: bitte vergleichen.','هالعرض تعدّل بهالأثناء على جهاز تاني. نسختك محفوظة كنسخة مستقلة بالقائمة: قارن بينهم.'));
+        }else{
+          final=estimateRecalc(three.out);
+          db.estimates[at]=final;
+        }
+      }else if(at>=0) db.estimates[at]=doc; else db.estimates.push(doc);
+      window.__estOpen=null;
+      audit(existing?'estimate.update':'estimate.create',final.number+' '+money(final.total));
       save(); closeModal(); render();
       setTimeout(()=>previewEstimate(doc.id),200);
       return;
@@ -909,6 +925,15 @@ function nextEstimateNumber(){
   return head+String(Math.max(0,...used)+1).padStart(4,'0');
 }
 // An estimate from before (two amounts, no lines) opens with one line for parts and one for labour.
+// The stored sums of an estimate always follow its lines, discount and tax: also after two devices' changes were put
+// together (review A4, D02). Old estimates without lines keep their two sums.
+function estimateRecalc(x){
+  if(!x || !Array.isArray(x.lines) || !x.lines.length || typeof computeInvoiceTotals!=='function') return x;
+  const t=computeInvoiceTotals(x.lines, Number(x.discount||0), undefined, true);
+  x.parts=t.teile; x.labor=t.leist; x.net=t.net; x.total=t.total;
+  return x;
+}
+window.estimateRecalc=estimateRecalc;
 function estimateLines(x){
   if(Array.isArray(x.lines) && x.lines.length) return x.lines.map(l=>Object.assign({},l));
   const tax=Number(x.tax==null?19:x.tax), out=[];
@@ -946,6 +971,7 @@ function previewEstimate(eid){
 function editEstimate(eid){
   const x=companyRows('estimates').find(e=>e.id===eid);
   if(!x || !canEdit()) return;
+  window.__estOpen={id:x.id, doc:JSON.parse(JSON.stringify(x))};   // what it was when it was opened, for the save (review A4, D01)
   invoiceDesigner('estimate', x.customerId||'', Object.assign({},x,{lines:estimateLines(x)}), x.vehicleId||'');
 }
 // The customer agreed: the same lines open as a new invoice. The estimate stays as it is.

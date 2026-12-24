@@ -18,6 +18,7 @@
   };
   // What a person sets for the look and for Maxi. Not the mute button and not a running call: those are of the device.
   const PREFS = ['uiLang', 'font', 'theme', 'searchSites', 'maxiFace', 'maxiFrame', 'maxiPractice', 'maxiSpeechOk'];
+  const SUMS = ['parts', 'labor', 'net', 'total'];
   const LOCAL = new Set(['companyId', 'customerId', 'vehicleId', 'cloudId', 'syncPending', 'syncError']);
   // The same document gives the same text on every device, whatever the order of its fields.
   function stable(v) {
@@ -58,9 +59,20 @@
     return row;
   }
   // Field by field: what only one side changed is taken from that side. `clash` lists fields both changed differently.
-  function merge(base, here, there) {
+  // derived: fields that are computed from the others (the sums of an estimate): never a clash, computed again after.
+  function merge(base, here, there, derived = []) {
     const out = {}, clash = [];
     for (const k of new Set([...Object.keys(base), ...Object.keys(here), ...Object.keys(there)])) {
+      // When it was last touched is no content: the later time counts, it is never a clash (review A4, D21).
+      if (k === 'updatedAt') {
+        const later = [here[k], there[k]].filter((v) => v != null).sort().pop();
+        if (later !== undefined) out[k] = later;
+        continue;
+      }
+      if (derived.includes(k)) {
+        if (here[k] !== undefined) out[k] = here[k];
+        continue;
+      }
       const b = stable(base[k]), h = stable(here[k]), t = stable(there[k]);
       const pick = h === t || t === b ? here[k] : h === b ? there[k] : (clash.push(k), there[k]);
       if (pick !== undefined) out[k] = pick;
@@ -100,6 +112,7 @@
     if (!sb || !cid || !role || !W.navigator?.onLine) return true;
     const current = () => session?.company?.id === cid && session?.user === user;
     let changed = false, ok = true, copies = 0, lost = 0, renamed = 0, fresh = false;
+    const switched = !!db.settings.prefsOwner && db.settings.prefsOwner !== String(session?.authId || '');
     const me = session?.authId;
     if (me) db._prefs = [{ id: String(me), companyId: cid, ...Object.fromEntries(PREFS.filter((k) => db.settings[k] !== undefined).map((k) => [k, db.settings[k]])) }];
     const practice = db.settings.maxiPractice;
@@ -185,7 +198,7 @@
               else take();
             } else if (!b && spec.own) take(); // a new device takes the settings of the account (B21)
             else {
-              const three = b?.d ? merge(b.d, enc, data) : { out: data, clash: ['*'] };
+              const three = b?.d ? merge(b.d, enc, data, kind === 'estimates' && Array.isArray(enc.lines) && Array.isArray(data.lines) ? SUMS : []) : { out: data, clash: ['*'] };
               if (three.clash.length && spec.copy) {
                 // Both changed the same field: the account's version stays, this device's version is kept beside it.
                 const copy = { ...here, id: newId(), number: '', copyOf: here.number || here.id };
@@ -200,6 +213,8 @@
               const result = spec.own && b?.d ? { ...three.out, ...Object.fromEntries(three.clash.map((k) => [k, enc[k]])) } : three.out;
               Object.assign(here, decode(kind, result, cid));
               for (const k of Object.keys(here)) if (!(k in result) && !LOCAL.has(k)) delete here[k];
+              // Two changes put together: the sums follow the lines again (review A4, D02).
+              if (kind === 'estimates' && !three.clash.length && typeof W.estimateRecalc === 'function') W.estimateRecalc(here);
               bases[r.id] = { m: there, d: data, r: rev };
               changed = true;
             }
@@ -279,9 +294,11 @@
       if (mine && current()) {
         const before = db.settings.uiLang;
         let differs = false;
-        if (fresh) {
+        // Another person than before: whatever this person's account does not say goes back to the defaults of the
+        // program. Real mode and the consent to speak are never taken over from someone else (review A4, D07).
+        if (fresh || (switched && ok)) {
           for (const k of PREFS) {
-            if (db.settings[k] !== undefined && stable(db.settings[k]) === began[k]) {
+            if ((fresh || mine[k] === undefined) && db.settings[k] !== undefined && stable(db.settings[k]) === began[k]) {
               delete db.settings[k];
               differs = true;
             }
@@ -350,6 +367,6 @@
       return out;
     };
   }
-  WP.DocSync = { run, soon, encode, decode, mark, merge, KINDS };
+  WP.DocSync = { run, soon, encode, decode, mark, merge, KINDS, SUMS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.DocSync;
 })(typeof window !== 'undefined' ? window : globalThis);
