@@ -175,6 +175,6 @@ module.exports=async function(assert, root){
   await Q1.WP.DocSync.run(false); await Q2.WP.DocSync.run(true);
   assert(Q2.db.settings.maxiPractice===true && Q2.events.join()==='maxi-mode' && !Q1.events.length, 'A2 B07: a mode change that arrives with the sync is announced to Maxi');
   const waiSrc=fs.readFileSync(path.join(root,'js/werkstatt-ai.js'),'utf8');
-  assert(/addEventListener\('maxi-mode', window\.__maxiMode\)/.test(waiSrc) && /window\.__maxiMode = \(\) => \{\s*expire\(\);/.test(waiSrc) && /end\(current\(\) && setting\('maxiPractice'\) === false \? act\(\) : false\)/.test(waiSrc), 'A2 B07: Maxi closes open cards on that event and checks the mode again at the tap');
+  assert(/W\.addEventListener\('maxi-mode', modeChanged\)/.test(waiSrc) && /W\.removeEventListener\('maxi-mode', modeChanged\)/.test(waiSrc) && /const modeChanged = \(\) => \{\s*expire\(\);/.test(waiSrc) && /end\(current\(\) && setting\('maxiPractice'\) === false \? act\(\) : false\)/.test(waiSrc), 'A2 B07: Maxi closes open cards on that event and checks the mode again at the tap');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };

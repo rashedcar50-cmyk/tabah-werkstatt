@@ -120,8 +120,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       // What was written belongs to the account (owner 24.12.2026): a moment after saving it is sent to the server.
       await page.evaluate(() => {
         const got = [];
-        const q = () => { const o = { select: () => o, eq: () => o, gte: () => o, order: () => o, range: () => Promise.resolve({ data: [], error: null }), upsert: (rows) => (got.push(...rows), Promise.resolve({ error: null })) }; return o; };
-        globalThis.supabaseClient = { from: q };
+        const q = () => { const o = { select: () => o, eq: () => o, gte: () => o, order: () => o, range: () => Promise.resolve({ data: [], error: null }), in: () => o }; return o; };
+        globalThis.supabaseClient = { from: q, rpc: (name, a) => (got.push(...a.p_rows), Promise.resolve({ data: { done: a.p_rows.map((r) => ({ id: r.id, rev: 1 })), refused: [] }, error: null })) };
         db.customers.forEach((c, i) => { c.cloudId = c.cloudId || 100 + i; });
         db.vehicles.forEach((v, i) => { v.cloudId = v.cloudId || 200 + i; });
         save();
