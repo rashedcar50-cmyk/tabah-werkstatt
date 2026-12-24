@@ -270,3 +270,15 @@ module.exports=async function(assert, root){
   if (out.clash.length || out.doc.lines[0].qty !== 3 || out.doc.discount !== 10 || out.doc.total !== 166.6) bad('D01/D02: 3 x 50 less 10 is 166,60: ' + JSON.stringify(out));
   console.log('OK   A4: estimate merged at the save with sums from its lines, muted blocks dictation');
 }
+
+// Owner 24.12.2026: Maxi reads the open page like the user. Never passwords or keys, never the pages kept to the user.
+{
+  const fs = require('fs');
+  const c = fs.readFileSync('js/maxi-control.js', 'utf8'), a = fs.readFileSync('supabase/functions/maxi-voice/act.mjs', 'utf8'), p = fs.readFileSync('privacy.html', 'utf8');
+  const ok = /LOOK = new Set\(\['settings', 'company'\]\)/.test(c) && /if \(LOOK\.has\(here\(\)\)\) return lines\.concat/.test(c)
+    && /querySelectorAll\('\.wai, \.maxi-dock, script, style, input, select, textarea, \[type=password\], \.pw-wrap, \[hidden\]'\)/.test(c)
+    && /const secret = \/key\|schl\[üu\]ssel\|token\|passwor\|secret\|kennwort/.test(c) && /\^\(\?:hidden\|file\|password\)\$/.test(c)
+    && /under "Inhalt der Seite" everything the user reads/.test(a) && /Passwörter und Schlüssel werden nie gesendet/.test(p) && !/lässt das Programm weg/.test(p);
+  if (!ok) { console.error('FAIL Maxi reads the page: guards or privacy text'); process.exit(1); }
+  console.log('OK   Maxi reads the open page; passwords, keys and the user-only pages stay out; privacy text says so');
+}
