@@ -99,7 +99,7 @@
     const sb = W.supabaseClient, cid = session?.company?.id, role = session?.user?.role, user = session?.user;
     if (!sb || !cid || !role || !W.navigator?.onLine) return true;
     const current = () => session?.company?.id === cid && session?.user === user;
-    let changed = false, ok = true, copies = 0, lost = 0, renamed = 0;
+    let changed = false, ok = true, copies = 0, lost = 0, renamed = 0, fresh = false;
     const me = session?.authId;
     if (me) db._prefs = [{ id: String(me), companyId: cid, ...Object.fromEntries(PREFS.filter((k) => db.settings[k] !== undefined).map((k) => [k, db.settings[k]])) }];
     const practice = db.settings.maxiPractice;
@@ -113,6 +113,12 @@
       // The first round of this version reads everything once, to learn the versions.
       if (cursor.v !== 2) {
         delete cursor.at;
+        cursor.fresh = true;
+      }
+      // Another person than last time: the mark of the other person's reading says nothing about this one's settings.
+      if (spec.own && db.settings.prefsOwner !== String(me)) {
+        delete cursor.at;
+        delete bases[String(me)];
         cursor.fresh = true;
       }
       let ask = pull || cursor.fresh ? 'changed' : null;
@@ -201,6 +207,12 @@
           if (ask === 'changed') {
             cursor.v = 2;
             delete cursor.fresh;
+            // Another person used this device before and this one has no settings in the account yet: start from the
+            // defaults of the program, not from the other person's choices (review A2/A3, B22).
+            if (spec.own && db.settings.prefsOwner && db.settings.prefsOwner !== String(me) && !bases[String(me)] && !rows.some((r) => r.id === String(me))) {
+              db._prefs = [{ id: String(me), companyId: cid }];
+              fresh = true;
+            }
           }
         }
         // A customer or vehicle that arrived after the estimate: link it now.
@@ -267,6 +279,15 @@
       if (mine && current()) {
         const before = db.settings.uiLang;
         let differs = false;
+        if (fresh) {
+          for (const k of PREFS) {
+            if (db.settings[k] !== undefined && stable(db.settings[k]) === began[k]) {
+              delete db.settings[k];
+              differs = true;
+            }
+          }
+        }
+        if (ok && me) db.settings.prefsOwner = String(me);
         for (const k of PREFS) {
           if (mine[k] !== undefined && stable(mine[k]) !== stable(db.settings[k]) && stable(db.settings[k]) === began[k]) {
             db.settings[k] = mine[k];

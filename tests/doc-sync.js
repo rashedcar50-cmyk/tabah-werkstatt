@@ -203,5 +203,12 @@ module.exports=async function(assert, root){
   C2.db.estimates.find(e=>e.id==='cu1').total=5; await C2.WP.DocSync.run(false);
   await C2.WP.DocSync.run(true);
   assert(C2.db.estimates.some(e=>e.id==='cu2') && C2.db.estimates.find(e=>e.id==='cu1').note==='b' && C2.db.estimates.find(e=>e.id==='cu1').total===5, 'A3 C01: after a refused write the other changes still arrive');
+  // B22: a third person on a shared device, without settings in the account: the program's defaults, nothing inherited.
+  vm.runInContext('session.authId="u-3"',F);
+  await F.WP.DocSync.run(true); await F.WP.DocSync.run(true);
+  assert(F.db.settings.uiLang===undefined && F.db.settings.theme===undefined && F.db.settings.prefsOwner==='u-3' && server.rows.get('w|prefs|u-3') && !('uiLang' in server.rows.get('w|prefs|u-3').data) && server.rows.get('w|prefs|u-2').data.uiLang==='tr', 'A3 B22: a new person on a shared device starts from the defaults and inherits nothing');
+  F.db.settings.uiLang='en'; await F.WP.DocSync.run(false);
+  vm.runInContext('session.authId="u-2"',F); await F.WP.DocSync.run(true);
+  assert(F.db.settings.uiLang==='tr' && server.rows.get('w|prefs|u-3').data.uiLang==='en', 'A3 B22: everybody finds the own settings again');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };
