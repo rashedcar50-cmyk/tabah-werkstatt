@@ -642,8 +642,10 @@
       waiting = true;
       let stream;
       try {
+        const mutedBefore = muted;
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!current()) {
+        // Left the page, or muted while the browser was still asking for the microphone (review A3, B09): nothing is recorded.
+        if (!current() || (muted && !mutedBefore)) {
           stopTracks(stream);
           return;
         }

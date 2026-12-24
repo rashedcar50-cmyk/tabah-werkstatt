@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 45);
+  assert.equal(files.length, 46);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -264,6 +264,7 @@ try {
   await setup.unsafe(await migration('0043_calls_proof'));
   await setup.unsafe(await migration('0044_own_chats'));
   await setup.unsafe(await migration('0045_ocr_lock'));
+  await setup.unsafe(await migration('0046_review_a3'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -275,7 +276,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0045 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0046 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -869,6 +870,12 @@ try {
     const late = await reap();
     assert.deepEqual([late.unproven, late.settled, (await sql`select live_id from werkstatt_ai_private.reaper_open`).map((r) => r.live_id)], [1, 1, ['live_dead']]);
     assert.ok(Math.abs((await row(dead)).seconds - 105) <= 2, 'charged until the last sign of life');
+    // 0046 (review A3, C02): the money is settled, the question is not: asked on until the provider confirms.
+    await answer(503, []);
+    assert.deepEqual([(await reap()).asked, (await reap()).asked], [1, 1], 'asked on after the settlement');
+    await answer(200, ['live_dead']);
+    await reap();
+    assert.deepEqual([(await reap()).asked, (await sql`select count(*)::int as n from werkstatt_ai_private.reaper_open`)[0].n, !!(await row(dead)).hung_at, (await row(dead)).state], [0, 0, true, 'settled']);
     // B03: every overdue conversation is asked for, 20 per message.
     await fresh('live');
     await sql`truncate net.asked`;
@@ -1029,8 +1036,12 @@ try {
       assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 2 }, rev: 1 }]), { done: [{ id: actor, rev: 2 }], refused: [] });
       assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 3 }, rev: 1 }]), { done: [], refused: [actor] }, 'a change based on an old version is refused');
       assert.equal((await sql`select data->>'n' as n from public.workshop_docs where kind='prefs'`)[0].n, '2');
-      await as(actor, (tx) => tx`update public.workshop_docs set data='{"n":9}'::jsonb, rev=1 where kind='prefs'`);
-      assert.equal(Number((await sql`select rev from public.workshop_docs where kind='prefs'`)[0].rev), 3, 'a direct write counts too, a device cannot set the version');
+      // 0046: no way around the version. A direct update is refused, also the upsert of a device before 1.78.65.
+      await assert.rejects(as(actor, (tx) => tx`update public.workshop_docs set data='{"n":9}'::jsonb, rev=1 where kind='prefs'`), (e) => e.code === '42501');
+      await assert.rejects(as(actor, (tx) => tx`insert into public.workshop_docs(company_id,kind,id,data) values('a','prefs',${actor},'{"n":9}'::jsonb) on conflict (company_id,kind,id) do update set data=excluded.data`), (e) => e.code === '42501');
+      assert.deepEqual(await call(actor, 'prefs', [{ id: actor, data: { n: 3 }, rev: 2 }]), { done: [{ id: actor, rev: 3 }], refused: [] });
+      assert.deepEqual(await call(actor, 'clash', [{ id: 'j1@1', data: { of: 'j1' }, rev: 0 }]), { done: [{ id: 'j1@1', rev: 1 }], refused: [] }, 'a clash of the journal is kept in the account');
+      await assert.rejects(call(stranger, 'clash', [{ id: 'x', data: {}, rev: 0 }]), (e) => e.code === '42501');
       await assert.rejects(call(stranger, 'prefs', [{ id: stranger, data: {}, rev: 0 }]), (e) => e.code === '42501');
       assert.deepEqual(await call(stranger, 'prefs', [{ id: actor, data: { n: 0 }, rev: 3 }]), { done: [], refused: [actor] }, 'a stranger changes nothing');
       await assert.rejects(call(actor, 'prefs', [{ id: people[1], data: {}, rev: 0 }]), (e) => e.code === '42501');
@@ -1063,8 +1074,8 @@ try {
     assert.deepEqual([kept.user_id, kept.user_name === 'Fremd', kept.has_photo, kept.fresh], [worker, false, true, true]);
     const seen = (user) => as(user, (tx) => tx`select question from public.maxi_log order by question`).then((r) => r.map((x) => x.question));
     assert.deepEqual([await seen(worker), await seen(boss), await seen(crypto.randomUUID())], [['P0171'], ['Umsatz'], []], '0044: the owner reads the own entries only');
-    const counted = (user) => as(user, (tx) => tx`select user_id, entries::int as n from public.maxi_log_counts('a') order by n, user_id`);
-    assert.deepEqual([(await counted(boss)).map((r) => r.n), (await counted(worker)).length, (await counted(crypto.randomUUID())).length], [[1, 1], 0, 0], '0044: the owner sees how often, the staff and strangers nothing');
+    const counted = (user) => as(user, (tx) => tx`select user_id, entries::int as n, (select count(*) from jsonb_object_keys(to_jsonb(c)))::int as fields from public.maxi_log_counts('a') c order by n, user_id`);
+    assert.deepEqual([(await counted(boss)).map((r) => r.n), (await counted(boss))[0].fields, (await counted(worker)).length, (await counted(crypto.randomUUID())).length], [[1, 1], 3, 0, 0], '0044: the owner sees how often, the staff and strangers nothing');
     await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel) values('zz','text')`), /row-level security/);
     await assert.rejects(as(worker, (tx) => tx`update public.maxi_log set question='x'`), /permission denied/);
     await assert.rejects(as(worker, (tx) => tx`insert into public.maxi_log(company_id,channel,photo) values('a','photo','https://x')`), (e) => e.code === '23514');

@@ -904,7 +904,7 @@ function showInvoiceDraftPreview(obj, newCustName, pendingVeh, existing){
 window.showInvoiceDraftPreview=showInvoiceDraftPreview;
 // ---- Estimates (Kostenvoranschlag): the invoice editor and the invoice sheet under another name ----
 function nextEstimateNumber(){
-  const year=new Date().getFullYear(), head='KV-'+year+'-';
+  const year=(typeof todayISO==='function'?todayISO():String(new Date().getFullYear())).slice(0,4), head='KV-'+year+'-';   // the year in Germany (review A3, B25)
   const used=companyRows('estimates').map(x=>String(x.number||'')).filter(n=>n.startsWith(head)).map(n=>parseInt(n.slice(head.length),10)||0);
   return head+String(Math.max(0,...used)+1).padStart(4,'0');
 }

@@ -176,5 +176,32 @@ module.exports=async function(assert, root){
   assert(Q2.db.settings.maxiPractice===true && Q2.events.join()==='maxi-mode' && !Q1.events.length, 'A2 B07: a mode change that arrives with the sync is announced to Maxi');
   const waiSrc=fs.readFileSync(path.join(root,'js/werkstatt-ai.js'),'utf8');
   assert(/W\.addEventListener\('maxi-mode', modeChanged\)/.test(waiSrc) && /W\.removeEventListener\('maxi-mode', modeChanged\)/.test(waiSrc) && /const modeChanged = \(\) => \{\s*expire\(\);/.test(waiSrc) && /end\(current\(\) && setting\('maxiPractice'\) === false \? act\(\) : false\)/.test(waiSrc), 'A2 B07: Maxi closes open cards on that event and checks the mode again at the tap');
+  // ---- Review A3, C01 ----
+  // A clash in the journal: the account's version counts, the other version is kept in the account, not on one device.
+  const J1=device('J1'), J2=device('J2');
+  for(const d of [J1,J2]) vm.runInContext('session.authId="u-j"',d);
+  await J1.WP.DocSync.run(true);
+  J1.db.journal.push({id:'jc1',companyId:'w',date:'2026-12-24',text:'Miete',amount:100});
+  await J1.WP.DocSync.run(true); await J2.WP.DocSync.run(true);
+  J1.db.journal.find(x=>x.id==='jc1').amount=120; J2.db.journal.find(x=>x.id==='jc1').amount=90;
+  await J1.WP.DocSync.run(false); await J2.WP.DocSync.run(false); await J1.WP.DocSync.run(true);
+  const clashRows=[...server.rows.values()].filter(r=>r.kind==='clash' && r.data.of==='jc1');
+  assert(J2.db.journal.find(x=>x.id==='jc1').amount===120 && clashRows.length===1 && clashRows[0].data.data.amount===90 && J2.toasts.length===1 && (J1.db.docClashes||[]).some(c=>c.of==='jc1'), 'A3 C01: the losing journal line is kept in the account and reaches the other device');
+  // A setting changed while a round is on its way is not put back.
+  const S1=device('S1'); vm.runInContext('session.authId="u-s"',S1);
+  S1.db.settings.theme='light'; await S1.WP.DocSync.run(true);
+  const going=S1.WP.DocSync.run(true); S1.db.settings.theme='dark'; await going; await S1.WP.DocSync.run(true);
+  assert(S1.db.settings.theme==='dark' && server.rows.get('w|prefs|u-s').data.theme==='dark', 'A3 C01: a setting changed during a round stays and reaches the account');
+  // Reading one refused document does not move the mark over other changes.
+  const C1=device('C1'), C2=device('C2'), C3=device('C3');
+  await C1.WP.DocSync.run(true);
+  C1.db.estimates.push({id:'cu1',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0900',note:'a',total:1});
+  await C1.WP.DocSync.run(true); await C2.WP.DocSync.run(true); await C3.WP.DocSync.run(true);
+  C3.db.estimates.push({id:'cu2',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0901',note:'other',total:2});
+  await C3.WP.DocSync.run(false);
+  C1.db.estimates.find(e=>e.id==='cu1').note='b'; await C1.WP.DocSync.run(false);
+  C2.db.estimates.find(e=>e.id==='cu1').total=5; await C2.WP.DocSync.run(false);
+  await C2.WP.DocSync.run(true);
+  assert(C2.db.estimates.some(e=>e.id==='cu2') && C2.db.estimates.find(e=>e.id==='cu1').note==='b' && C2.db.estimates.find(e=>e.id==='cu1').total===5, 'A3 C01: after a refused write the other changes still arrive');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };
