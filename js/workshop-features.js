@@ -18,7 +18,7 @@
   const KEYS=FEATURES.map(f=>f[0]);
   // Always there, whatever was ticked: Teiltool is part of every workshop (owner 20.12.2026).
   const ALWAYS=['dashboard','help','settings','company','ttBelege','ttKatalog'];
-  const state={cid:'', list:null, loaded:false, loading:false, ok:false, maxi:false};
+  const state={cid:'', list:null, loaded:false, loading:false, ok:false, maxi:false, staff:false};
   // The app keeps `session` as a script variable, not on window.
   const cidNow=()=>{ try{ return (typeof session!=='undefined'&&session&&session.company&&session.company.id)||''; }catch(x){ return ''; } };
 
@@ -53,13 +53,14 @@
 
   // Maxi for the manager of a workshop with a running package (owner 23.12.2026). The server counts and refuses anyway
   // (migration 0036); this only shows the button. Anything unclear hides it.
-  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && (state.maxi===true ? session.user.role==='manager' : state.maxi==='staff'); };
+  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && state.maxi===true && (session.user.role==='manager' || state.staff===true); };
   async function readMaxi(sb, cid){
     try{
       if(WP.features?.werkstattAI!==true || !session.user.role || session.user.role==='developer') return false;
       const r=await sb.rpc('maxi_package',{p_company:cid});
       // The manager with a running package; the staff only when the package includes them (migration 0037, review A2 B27).
-      return !r.error && r.data?.open===true && (r.data?.staff===true ? 'staff' : session.user.role==='manager');
+      state.staff=!r.error && r.data?.staff===true;
+      return !r.error && r.data?.open===true && (session.user.role==='manager' || state.staff);
     }catch(e){ return false; }
   }
 
