@@ -1,7 +1,7 @@
 ## Vereinbarung zur Auftragsverarbeitung gemäß Art. 28 DSGVO
 
-**Version:** [bitte ergänzen]  
-**Stand:** [bitte ergänzen]
+**Version:** 1.0  
+**Stand:** 24.12.2026
 
 ### Vertragsparteien
 
@@ -247,7 +247,7 @@ Datenschutzbeauftragter, sofern benannt: [bitte ergänzen]
 
 10. Der Auftragnehmer gewährleistet vor Freigabe entsprechender Funktionen geeignete technische Bestätigungsmechanismen für speichernde, löschende, zahlungsauslösende oder bestellende Geschäftsvorgänge.
 
-11. Die Verarbeitung erfolgt nach dem Grundsatz der Datenminimierung. Nicht erforderliche Identifikationsdaten sollen vor der Übermittlung an externe KI-Dienste entfernt oder pseudonymisiert werden.
+11. Die Verarbeitung erfolgt nach dem Grundsatz der Datenminimierung. Damit Maxi das Programm wie der Benutzer bedienen kann, erhält der KI-Dienst den Inhalt der Seite oder des Fensters, das der Benutzer gerade geöffnet hat, einschließlich der dort sichtbaren Kunden- und Fahrzeugdaten (Namen, Anschriften, Kontaktdaten, Kennzeichen, Fahrzeug-Identnummern, Rechnungszeilen und Beträge). Nicht übermittelt werden Passwörter und Schlüssel, die Seiten für Einstellungen, Firmendaten und Verbindungen sowie Datenbestände, die nicht geöffnet sind. Der Auftraggeber gibt diese Verarbeitung mit der Auswahl in Anlage 1 Nr. 8 frei.
 
 ### § 15 Berichtigung, Rückgabe und Löschung
 
@@ -389,24 +389,24 @@ Die folgenden Maßnahmen beschreiben das vereinbarte Schutzniveau. Der tatsächl
 
 | Bereich | Vereinbarte Maßnahme | Umsetzungsnachweis |
 |---|---|---|
-| Zutrittskontrolle | Nutzung geeigneter Rechenzentren mit geregelten physischen Zutrittsberechtigungen | [bitte ergänzen] |
+| Zutrittskontrolle | Nutzung geeigneter Rechenzentren mit geregelten physischen Zutrittsberechtigungen | Rechenzentren des Hosting-Anbieters Supabase (Amazon Web Services). Stand 24.12.2026: Region London (eu-west-2), Umzug nach Frankfurt geplant. Eigene Server betreibt der Auftragnehmer nicht. |
 | Zugangskontrolle | Individuelle Benutzerkonten, sichere Authentifizierung und Mehrfaktor-Authentifizierung für privilegierte Zugänge | [bitte ergänzen] |
-| Zugriffskontrolle | Rollenbasierte Berechtigungen und Zugriffe nach dem Erforderlichkeitsprinzip | [bitte ergänzen] |
-| Mandantentrennung | Technische Trennung der Daten unterschiedlicher Werkstätten einschließlich serverseitiger Berechtigungsprüfung | [bitte ergänzen] |
-| Übertragungsschutz | Verschlüsselte Übertragung zwischen Endgeräten, Serverfunktionen und freigegebenen Dienstleistern | [bitte ergänzen] |
+| Zugriffskontrolle | Rollenbasierte Berechtigungen und Zugriffe nach dem Erforderlichkeitsprinzip | Rollen im Programm: Inhaber, Leitung, Büro, Mechaniker, Buchhaltung, Lager. Die Datenbank prüft die Rolle bei jedem Zugriff (Row Level Security). |
+| Mandantentrennung | Technische Trennung der Daten unterschiedlicher Werkstätten einschließlich serverseitiger Berechtigungsprüfung | Jede Zeile gehört zu einer Werkstatt. Die Datenbank gibt Daten nur an Mitglieder dieser Werkstatt heraus (Row Level Security, automatische Tests bei jeder Änderung des Programms). |
+| Übertragungsschutz | Verschlüsselte Übertragung zwischen Endgeräten, Serverfunktionen und freigegebenen Dienstleistern | Ausschließlich HTTPS/TLS zwischen Gerät, Datenbank, Serverfunktionen und Dienstleistern. |
 | Speicherung | Verschlüsselung gespeicherter Daten und Sicherungskopien entsprechend dem Schutzbedarf | [bitte ergänzen] |
 | Eingabekontrolle | Nachvollziehbarkeit wesentlicher Änderungen und geschäftlicher Bestätigungen | [bitte ergänzen] |
-| Funktionen mit Außenwirkung | Verbindliche menschliche Bestätigung vor Bestellungen, Zahlungen und externen Übermittlungen mit Geschäftswirkung | [bitte ergänzen] |
+| Funktionen mit Außenwirkung | Verbindliche menschliche Bestätigung vor Bestellungen, Zahlungen und externen Übermittlungen mit Geschäftswirkung | Speichern, Löschen, Senden, Bestellen und Bezahlen durch Maxi nur nach einer Bestätigung des Benutzers auf dem Bildschirm (automatische Tests). |
 | Verfügbarkeit | Datensicherungen, Wiederherstellungskonzept und regelmäßige Wiederherstellungsprüfungen | [bitte ergänzen] |
 | Wiederherstellung | Wiederherstellungszeit und maximaler Datenverlust nach festgelegtem Sicherungskonzept | [bitte ergänzen] |
-| Löschung | Regelmäßige, zweckgebundene Löschung abgelaufener Daten unabhängig von weiterer Nutzung | [bitte ergänzen] |
-| KI-Datenminimierung | Begrenzung der an KI-Dienste übertragenen Kundendaten, Dokumente und Gesprächskontexte | [bitte ergänzen] |
-| Mikrofon | Bewusste Aktivierung, gut sichtbare Statusanzeige, jederzeitiges Beenden und Schutz vor unbeabsichtigter Aufnahme | [bitte ergänzen] |
-| Gesprächsdaten | Trennung personenbezogener Gesprächsinhalte von erforderlichen technischen Verbrauchsdaten | [bitte ergänzen] |
-| Beschäftigtenschutz | Beschränkung und Protokollierung administrativer Zugriffe auf Beschäftigtendaten | [bitte ergänzen] |
+| Löschung | Regelmäßige, zweckgebundene Löschung abgelaufener Daten unabhängig von weiterer Nutzung | Gesprächsverlauf und verkleinerte Bilder von Maxi: tägliche automatische Löschung nach 90 Tagen, auch bei Werkstätten ohne weitere Nutzung. Gemeldete KI-Antworten: 180 Tage. |
+| KI-Datenminimierung | Übermittlung an KI-Dienste nur für die geöffnete Seite und die bewusst gesendeten Dokumente und Gespräche | Maxi erhält, was der Benutzer auf der offenen Seite sieht (siehe § 14 Abs. 11). Nie Passwörter oder Schlüssel, nicht die Seiten Einstellungen, Firma und Verbindungen. Kein Training von KI-Modellen mit Auftragsdaten. |
+| Mikrofon | Bewusste Aktivierung, gut sichtbare Statusanzeige, jederzeitiges Beenden und Schutz vor unbeabsichtigter Aufnahme | Sichtbare Statusanzeige, Stummtaste, bei Stummschaltung wird kein Diktat gestartet oder gesendet. Ein Gespräch endet nach höchstens zehn Minuten; der Server beendet es beim Anbieter, auch wenn das Gerät ausfällt. Das Mikrofon ist während eines Gesprächs offen (kein Tastendruck je Satz). |
+| Gesprächsdaten | Trennung personenbezogener Gesprächsinhalte von erforderlichen technischen Verbrauchsdaten | Inhalte (Gesprächsverlauf) und Verbrauchszahlen (Anzahl, Dauer, Kosten) liegen in getrennten Tabellen. |
+| Beschäftigtenschutz | Beschränkung und Protokollierung administrativer Zugriffe auf Beschäftigtendaten | Jede Person liest und löscht nur ihren eigenen Gesprächsverlauf. Der Inhaber der Werkstatt sieht je Person nur die Anzahl der Nutzungen der letzten 30 Tage. |
 | Endgeräte | Regelungen zur Gerätesperre, lokalen Datenspeicherung, Abmeldung und Entfernung lokaler Daten | [bitte ergänzen] |
 | Support | Zeitlich und sachlich beschränkte Supportzugriffe mit dokumentiertem Anlass | [bitte ergänzen] |
-| Testumgebungen | Trennung von Test- und Produktivdaten sowie Verwendung synthetischer Testdaten | [bitte ergänzen] |
+| Testumgebungen | Trennung von Test- und Produktivdaten sowie Verwendung synthetischer Testdaten | Getrenntes Testprojekt mit erfundenen Daten. Tests laufen nicht auf den Daten der Werkstätten. |
 | Vorfallmanagement | Dokumentiertes Melde- und Reaktionsverfahren für Datenschutzverletzungen | [bitte ergänzen] |
 | Wirksamkeitskontrolle | Wiederkehrende Prüfung der Maßnahmen und Überprüfung nach wesentlichen Änderungen | [bitte ergänzen] |
 | Personal | Vertraulichkeitsverpflichtung, Datenschutzunterweisung und angemessene KI-Kompetenz | [bitte ergänzen] |
@@ -421,7 +421,7 @@ Freigabe der Maßnahmen: [bitte ergänzen]
 
 ## Anlage 3 – Unterauftragsverarbeiter
 
-Stand: [bitte ergänzen]
+Stand: 24.12.2026
 
 ### A. Vorgesehene unmittelbare Unterauftragsverarbeiter
 
@@ -478,14 +478,14 @@ Auftraggeber: [bitte ergänzen]
 E-Mail: [bitte ergänzen]  
 Vertretung: [bitte ergänzen]
 
-Weisungsempfänger beim Auftragnehmer: [bitte ergänzen]  
-E-Mail: [bitte ergänzen]
+Weisungsempfänger beim Auftragnehmer: Rashid Tabah, Geschäftsführer  
+E-Mail: teiltool.de@gmail.com
 
 ### 2. Sicherheits- und Datenschutzkontakte
 
 Datenschutzkontakt Auftraggeber: [bitte ergänzen]  
 Datenschutzkontakt Auftragnehmer: teiltool.de@gmail.com  
-Meldestelle für Datenschutzvorfälle: [bitte ergänzen]  
+Meldestelle für Datenschutzvorfälle: teiltool.de@gmail.com, Telefon 016096585124  
 Erreichbarkeit: [bitte ergänzen]
 
 ### 3. Vereinbarte Speicher- und Löschfristen

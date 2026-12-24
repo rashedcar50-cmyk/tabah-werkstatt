@@ -2,7 +2,7 @@
 
 **Information nach Art. 13 und gegebenenfalls Art. 14 DSGVO**
 
-Stand: [bitte ergänzen]
+Stand: 24.12.2026 (Vorlage)
 
 ### 1. Verantwortliche Stelle
 
