@@ -65,7 +65,7 @@
       "load": "Auslastung",
       "confirm": "Bestätigen",
       "cancelled": "Abgebrochen, nichts geändert.",
-      "practiceOn": "🧪 Probemodus: nichts wird gespeichert",
+      "practiceOn": "🧪 Probemodus: an den Daten der Werkstatt wird nichts geändert",
       "practiceOff": "✍ Echtbetrieb: Bestätigtes wird gespeichert",
       "localNote": "Wird auf diesem Gerät ausgeführt. Nichts davon geht an einen KI-Anbieter.",
       "confirmScreen": "Bitte auf dem Bildschirm bestätigen.",
@@ -161,7 +161,8 @@
       "cardOld": "Der Modus wurde gewechselt. Diese Karte gilt nicht mehr, bitte den Befehl neu geben.",
       "packMinutes": "Die Gesprächsminuten sind für diesen Monat verbraucht. Schreiben geht weiter.",
       "deposit": "Altteilpfand",
-      "partsUnsure": "Keine Antwort vom Teiltool-Server. Die Bestellung kann trotzdem angekommen sein: Bitte zuerst bei den Teiltool-Belegen oder in der E-Mail nachsehen, bevor Sie noch einmal bestellen."
+      "partsUnsure": "Keine Antwort vom Teiltool-Server. Die Bestellung kann trotzdem angekommen sein: Bitte zuerst bei den Teiltool-Belegen oder in der E-Mail nachsehen, bevor Sie noch einmal bestellen.",
+      "withDeposit": "Zusammen mit Pfand"
     },
     "ar": {
       "mock": "محاكاة · ٠ يورو",
@@ -225,7 +226,7 @@
       "load": "الاستهلاك",
       "confirm": "تأكيد",
       "cancelled": "أُلغي، ما تغيّر شي.",
-      "practiceOn": "🧪 وضع التجربة: ما بينحفظ شي",
+      "practiceOn": "🧪 وضع التجربة: ما بيتغيّر شي ببيانات الورشة",
       "practiceOff": "✍ وضع حقيقي: يلي بتأكده بينحفظ",
       "localNote": "بيتنفّذ على هالجهاز. ما بيروح شي منه لمزوّد ذكاء اصطناعي.",
       "confirmScreen": "أكّد على الشاشة لو سمحت.",
@@ -321,7 +322,8 @@
       "cardOld": "تغيّر الوضع. هالبطاقة ما عادت صالحة، عيد الأمر.",
       "packMinutes": "خلصت دقايق المكالمة لهالشهر. الكتابة لسا شغّالة.",
       "deposit": "عربون القطعة القديمة",
-      "partsUnsure": "ما إجا جواب من سيرفر تايلتول. ممكن الطلب يكون وصل: شوف أول بمستندات Teiltool أو بالإيميل قبل ما تطلب مرة تانية."
+      "partsUnsure": "ما إجا جواب من سيرفر تايلتول. ممكن الطلب يكون وصل: شوف أول بمستندات Teiltool أو بالإيميل قبل ما تطلب مرة تانية.",
+      "withDeposit": "المجموع مع العربون"
     },
     "en": {
       "mock": "Simulation · 0 €",
@@ -385,7 +387,7 @@
       "load": "Usage",
       "confirm": "Confirm",
       "cancelled": "Cancelled, nothing changed.",
-      "practiceOn": "🧪 Practice mode: nothing is saved",
+      "practiceOn": "🧪 Practice mode: nothing in the workshop data is changed",
       "practiceOff": "✍ Real mode: confirmed actions are saved",
       "localNote": "Runs on this device. None of it goes to an AI provider.",
       "confirmScreen": "Please confirm on the screen.",
@@ -481,7 +483,8 @@
       "cardOld": "The mode was changed. This card is no longer valid, please give the command again.",
       "packMinutes": "The conversation minutes are used up for this month. Writing still works.",
       "deposit": "Old part deposit",
-      "partsUnsure": "No answer from the Teiltool server. The order may still have arrived: check the Teiltool documents or your e-mail before ordering again."
+      "partsUnsure": "No answer from the Teiltool server. The order may still have arrived: check the Teiltool documents or your e-mail before ordering again.",
+      "withDeposit": "Total with deposit"
     },
     "tr": {
       "mock": "Simülasyon · 0 €",
@@ -545,7 +548,7 @@
       "load": "Kullanım",
       "confirm": "Onayla",
       "cancelled": "İptal edildi, hiçbir şey değişmedi.",
-      "practiceOn": "🧪 Deneme modu: hiçbir şey kaydedilmez",
+      "practiceOn": "🧪 Deneme modu: atölye verilerinde hiçbir şey değişmez",
       "practiceOff": "✍ Canlı mod: onayladıklarınız kaydedilir",
       "localNote": "İşlem bu cihazda yapılır. Yapay zekâ sağlayıcılarına hiçbir veri gönderilmez.",
       "confirmScreen": "Lütfen ekranda onaylayın.",
@@ -641,7 +644,8 @@
       "cardOld": "Mod değiştirildi. Bu kart artık geçerli değil, komutu yeniden verin.",
       "packMinutes": "Bu ayın görüşme dakikaları bitti. Yazışma devam ediyor.",
       "deposit": "Eski parça depozitosu",
-      "partsUnsure": "Teiltool sunucusundan yanıt gelmedi. Sipariş yine de ulaşmış olabilir: yeniden sipariş vermeden önce Teiltool belgelerine veya e-postaya bakın."
+      "partsUnsure": "Teiltool sunucusundan yanıt gelmedi. Sipariş yine de ulaşmış olabilir: yeniden sipariş vermeden önce Teiltool belgelerine veya e-postaya bakın.",
+      "withDeposit": "Depozito dahil toplam"
     },
     "sr": {
       "mock": "Simulacija · 0 €",
@@ -705,7 +709,7 @@
       "load": "Iskorišćenost",
       "confirm": "Potvrdi",
       "cancelled": "Otkazano, ništa nije promenjeno.",
-      "practiceOn": "🧪 Probni režim: ništa se ne čuva",
+      "practiceOn": "🧪 Probni režim: u podacima radionice se ništa ne menja",
       "practiceOff": "✍ Redovan rad: čuva se ono što potvrdite",
       "localNote": "Obrada se odvija na ovom uređaju. Ništa se ne šalje pružaocima AI usluga.",
       "confirmScreen": "Potvrdite na ekranu.",
@@ -801,7 +805,8 @@
       "cardOld": "Režim je promenjen. Ova kartica više ne važi, ponovite naredbu.",
       "packMinutes": "Minuti razgovora su potrošeni za ovaj mesec. Pisanje i dalje radi.",
       "deposit": "Kaucija za stari deo",
-      "partsUnsure": "Nema odgovora sa Teiltool servera. Porudžbina je možda ipak stigla: pre nove porudžbine pogledajte Teiltool dokumente ili e-poštu."
+      "partsUnsure": "Nema odgovora sa Teiltool servera. Porudžbina je možda ipak stigla: pre nove porudžbine pogledajte Teiltool dokumente ili e-poštu.",
+      "withDeposit": "Ukupno sa kaucijom"
     },
     "ru": {
       "mock": "Симуляция · 0 €",
@@ -865,7 +870,7 @@
       "load": "Использование лимита",
       "confirm": "Подтвердить",
       "cancelled": "Отменено, ничего не изменено.",
-      "practiceOn": "🧪 Пробный режим: ничего не сохраняется",
+      "practiceOn": "🧪 Пробный режим: в данных мастерской ничего не меняется",
       "practiceOff": "✍ Рабочий режим: сохраняется то, что вы подтвердите",
       "localNote": "Данные обрабатываются на этом устройстве и не передаются поставщикам услуг ИИ.",
       "confirmScreen": "Подтвердите на экране.",
@@ -961,7 +966,8 @@
       "cardOld": "Режим изменён. Эта карточка больше не действует, повторите команду.",
       "packMinutes": "Минуты разговора на этот месяц израсходованы. Писать можно и дальше.",
       "deposit": "Залог за старую деталь",
-      "partsUnsure": "Нет ответа от сервера Teiltool. Заказ всё же мог дойти: сначала проверьте документы Teiltool или почту, прежде чем заказывать снова."
+      "partsUnsure": "Нет ответа от сервера Teiltool. Заказ всё же мог дойти: сначала проверьте документы Teiltool или почту, прежде чем заказывать снова.",
+      "withDeposit": "Итого с залогом"
     },
     "pl": {
       "mock": "Symulacja · 0 €",
@@ -1025,7 +1031,7 @@
       "load": "Wykorzystanie",
       "confirm": "Potwierdź",
       "cancelled": "Anulowano, nic nie zmieniono.",
-      "practiceOn": "🧪 Tryb próbny: nic się nie zapisuje",
+      "practiceOn": "🧪 Tryb próbny: w danych warsztatu nic się nie zmienia",
       "practiceOff": "✍ Tryb rzeczywisty: zapisuję to, co potwierdzisz",
       "localNote": "Wszystko odbywa się na tym urządzeniu. Żadne dane nie trafiają do dostawców usług AI.",
       "confirmScreen": "Potwierdź na ekranie.",
@@ -1121,7 +1127,8 @@
       "cardOld": "Zmieniono tryb. Ta karta jest już nieważna, proszę powtórzyć polecenie.",
       "packMinutes": "Minuty rozmów na ten miesiąc są wykorzystane. Pisanie nadal działa.",
       "deposit": "Kaucja za starą część",
-      "partsUnsure": "Brak odpowiedzi serwera Teiltool. Zamówienie mogło jednak dotrzeć: przed ponownym zamówieniem sprawdź dokumenty Teiltool lub e-mail."
+      "partsUnsure": "Brak odpowiedzi serwera Teiltool. Zamówienie mogło jednak dotrzeć: przed ponownym zamówieniem sprawdź dokumenty Teiltool lub e-mail.",
+      "withDeposit": "Razem z kaucją"
     },
     "es": {
       "mock": "Simulación · 0 €",
@@ -1185,7 +1192,7 @@
       "load": "Uso",
       "confirm": "Confirmar",
       "cancelled": "Cancelado, no se cambió nada.",
-      "practiceOn": "🧪 Modo de prueba: no se guarda nada",
+      "practiceOn": "🧪 Modo de prueba: no se cambia nada en los datos del taller",
       "practiceOff": "✍ Modo real: se guarda lo que confirme",
       "localNote": "Todo se procesa en este dispositivo. No se envían datos a ningún proveedor de IA.",
       "confirmScreen": "Confirme en la pantalla.",
@@ -1281,7 +1288,8 @@
       "cardOld": "Se cambió el modo. Esta tarjeta ya no es válida, repita la orden.",
       "packMinutes": "Los minutos de conversación de este mes están agotados. Escribir sigue funcionando.",
       "deposit": "Depósito por la pieza usada",
-      "partsUnsure": "Sin respuesta del servidor de Teiltool. El pedido puede haber llegado: antes de pedir de nuevo, mire los documentos de Teiltool o el correo."
+      "partsUnsure": "Sin respuesta del servidor de Teiltool. El pedido puede haber llegado: antes de pedir de nuevo, mire los documentos de Teiltool o el correo.",
+      "withDeposit": "Total con depósito"
     }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiText;

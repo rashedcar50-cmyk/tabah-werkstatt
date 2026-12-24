@@ -82,7 +82,7 @@
     return el.readOnly ? 'nur Anzeige' : el.value ? 'ausgefüllt' : 'leer';
   }
   function screen() {
-    const names = people(), box = dialog(), root = place(), lines = ['Heute: ' + new Date().toLocaleDateString('sv-SE')];
+    const names = people(), box = dialog(), root = place(), lines = ['Heute: ' + new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })];
     lines.push('Seiten: ' + pages().map(([k, l]) => k + ' (' + l + ')').join(', '));
     lines.push('Offene Seite: ' + here());
     if (LOOK.has(here())) return lines.concat('Diese Seite darf der Nutzer nur selbst bedienen.').join('\n');
