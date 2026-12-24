@@ -13,6 +13,8 @@
     articles: { roles: ['developer', 'manager', 'office'], key: 'katyCache', idOf: (r) => String(r.sku || '').toUpperCase(), cache: true },
     // The person's own settings: one document, built from the settings for the round and written back after it.
     prefs: { roles: null, key: '_prefs', idOf: (r) => r.id, own: true },
+    // The losing side of a clash in the journal (review A3, C01): kept in the account, never only on one device.
+    clash: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'docClashes', idOf: (r) => r.id },
   };
   // What a person sets for the look and for Maxi. Not the mute button and not a running call: those are of the device.
   const PREFS = ['uiLang', 'font', 'theme', 'searchSites', 'maxiFace', 'maxiFrame', 'maxiPractice', 'maxiSpeechOk'];
@@ -101,6 +103,8 @@
     const me = session?.authId;
     if (me) db._prefs = [{ id: String(me), companyId: cid, ...Object.fromEntries(PREFS.filter((k) => db.settings[k] !== undefined).map((k) => [k, db.settings[k]])) }];
     const practice = db.settings.maxiPractice;
+    // What the settings were when the round began: a setting changed during the round stays (review A3, C01).
+    const began = Object.fromEntries(PREFS.map((k) => [k, stable(db.settings[k])]));
     try {
     for (const [kind, spec] of Object.entries(KINDS)) {
       if (spec.roles ? !spec.roles.includes(role) : !me) continue;
@@ -143,7 +147,8 @@
               bases[r.id] = { m: there, d: keepD, r: rev };
               changed = true;
             };
-            if (r.updated_at && (!cursor.at || r.updated_at > cursor.at)) cursor.at = r.updated_at;
+            // Only a full reading moves the mark. Reading single refused documents must not jump over others (review A3, C01).
+            if (ask === 'changed' && r.updated_at && (!cursor.at || r.updated_at > cursor.at)) cursor.at = r.updated_at;
             if (here && enc === null) continue; // waits for its customer, merged when it is sent
             const hereMark = here && mark(enc);
             if (r.deleted) {
@@ -182,9 +187,7 @@
                 list().push(copy);
                 copies++;
               } else if (three.clash.length && !spec.own) {
-                const kept = db.settings.docClashes ||= [];
-                kept.unshift({ kind, id: r.id, at: new Date().toISOString(), data: enc });
-                kept.length = Math.min(kept.length, 20);
+                (db.docClashes ||= []).push({ id: kind + '_' + r.id + '_' + Date.now().toString(36), companyId: cid, kind, of: r.id, at: new Date().toISOString(), data: enc });
                 lost++;
               }
               // The person's own settings: what was set on this device last stays.
@@ -265,7 +268,7 @@
         const before = db.settings.uiLang;
         let differs = false;
         for (const k of PREFS) {
-          if (mine[k] !== undefined && stable(mine[k]) !== stable(db.settings[k])) {
+          if (mine[k] !== undefined && stable(mine[k]) !== stable(db.settings[k]) && stable(db.settings[k]) === began[k]) {
             db.settings[k] = mine[k];
             differs = true;
           }
