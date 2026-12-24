@@ -1003,6 +1003,8 @@
       }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
+      const billed = billFlow(text);
+      if (billed) return billed;
       if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text, true);
       if (!receipt && !bill) return paperFlow(text) || partsFlow(text) || command(text, true);
       const open = receipt ? W.scanExpenseDocument : W.scanPurchaseDocument, section = receipt ? 'expenses' : 'purchases';
@@ -1452,6 +1454,7 @@
       if (r.state !== 'ok') return note(T(r.state === 'noKey' ? 'partsNoKey' : 'partsError'));
       note(T('partsFound'));
       offered = r.items.map((item) => ({ item, vehicle, token }));
+      known = known.concat(offered).slice(-300);
       for (const item of r.items) {
         const row = add(log, 'div', '', 'wai-part');
         add(row, 'strong', item.brand + ' ' + item.no);
@@ -1462,6 +1465,62 @@
         };
       }
       aloud(T('partsFound'));
+    }
+    // An invoice for a car of the workshop (owner 25.12.2026: Maxi opens it and writes the parts into it itself). It fills
+    // the form of the program or adds to the invoice that is open. Nothing is saved, the user checks and saves.
+    let known = []; // every offer of this conversation
+    function billFlow(message) {
+      const want = shop?.bill(message);
+      if (!want) return false;
+      const vehicle = shop.vehicleIn(want.car, live('vehicles'));
+      if (!vehicle) return false;
+      if (!want.lines.length) {
+        // An open repair order becomes the invoice, with its parts and work (js/maxi-actions.js).
+        const ctx = actionCtx(), intent = acts.parse('Rechnung erstellen für ' + vehicle.plate, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
+        if (acts.plan(intent, ctx)?.type === 'card') return false;
+      }
+      flush();
+      if (!relayed) add(log, 'div', message, 'wai-q');
+      input.value = '';
+      return writeBill(vehicle, want.lines).then(() => true);
+    }
+    async function writeBill(vehicle, wanted) {
+      if (call('canEdit') !== true || roleCan('invoices') !== true || typeof W.invoiceDesigner !== 'function') return note(T('denied'));
+      const lines = [], bare = [], searched = {}, K = WP.Katalog || {};
+      const wait = add(log, 'div', T('stepWork'), 'wai-a');
+      for (const l of wanted) {
+        let hit = l.labor ? null : shop.lineOffer(l.text, known.filter((o) => o.vehicle.id === vehicle.id));
+        const part = !hit && !l.labor && l.price === null && shop.wish('brauche ' + l.text);
+        if (part && WP.Katalog && roleCan('ttKatalog') === true) {
+          const key = JSON.stringify(part);
+          if (!searched[key]) {
+            const token = await bearer(), r = await shop.offer(vehicle, part, { call: shopCall, token, oneSide: K.oneSide, status: K.status });
+            if (!current()) return;
+            searched[key] = r.state === 'ok' ? r.items.map((item) => ({ item, vehicle, token })) : [];
+            known = known.concat(searched[key]).slice(-300);
+          }
+          hit = shop.lineOffer(l.text, searched[key]);
+        }
+        const buy = hit ? hit.item.net : null, price = l.price ?? (hit ? W.applyMarkup(buy, W.partsMarkup()) : 0);
+        lines.push({ sku: hit ? hit.item.no : '', name: hit ? [hit.item.brand, hit.item.name].join(' ') : l.text, qty: l.qty || hit?.item.qty || 1, tax: 19, kind: l.labor ? 'labor' : 'parts', price, ...(hit ? { buy, autoPrice: l.price === null } : {}) });
+        if (!price) bare.push(l.text);
+      }
+      wait.remove();
+      const open = () => document.querySelector('#modalRoot .modal #invRows');
+      const here = open(), same = here && (!document.querySelector('#fv')?.value || String(document.querySelector('#fv').value) === String(vehicle.id));
+      if (same) {
+        for (const tr of [...here.children]) if (!tr.querySelector('.c-sku')?.value && !tr.querySelector('.c-name')?.value) tr.remove();
+        for (const l of lines) W.addInvoiceRow(l);
+        W.refreshInvoiceSums();
+      } else {
+        // Another window is left the way the user does, an invoice that is not saved asks first.
+        const gone = await control.step({ do: 'page', target: 'invoices', row: '', value: '' }, { leave, ask: askStep });
+        if (!current()) return;
+        if (!gone.ok || open()) return note(T('billBusy'));
+        W.invoiceDesigner('invoice', vehicle.customerId || '', null, vehicle.id, lines.length ? { lines, tax: 19, discount: 0 } : null);
+      }
+      leave();
+      note([T('billOpen'), ...lines.map((l) => '• ' + [l.qty + ' ×', l.name, l.sku, l.price ? money(l.price) + ' ' + T('net') : ''].filter(Boolean).join(' ')), bare.length ? T('billBare') + ' ' + bare.join(', ') : ''].filter(Boolean).join('\n'));
     }
     // A wish for a part: the vehicle comes from the plate in the message, else from the paper just scanned.
     function partsFlow(message) {
@@ -1735,7 +1794,7 @@
       };
       if (able && control.first(message) && !(cars && shop.pickCar(message, cars.hits))) return operate();
       // Without a photo at hand a question about "the paper" goes to the assistant, which remembers it.
-      const mark = log.children.length, known = message && (!(isLive && WP.MaxiLog) && paperFlow(message) || partsFlow(message) || command(message));
+      const mark = log.children.length, known = message && (!(isLive && WP.MaxiLog) && paperFlow(message) || billFlow(message) || partsFlow(message) || command(message));
       if (known) {
         Promise.resolve(known).then(() => keepEntry({ channel: 'work', question: message, answer: shownSince(mark) }));
         return true;

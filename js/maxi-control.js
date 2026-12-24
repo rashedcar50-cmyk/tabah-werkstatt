@@ -135,6 +135,8 @@
       if (!list.length) return { why: 'no line with these words is visible, search for it or ask the user' };
     }
     const lines = new Set(list.map((c) => c.line || c.el));
+    // The same button above the list and in the empty list is one button for the user (owner 25.12.2026).
+    if (lines.size > 1 && !field && !words.length && !RISK.test(target) && list.every((c) => !c.line && c.label === list[0].label)) return list[0];
     if (lines.size > 1) return { why: lines.size + ' lines or fields fit, ask the user which one' };
     return list[0];
   }

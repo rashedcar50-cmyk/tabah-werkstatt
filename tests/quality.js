@@ -177,6 +177,13 @@ module.exports=async function(assert, root){
       assert(/^exact:1:SPRINTER 3,5-t Kasten \(B906\) 314 CDI/.test(await go(car,list)), 'the shop opens on the exact car');
       assert(await go({...car,vin:''},list)==='plain?hsn=1&tsn=2' && await go(car,async()=>{ throw Error('offline'); })==='plain?hsn=1&tsn=2' && await go(car,list,true)==='direct:plain?hsn=1&tsn=2', 'not sure, offline or the installed iPhone app: the list as before');
     }
+    // Lines of an invoice in words.
+    const bill=T.bill('Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE 24.0125; Dichtring à 1,50 €; Arbeit Ölwechsel 45,50');
+    assert(JSON.stringify(bill.lines.map(l=>[l.text,l.qty,l.price,l.labor]))==='[["Bosch Ölfilter",0,null,false],["Bremsscheibe ATE 24.0125",2,null,false],["Dichtring",0,1.5,false],["Arbeit Ölwechsel",0,45.5,true]]' && bill.car==='HL CA 425', 'the lines of an invoice: '+JSON.stringify(bill));
+    assert(T.bill('Rechnung erstellen für HL CA 425').lines.length===0 && !T.bill('Offene Rechnungen') && !T.bill('Rechnung bezahlt für HL CA 425: ja'), 'only a new invoice is one');
+    const of=(brand,no,name,net)=>({item:{brand,no,name,net,side:''}}), offers=[of('PURRO','PO1','Ölfilter',2.93),of('BOSCH','F 026','Ölfilter',6.29),of('MAXGEAR','27','Deckel, Ölfiltergehäuse',1),of('FEBI BILSTEIN','34870','Luftfilter',8.39)];
+    const line=(t)=>T.lineOffer(t,offers)?.item.no;
+    assert(line('Bosch Ölfilter')==='F 026' && line('Ölfilter')==='PO1' && line('Febi Luftfilter')==='34870' && line('34870')==='34870' && !line('Mann Ölfilter') && !line('Bosch Luftfilter'), 'the offer of the named brand, never another brand in its place');
     // Answers on the workshop's rows.
     const store=(data)=>({rows:(n)=>data[n]||[]});
     const ctx=(data,today='2027-01-15')=>({lang:'de',can:()=>true,canEdit:true,today,store:store(data),mechanic:'M',issued:()=>data.invoices||[]});

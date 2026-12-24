@@ -146,7 +146,8 @@
         found = found.concat((parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId))));
       }
       // A category can hold more than the part itself: the exact name wins when there is one.
-      const exact = found.filter((m) => plain(m.name).includes(plain(word)));
+      // "Ölfilter" is the filter, not the lid of its housing.
+      const same = found.filter((m) => plain(m.name) === plain(word)), exact = same.length ? same : found.filter((m) => plain(m.name).includes(plain(word)));
       found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side)).slice(0, 30);
       if (!found.length) continue;
       const av = await io.call('/wp/katalog/verfuegbarkeit', {
@@ -169,6 +170,42 @@
     }
     const list = choose(rows.filter((r) => Number.isFinite(r.net) && r.available));
     return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 16) } : { state: 'none' };
+  }
+  // "Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE; Arbeit Ölwechsel 45" (owner 25.12.2026): the lines of an
+  // invoice. A price counts only when it was said.
+  function bill(raw) {
+    const m = String(raw || '').match(/^\s*(?:neue\s+)?rechnung(?:\s+(?:erstellen|schreiben))?\s+für\s+([^:]{2,60})(?::\s*([^]+))?$/i);
+    if (!m) return null;
+    const lines = (m[2] || '').split(/;|,(?!\d)|\n/).map((x) => x.trim()).filter(Boolean).slice(0, 20).map((x) => {
+      let text = x, qty = 0, price = null;
+      text = text.replace(/^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:x|×|stück|stk\.?)\s+/i, (_, n) => (qty = Number(n.replace(',', '.')), ''));
+      text = text.replace(/\s+(?:à\s*)?(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|euro)?(?:\s*netto)?$/i, (all, n) => {
+        // A plain number at the end of a part belongs to its article number, at the end of work it is the price.
+        if (!/€|euro|à/i.test(all) && !WORK.test(text)) return all;
+        price = Number(n.replace(',', '.'));
+        return '';
+      }).trim();
+      return { text: text.slice(0, 200), qty, price, labor: WORK.test(text) };
+    }).filter((l) => l.text);
+    return { car: m[1].trim(), lines };
+  }
+  const WORK = /^(?:arbeit|einbau|ausbau|montage|lohn|stunde)/i;
+  // The offer that a line of the invoice means: its article number, else the part with the brand that was said. Without a
+  // brand the cheapest. A brand that is not among the offers is no match, never another brand in its place.
+  function lineOffer(text, offers) {
+    const exact = named(text, offers);
+    if (exact) return exact;
+    const want = wish('brauche ' + text);
+    if (!want || want.words.length !== 1) return null;
+    const word = plain(want.words[0]), name = (o) => plain(o.item.name);
+    let hits = offers.filter((o) => name(o) === word);
+    if (!hits.length) hits = offers.filter((o) => name(o).includes(word));
+    hits = hits.filter((o) => sideOk(o.item.side, want.axle) && handOk(o.item.side, want.side));
+    let rest = text;
+    for (const [re] of PARTS) rest = rest.replace(re, ' ');
+    const said = rest.replace(/(?<!\p{L})(?:vorne?|hinten|links|rechts|von|marke|der|die|das|für|und)(?!\p{L})/giu, ' ').split(/\s+/).map(plain).filter((w) => w.length > 1);
+    if (said.length) hits = hits.filter((o) => said.some((w) => plain(o.item.brand).includes(w)));
+    return hits.sort((a, b) => a.item.net - b.item.net)[0] || null;
   }
   // Which offer "order the Meyle 37-14 650 0002" means: the whole number, never a part of a longer one. Two that fit
   // equally well are none, the user chooses.
@@ -193,6 +230,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { bill, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);
