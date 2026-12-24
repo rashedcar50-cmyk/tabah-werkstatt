@@ -73,6 +73,28 @@
     const kw = key[3].match(/(\d{2,3})\s*kW/i);
     return { hsn: key[1], tsn: key[2].toUpperCase(), make: key[3].replace(/\d{2,3}\s*kW.*/i, '').trim(), engine_power_kw: kw ? kw[1] : '' };
   }
+  // The number of the paper often stands for several cars. The car of the workshop decides, never a guess: the type in
+  // the identification number of a Mercedes ("WDB906633..." is 906.633), else the full catalogue name saved with the car.
+  const nameOf = (hit) => [hit.make, hit.model, hit.engine].filter(Boolean).join(' ');
+  function sameCar(vehicle, hits) {
+    const type = String(vehicle.vin || '').toUpperCase().match(/^(?:WD[BCDF]|W1[KNTVX]|VSA|WMX)(\d{3})(\d{3})/);
+    let fit = type ? hits.filter((h) => nameOf(h).includes(type[1] + '.' + type[2])) : [];
+    if (!fit.length) {
+      const saved = plain(vehicle.model);
+      fit = hits.filter((h) => h.model && h.engine && saved.includes(plain(h.model + h.engine)));
+    }
+    return fit.length === 1 ? fit[0] : null;
+  }
+  // Which car of the list "take the B906" means. The words that tell the cars apart decide, a tie is no choice.
+  function pickCar(raw, hits) {
+    // "B906" is also understood as "906".
+    const words = (t) => new Set((String(t || '').toLowerCase().match(/[\p{L}\p{N}]+(?:[.,][\p{L}\p{N}]+)*/gu) || [])
+      .flatMap((w) => /^[a-z]{1,2}\d{3}$/.test(w) ? [w, w.replace(/^[a-z]+/, '')] : /\d/.test(w) || w.length > 3 ? [w] : []));
+    const own = hits.map((h) => words(nameOf(h))), said = words(raw);
+    const points = own.map((set) => [...set].filter((w) => said.has(w) && !own.every((o) => o.has(w))).length);
+    const most = Math.max(0, ...points);
+    return most && points.filter((n) => n === most).length === 1 ? hits[points.indexOf(most)] : null;
+  }
   const handOk = (side, want) => {
     const s = String(side || '').toLowerCase(), left = /links/.test(s), right = /rechts/.test(s);
     return !want || want === 'both' || left === right || (want === 'left' ? left : right);
@@ -107,8 +129,9 @@
       const kw = Math.round(Number(vehicle.engine_power_kw)), same = kw ? hits.filter((v) => Math.round(Number(v.kw)) === kw) : [];
       if (same.length) hits = same;
       if (!hits.length) return { state: 'noKey' };
-      if (hits.length > 1) return { state: 'pick', hits: hits.slice(0, 15) };
-      id = String(hits[0].vehicleId);
+      const own = hits.length > 1 ? sameCar(vehicle, hits) : hits[0];
+      if (!own) return { state: 'pick', hits: hits.slice(0, 15) };
+      id = String(own.vehicleId);
     }
     const rows = [];
     for (const word of want.words) {
@@ -167,6 +190,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { sameCar, pickCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);
