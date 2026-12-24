@@ -98,11 +98,17 @@ async function hash(value) {
   const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(sum)].map((n) => n.toString(16).padStart(2, '0')).join('');
 }
-// Ends a conversation at the provider. One that is over already is refused there, which is fine.
+// Ends a conversation at the provider. True only when the provider answered: ended now, or over already (it then
+// refuses with a 4xx). No answer, an error of the provider or a refused key is no proof, the database asks again
+// (review A2, B02).
 async function hangup(deps, name) {
   try {
-    await (await deps.call('live/sessions/' + encodeURIComponent(name) + '/hangup', null, undefined, 8000)).body?.cancel();
-  } catch { /* over or not reachable, the database asks again */ }
+    const response = await deps.call('live/sessions/' + encodeURIComponent(name) + '/hangup', null, undefined, 8000);
+    await response.body?.cancel();
+    return response.status < 500 && ![401, 403, 408, 429].includes(response.status);
+  } catch {
+    return false;
+  }
 }
 async function serve(deps, request, token) {
   const raw = await read(request);
@@ -117,8 +123,9 @@ async function serve(deps, request, token) {
     // Without a state the server has ended this conversation already, the page then closes it.
     if (b.action === 'beat') return { state: await db.beat(ctx) ?? 'missing' };
     if (b.action === 'end') {
-      // Whatever the page says, the conversation is over at the provider now.
-      if (sessionId.test(b.live ?? '')) await hangup(deps, b.live);
+      // Whatever the page says, the conversation must be over at the provider. Without that proof nothing is settled:
+      // the reservation stays, and the database goes on asking the provider until it is (migration 0043).
+      if (sessionId.test(b.live ?? '') && !await hangup(deps, b.live)) return { state: 'closing' };
       // At least the 15 seconds that the provider charges for opening a session.
       const used = Math.ceil(Math.max(15, Math.min(b.seconds, live.seconds + 60)) * live.minute / 60) + Math.min(b.lookups, 20) * live.lookup;
       const state = await db.settle(ctx, Math.min(live.amount, used), Math.min(live.seconds, Math.ceil(b.seconds)));
@@ -198,8 +205,9 @@ async function hangups(deps, b) {
   if (!text(b.p_body, 8000) || !/^[a-f0-9]{64}$/.test(b.p_mac ?? '') || !await deps.signed?.(b.p_body, b.p_mac)) fail('AUTH');
   const { op, ids, exp } = JSON.parse(b.p_body);
   if (op !== 'hangup' || !(exp > Date.now() / 1000) || !Array.isArray(ids) || ids.length > 20 || !ids.every((x) => sessionId.test(x))) fail('BAD_REQUEST');
-  await Promise.all(ids.map((x) => hangup(deps, x)));
-  return { ended: ids.length };
+  // The database reads which ones are proven to be over and settles only those.
+  const proof = await Promise.all(ids.map((x) => hangup(deps, x)));
+  return { ended: ids.filter((_, i) => proof[i]) };
 }
 const statuses = { BAD_REQUEST: 400, BODY_LIMIT: 413, AUTH: 401, DENIED: 403, CONFLICT: 409, DUPLICATE: 409, LIMIT: 429, PACKAGE_FULL: 429, PACKAGE_MINUTES: 429, PACKAGE_MISSING: 429, PACKAGE_EXPIRED: 429, DISABLED: 503, BUSY: 503, UNAVAILABLE: 503 };
 export function handler(deps) {

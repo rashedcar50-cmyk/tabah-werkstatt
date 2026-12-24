@@ -199,7 +199,19 @@ test('voice: the server can end every conversation, a page without signs of life
   // The database asks with a signature.
   const now = Math.floor(Date.now() / 1000), body = (over = {}) => JSON.stringify({ op: 'hangup', ids: ['a1', 'b2'], exp: now + 60, ...over }), mac = 'a'.repeat(64);
   const d = fixture({ deps: { signed: (b, m) => m === mac && b.includes('hangup') } });
-  assert.deepEqual(await (await d.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: 2 });
+  assert.deepEqual(await (await d.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: ['a1', 'b2'] });
+  // Review A2, B02: an error of the provider is no proof. Nothing is settled, the database is told which ones ended.
+  const sick = fixture({ answer: () => new Response(null, { status: 503 }), deps: { signed: () => true } });
+  assert.deepEqual(await (await sick.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0, live: 'live_1' })).json(), { state: 'closing' });
+  assert.equal(sick.events.some(([what]) => what === 'settle'), false, 'not settled without proof');
+  assert.deepEqual(await (await sick.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: [] });
+  let turn = 0;
+  const half = fixture({ answer: () => new Response(null, { status: turn++ ? 404 : 500 }), deps: { signed: () => true } });
+  assert.deepEqual(await (await half.send({ action: 'hangup', p_body: body(), p_mac: mac })).json(), { ended: ['b2'] }, 'over already counts as ended');
+  const down = fixture({ answer: () => Promise.reject(Error('network')) });
+  assert.deepEqual(await (await down.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0, live: 'live_1' })).json(), { state: 'closing' });
+  const fine = fixture();
+  assert.deepEqual(await (await fine.send({ company_id: 'abc', request_id: id, action: 'end', seconds: 30, lookups: 0, live: 'live_1' })).json(), { state: 'settled' });
   assert.deepEqual(ends(d), ['live/sessions/a1/hangup', 'live/sessions/b2/hangup']);
   for (const [b, m, status] of [[body(), 'b'.repeat(64), 401], [body({ exp: now - 1 }), mac, 400], [body({ ids: ['../x'] }), mac, 400], [body({ ids: Array(21).fill('a') }), mac, 400]]) {
     assert.equal((await d.send({ action: 'hangup', p_body: b, p_mac: m })).status, status);
