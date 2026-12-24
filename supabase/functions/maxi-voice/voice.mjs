@@ -172,7 +172,8 @@ async function serve(deps, request, token) {
         } catch { /* not kept */ }
         if (!kept) {
           open = false;
-          if (name) await hangup(deps, name);
+          // Its name is in no book now, so nobody could end it later: try three times before giving up (review A3, C02).
+          for (let i = 0; name && i < 3 && !await hangup(deps, name); i++) await new Promise((r) => setTimeout(r, 300 * (i + 1)));
           fail('UNAVAILABLE');
         }
         return { request_id: ctx.id, live: name, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds) };
