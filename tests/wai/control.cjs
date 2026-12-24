@@ -32,7 +32,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
           let list = [...globalThis.history_].reverse(), one = false;
           const q = {
             insert(row) {
-              globalThis.history_.push({ id: 'h' + globalThis.history_.length, at: '2026-12-23T08:00:00Z', user_id: 'u1', user_name: 'Test', sources: [], has_photo: !!row.photo, ...row });
+              globalThis.history_.push({ id: 'h' + globalThis.history_.length, at: new Date(Date.now() - 36e5).toISOString(), user_id: 'u1', user_name: 'Test', sources: [], has_photo: !!row.photo, ...row });
               return Promise.resolve({ error: null });
             },
             select: () => q,
