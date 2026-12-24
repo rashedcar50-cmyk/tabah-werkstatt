@@ -1,15 +1,18 @@
-// Documents that belong to the account, not to the device (owner 24.12.2026): estimates, the journal and the
-// remembered articles. Each is one row in `workshop_docs` (migration 0039) with the document as JSON. Nothing in the
-// program has to call this: it compares every document with what it last agreed on with the server, sends what
-// changed here, takes what changed there, and passes removals on in both directions.
+// Documents that belong to the account, not to the device (owner 24.12.2026): estimates, the journal, the
+// remembered articles and the person's own settings. Each is one row in `workshop_docs` (migrations 0039 to 0042)
+// with the document as JSON and a version that the server counts. Nothing in the program has to call this: it
+// compares every document with what it last agreed on with the server, sends what changed here, takes what changed
+// there, and passes removals on. A change is sent with the version it is based on. If the document has moved on at
+// the server, the change is refused, merged field by field and sent again (review A2, B01).
 (function (W) {
   const WP = W.WP = W.WP || {};
   const KINDS = {
-    estimates: { roles: ['developer', 'manager', 'office'], key: 'estimates', idOf: (r) => r.id, refs: true },
+    estimates: { roles: ['developer', 'manager', 'office'], key: 'estimates', idOf: (r) => r.id, refs: true, copy: true },
     journal: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'journal', idOf: (r) => r.id },
-    articles: { roles: ['developer', 'manager', 'office'], key: 'katyCache', idOf: (r) => String(r.sku || '').toUpperCase() },
+    // A short memory of the device (400 at most): what falls out here is not removed from the account.
+    articles: { roles: ['developer', 'manager', 'office'], key: 'katyCache', idOf: (r) => String(r.sku || '').toUpperCase(), cache: true },
     // The person's own settings: one document, built from the settings for the round and written back after it.
-    prefs: { roles: null, key: '_prefs', idOf: (r) => r.id },
+    prefs: { roles: null, key: '_prefs', idOf: (r) => r.id, own: true },
   };
   // What a person sets for the look and for Maxi. Not the mute button and not a running call: those are of the device.
   const PREFS = ['uiLang', 'font', 'theme', 'searchSites', 'maxiFace', 'maxiFrame', 'maxiPractice', 'maxiSpeechOk'];
@@ -52,104 +55,206 @@
     }
     return row;
   }
+  // Field by field: what only one side changed is taken from that side. `clash` lists fields both changed differently.
+  function merge(base, here, there) {
+    const out = {}, clash = [];
+    for (const k of new Set([...Object.keys(base), ...Object.keys(here), ...Object.keys(there)])) {
+      const b = stable(base[k]), h = stable(here[k]), t = stable(there[k]);
+      const pick = h === t || t === b ? here[k] : h === b ? there[k] : (clash.push(k), there[k]);
+      if (pick !== undefined) out[k] = pick;
+    }
+    return { out, clash };
+  }
   const state = (name, cid, kind) => (((db.settings[name] ||= {})[cid] ||= {})[kind] ||= {});
+  // What was agreed on last: {m: mark, d: the document, r: version at the server}. Before 1.78.65 only the mark.
+  const agreed = (b) => b === undefined ? undefined : typeof b === 'string' ? { m: b } : b;
+  const newId = () => 'e_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  // Two devices without a connection gave two estimates the same number (B08): the later one gets the next free one.
+  function renumber(cid) {
+    const rows = (db.estimates || []).filter((r) => r && r.companyId === cid && r.number), byNumber = new Map();
+    for (const r of rows) byNumber.set(r.number, [...(byNumber.get(r.number) || []), r]);
+    let n = 0;
+    for (const [number, same] of byNumber) {
+      if (same.length < 2) continue;
+      const m = /^(.*?)(\d+)$/.exec(number);
+      if (!m) continue;
+      same.sort((a, b) => String(a.createdAt || a.date || '').localeCompare(String(b.createdAt || b.date || '')) || String(a.id).localeCompare(String(b.id)));
+      for (const r of same.slice(1)) {
+        const used = (db.estimates || []).filter((x) => x.companyId === cid && String(x.number || '').startsWith(m[1])).map((x) => parseInt(String(x.number).slice(m[1].length), 10) || 0);
+        r.number = m[1] + String(Math.max(0, ...used) + 1).padStart(m[2].length, '0');
+        n++;
+      }
+    }
+    return n;
+  }
+  const say = (de, ar) => {
+    try {
+      W.toast?.(typeof W.tx === 'function' ? W.tx(de, ar) : de);
+    } catch { /* no page */ }
+  };
   let running = null, timer = null, again = false;
   async function sync(pull) {
     const sb = W.supabaseClient, cid = session?.company?.id, role = session?.user?.role, user = session?.user;
     if (!sb || !cid || !role || !W.navigator?.onLine) return true;
     const current = () => session?.company?.id === cid && session?.user === user;
-    let changed = false, ok = true;
+    let changed = false, ok = true, copies = 0, lost = 0, renamed = 0;
     const me = session?.authId;
     if (me) db._prefs = [{ id: String(me), companyId: cid, ...Object.fromEntries(PREFS.filter((k) => db.settings[k] !== undefined).map((k) => [k, db.settings[k]])) }];
+    const practice = db.settings.maxiPractice;
     try {
     for (const [kind, spec] of Object.entries(KINDS)) {
       if (spec.roles ? !spec.roles.includes(role) : !me) continue;
-      const bases = state('docBases', cid, kind), list = () => (db[spec.key] ||= []);
+      const bases = state('docBases', cid, kind), cursor = state('docCursor', cid, kind), list = () => (db[spec.key] ||= []);
       const mine = () => list().filter((r) => r && r.companyId === cid && spec.idOf(r));
-      if (pull) {
-        const cursor = state('docCursor', cid, kind), rows = [];
-        for (let from = 0;; from += 1000) {
-          let q = sb.from('workshop_docs').select('id,data,deleted,updated_at').eq('company_id', cid).eq('kind', kind).order('updated_at').order('id');
-          if (cursor.at) q = q.gte('updated_at', cursor.at);
-          const page = await q.range(from, from + 999);
-          if (!current()) return true;
-          if (page.error || !Array.isArray(page.data)) {
-            WP.Diagnostics?.record('sync', 'workshop_docs', page.error, cid);
-            ok = false;
-            break;
+      // The first round of this version reads everything once, to learn the versions.
+      if (cursor.v !== 2) {
+        delete cursor.at;
+        cursor.fresh = true;
+      }
+      let ask = pull || cursor.fresh ? 'changed' : null;
+      for (let round = 0; round < 4 && ok; round++) {
+        if (ask) {
+          const rows = [];
+          for (let from = 0;; from += 1000) {
+            let q = sb.from('workshop_docs').select('id,data,deleted,updated_at,rev').eq('company_id', cid).eq('kind', kind);
+            if (ask === 'changed' && cursor.at) q = q.gte('updated_at', cursor.at);
+            if (ask !== 'changed') q = q.in('id', ask);
+            const page = await q.order('updated_at').order('id').range(from, from + 999);
+            if (!current()) return true;
+            if (page.error || !Array.isArray(page.data)) {
+              WP.Diagnostics?.record('sync', 'workshop_docs', page.error, cid);
+              ok = false;
+              break;
+            }
+            rows.push(...page.data);
+            if (page.data.length < 1000) break;
           }
-          rows.push(...page.data);
-          if (page.data.length < 1000) break;
-        }
-        if (!ok) continue;
-        const local = new Map(mine().map((r) => [spec.idOf(r), r]));
-        for (const r of rows) {
-          const here = local.get(r.id), hereMark = here && mark(encode(kind, here) || {}), base = bases[r.id], there = mark(r.data || {});
-          if (r.deleted) {
-            // Removed there. A document changed here since the last agreement is kept and sent again.
-            if (here && (base === undefined || hereMark !== base)) continue;
-            if (here) {
-              db[spec.key] = list().filter((x) => x !== here);
+          if (!ok) break;
+          // A refused document that is not at the server at all: it is sent as new.
+          if (ask !== 'changed') for (const id of ask) if (!rows.some((r) => r.id === id)) delete bases[id];
+          const local = new Map(mine().map((r) => [spec.idOf(r), r]));
+          for (const r of rows) {
+            if (spec.own && r.id !== String(me)) continue;
+            const here = local.get(r.id), enc = here && encode(kind, here), b = agreed(bases[r.id]), data = r.data || {}, there = mark(data);
+            const keepD = spec.cache ? undefined : data, rev = Number(r.rev) || 1;
+            const take = () => {
+              Object.assign(here, decode(kind, data, cid));
+              for (const k of Object.keys(here)) if (!(k in data) && !LOCAL.has(k)) delete here[k];
+              bases[r.id] = { m: there, d: keepD, r: rev };
+              changed = true;
+            };
+            if (r.updated_at && (!cursor.at || r.updated_at > cursor.at)) cursor.at = r.updated_at;
+            if (here && enc === null) continue; // waits for its customer, merged when it is sent
+            const hereMark = here && mark(enc);
+            if (r.deleted) {
+              // Removed there. A document changed here since the last agreement is kept and sent again.
+              if (here && (spec.cache || spec.own || !b || hereMark !== b.m)) bases[r.id] = { m: 'x', r: rev };
+              else {
+                if (here) {
+                  db[spec.key] = list().filter((x) => x !== here);
+                  changed = true;
+                }
+                bases[r.id] = { m: 'x', r: rev };
+              }
+            } else if (!here) {
+              if (b && b.m !== 'x' && (spec.cache || b.m === there)) {
+                // Fell out of the short memory, or removed here and unchanged there: the removal is sent below.
+                bases[r.id] = { ...b, r: rev };
+                continue;
+              }
+              list().push(decode(kind, data, cid));
+              bases[r.id] = { m: there, d: keepD, r: rev };
+              changed = true;
+            } else if (hereMark === there) bases[r.id] = { m: there, d: keepD, r: rev };
+            else if (b && hereMark === b.m) take();
+            else if (b && b.m === there) bases[r.id] = { ...b, r: rev };
+            else if (spec.cache) {
+              // Both remembered the article: the later one counts.
+              if ((Number(here.ts) || 0) >= (Number(data.ts) || 0)) bases[r.id] = { m: there, r: rev };
+              else take();
+            } else if (!b && spec.own) take(); // a new device takes the settings of the account (B21)
+            else {
+              const three = b?.d ? merge(b.d, enc, data) : { out: data, clash: ['*'] };
+              if (three.clash.length && spec.copy) {
+                // Both changed the same field: the account's version stays, this device's version is kept beside it.
+                const copy = { ...here, id: newId(), number: '', copyOf: here.number || here.id };
+                if (typeof W.nextEstimateNumber === 'function') copy.number = W.nextEstimateNumber();
+                list().push(copy);
+                copies++;
+              } else if (three.clash.length && !spec.own) {
+                const kept = db.settings.docClashes ||= [];
+                kept.unshift({ kind, id: r.id, at: new Date().toISOString(), data: enc });
+                kept.length = Math.min(kept.length, 20);
+                lost++;
+              }
+              // The person's own settings: what was set on this device last stays.
+              const result = spec.own && b?.d ? { ...three.out, ...Object.fromEntries(three.clash.map((k) => [k, enc[k]])) } : three.out;
+              Object.assign(here, decode(kind, result, cid));
+              for (const k of Object.keys(here)) if (!(k in result) && !LOCAL.has(k)) delete here[k];
+              bases[r.id] = { m: there, d: data, r: rev };
               changed = true;
             }
-            bases[r.id] = 'x';
-          } else if (!here) {
-            // Removed here after the last agreement and unchanged there: the removal is sent below.
-            if (base !== undefined && base !== 'x' && base === there) continue;
-            list().push(decode(kind, r.data, cid));
-            bases[r.id] = there;
-            changed = true;
-          } else if (hereMark === there) bases[r.id] = there;
-          else if (base !== undefined && hereMark === base) {
-            Object.assign(here, decode(kind, r.data, cid));
-            for (const k of Object.keys(here)) if (!(k in r.data) && !LOCAL.has(k)) delete here[k];
-            bases[r.id] = there;
-            changed = true;
           }
-          // Else both changed: the copy of this device is sent below and counts, as the later one.
-          if (r.updated_at && (!cursor.at || r.updated_at > cursor.at)) cursor.at = r.updated_at;
+          if (ask === 'changed') {
+            cursor.v = 2;
+            delete cursor.fresh;
+          }
         }
-      }
-      // A customer or vehicle that arrived after the estimate: link it now.
-      if (spec.refs) {
-        for (const r of mine()) {
-          for (const [field, table, ref] of [['customerId', 'customers', 'customerCloud'], ['vehicleId', 'vehicles', 'vehicleCloud']]) {
-            if (r[ref] && !(db[table] || []).some((x) => x.id === r[field])) {
-              const id = localOf(table, r[ref], cid);
-              if (id && id !== r[field]) {
-                r[field] = id;
-                changed = true;
+        // A customer or vehicle that arrived after the estimate: link it now.
+        if (spec.refs) {
+          for (const r of mine()) {
+            for (const [field, table, ref] of [['customerId', 'customers', 'customerCloud'], ['vehicleId', 'vehicles', 'vehicleCloud']]) {
+              if (r[ref] && !(db[table] || []).some((x) => x.id === r[field])) {
+                const id = localOf(table, r[ref], cid);
+                if (id && id !== r[field]) {
+                  r[field] = id;
+                  changed = true;
+                }
               }
             }
           }
         }
-      }
-      const out = [], sent = new Map(), seen = new Set();
-      for (const r of mine()) {
-        const id = spec.idOf(r), data = encode(kind, r);
-        seen.add(id);
-        if (!data) continue;
-        const m = mark(data);
-        if (bases[id] === m) continue;
-        out.push({ company_id: cid, kind, id, data, deleted: false });
-        sent.set(id, m);
-      }
-      for (const [id, base] of Object.entries(bases)) {
-        if (seen.has(id) || base === 'x') continue;
-        out.push({ company_id: cid, kind, id, data: {}, deleted: true });
-        sent.set(id, 'x');
-      }
-      for (let i = 0; i < out.length; i += 200) {
-        const part = out.slice(i, i + 200);
-        const { error } = await sb.from('workshop_docs').upsert(part, { onConflict: 'company_id,kind,id' });
-        if (!current()) return true;
-        if (error) {
-          WP.Diagnostics?.record('sync', 'workshop_docs', error, cid);
-          ok = false;
-          break;
+        if (kind === 'estimates' && cursor.v === 2) {
+          const n = renumber(cid);
+          renamed += n;
+          if (n) changed = true;
         }
-        for (const row of part) bases[row.id] = sent.get(row.id);
-        changed = true;
+        const out = [], sent = new Map(), seen = new Set();
+        for (const r of mine()) {
+          const id = spec.idOf(r), data = encode(kind, r), b = agreed(bases[id]);
+          seen.add(id);
+          if (!data) continue;
+          const m = mark(data);
+          if (b && b.m === m) continue;
+          out.push({ id, data, deleted: false, rev: b?.r || 0 });
+          sent.set(id, { m, d: spec.cache ? undefined : data });
+        }
+        if (!spec.cache && !spec.own) {
+          for (const [id, raw] of Object.entries(bases)) {
+            const b = agreed(raw);
+            if (seen.has(id) || b.m === 'x') continue;
+            out.push({ id, data: {}, deleted: true, rev: b.r || 0 });
+            sent.set(id, { m: 'x' });
+          }
+        }
+        const refused = [];
+        for (let i = 0; i < out.length && ok; i += 200) {
+          const part = out.slice(i, i + 200);
+          const { data, error } = await sb.rpc('workshop_docs_put', { p_company: cid, p_kind: kind, p_rows: part });
+          if (!current()) return true;
+          if (error || !data || !Array.isArray(data.done)) {
+            WP.Diagnostics?.record('sync', 'workshop_docs', error, cid);
+            ok = false;
+            break;
+          }
+          for (const row of data.done) bases[row.id] = { ...sent.get(row.id), r: Number(row.rev) || 1 };
+          refused.push(...(data.refused || []));
+          if (data.done.length) changed = true;
+        }
+        if (!refused.length) break;
+        // The server has a newer version of these: read them, merge, send again.
+        ask = refused;
+        if (round === 3) ok = false;
       }
     }
     } finally {
@@ -168,6 +273,8 @@
         if (differs) {
           changed = true;
           try {
+            // Practice or real mode changed on another device: open cards of the old mode must not be confirmed (B07).
+            if (stable(practice) !== stable(db.settings.maxiPractice) && typeof W.CustomEvent === 'function') W.dispatchEvent?.(new W.CustomEvent('maxi-mode'));
             if (db.settings.font) document.documentElement?.style?.setProperty('--font', db.settings.font + 'px');
             if (before !== db.settings.uiLang && typeof applyUiLang === 'function') applyUiLang();
             if (typeof render === 'function' && !document.querySelector('#modalRoot .modal, .ask-overlay')) render(true);
@@ -175,6 +282,9 @@
         }
       }
     }
+    if (copies) say('Ein Kostenvoranschlag wurde gleichzeitig auf einem anderen Gerät geändert. Die Fassung dieses Geräts liegt als eigene Kopie in der Liste: bitte vergleichen.', 'عرض سعر تعدّل على جهاز تاني بنفس الوقت. نسخة هالجهاز محفوظة كنسخة مستقلة بالقائمة: قارن بينهم.');
+    if (lost) say('Eine Journalzeile wurde gleichzeitig auf einem anderen Gerät geändert. Es gilt die Fassung des Kontos: bitte prüfen.', 'سطر باليومية تعدّل على جهاز تاني بنفس الوقت. المعتمد هو نسخة الحساب: تأكّد منه.');
+    if (renamed) say('Zwei Kostenvoranschläge hatten dieselbe Nummer. Der spätere hat die nächste freie Nummer bekommen.', 'عرضين سعر أخدوا نفس الرقم. التاني أخد الرقم الفاضي اللي بعده.');
     if (changed) {
       keep(true);
       const page = session?.page;
@@ -216,6 +326,6 @@
       return out;
     };
   }
-  WP.DocSync = { run, soon, encode, decode, mark, KINDS };
+  WP.DocSync = { run, soon, encode, decode, mark, merge, KINDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.DocSync;
 })(typeof window !== 'undefined' ? window : globalThis);

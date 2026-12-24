@@ -3,30 +3,40 @@
 const fs=require('fs'), vm=require('vm'), path=require('path');
 module.exports=async function(assert, root){
   const src=fs.readFileSync(path.join(root,'js/doc-sync.js'),'utf8');
-  const server={rows:new Map(), clock:0, fail:false, denied:new Set()};
-  const client=(dev)=>({from(table){
+  const server={rows:new Map(), clock:0, calls:0, fail:false, denied:new Set()};
+  const client=(dev)=>({from(){
     const f={}, q={
       select(){ return q; }, order(){ return q; },
       eq(k,v){ f[k]=v; return q; }, gte(k,v){ f.since=v; return q; },
-      async range(a,b){
+      in(k,v){ f.ids=v; return q; }};
+    q.range=async function(a,b){
         if(server.fail || server.denied.has(f.kind)) return {data:null,error:{message:'refused'}};
-        const all=[...server.rows.values()].filter(r=>r.company_id===f.company_id && r.kind===f.kind && (!f.since || r.updated_at>=f.since))
+        const all=[...server.rows.values()].filter(r=>r.company_id===f.company_id && r.kind===f.kind && (!f.since || r.updated_at>=f.since) && (!f.ids || f.ids.includes(r.id)))
+          .filter(r=>r.kind!=='prefs' || r.id===dev.me())
           .sort((x,y)=>x.updated_at.localeCompare(y.updated_at));
         return {data:all.slice(a,b+1).map(r=>JSON.parse(JSON.stringify(r))),error:null};
-      },
-      async upsert(list){
-        if(table!=='workshop_docs' || server.fail) return {error:{message:'refused'}};
-        for(const r of list){ if(server.denied.has(r.kind)) return {error:{message:'refused'}};
-          server.rows.set([r.company_id,r.kind,r.id].join('|'),{...JSON.parse(JSON.stringify(r)),updated_at:'2026-12-24T00:00:'+String(++server.clock).padStart(6,'0')}); }
-        return {error:null};
-      }};
-    return q; }});
+    };
+    return q; },
+    async rpc(name, args){
+      server.calls++;
+      if(name!=='workshop_docs_put' || server.fail || server.denied.has(args.p_kind)) return {data:null,error:{message:'refused'}};
+      const done=[], refused=[];
+      for(const r of args.p_rows){
+        const key=[args.p_company,args.p_kind,r.id].join('|'), old=server.rows.get(key);
+        if(args.p_kind==='prefs' && r.id!==dev.me()) return {data:null,error:{message:'row level security'}};
+        if(r.rev ? !old || old.rev!==r.rev : !!old){ refused.push(r.id); continue; }
+        const rev=old?old.rev+1:1;
+        server.rows.set(key,{company_id:args.p_company,kind:args.p_kind,id:r.id,data:JSON.parse(JSON.stringify(r.data)),deleted:!!r.deleted,rev,updated_at:'2026-12-24T00:00:'+String(++server.clock).padStart(6,'0')});
+        done.push({id:r.id,rev});
+      }
+      return {data:{done,refused},error:null};
+    }});
   function device(name, role='manager'){
     const s={console, navigator:{onLine:true}, document:{querySelector:()=>null}, saved:0, drawn:0, setTimeout:()=>0, clearTimeout(){} };
     s.window=s; s.db={settings:{},estimates:[],journal:[],katyCache:[],customers:[],vehicles:[]};
     s.session={company:{id:'w'},user:{role},page:'estimates'};
     s.save=()=>{ s.saved++; }; s.render=()=>{ s.drawn++; };
-    s.supabaseClient=client(name);
+    s.supabaseClient=client({me:()=>String(s.session.authId||'')}); s.toasts=[]; s.toast=(m)=>{ s.toasts.push(m); }; s.tx=(de)=>de;
     vm.createContext(s); vm.runInContext('var db=window.db, session=window.session;\n'+src,s);
     return s;
   }
@@ -103,5 +113,68 @@ module.exports=async function(assert, root){
   await other.WP.DocSync.run(true); await P1.WP.DocSync.run(true);
   assert(P1.db.settings.uiLang==='de' && server.rows.get('w|prefs|u-2').data.uiLang==='tr', 'DS: every person has their own settings');
   assert(/checked\('workshop_docs',\(\)=>window\.WP\.DocSync\.run\(true\)\)/.test(fs.readFileSync(path.join(root,'js/cloud.js'),'utf8')), 'DS: part of every sync pass');
+  // ---- Review A2 ----
+  // B01: two devices change different fields of the same estimate: both changes survive.
+  const L=device('L'), H=device('H');
+  L.db.estimates=[]; H.db.estimates=[];
+  await L.WP.DocSync.run(true);
+  L.db.estimates.push({id:'m1',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0100',note:'',lines:[{sku:'A',qty:1,price:10}],total:11.9});
+  await L.WP.DocSync.run(true); await H.WP.DocSync.run(true);
+  const onL=()=>L.db.estimates.find(e=>e.id==='m1'), onH=()=>H.db.estimates.find(e=>e.id==='m1');
+  onL().lines=[{sku:'A',qty:3,price:10}]; onL().total=35.7; onH().note='ABC';
+  await L.WP.DocSync.run(false); await H.WP.DocSync.run(false); await L.WP.DocSync.run(true); await H.WP.DocSync.run(true);
+  for(const e of [onL(),onH()]) assert(e.lines[0].qty===3 && e.total===35.7 && e.note==='ABC', 'A2 B01: quantity from the laptop and note from the phone both survive');
+  assert(server.rows.get('w|estimates|m1').data.note==='ABC' && server.rows.get('w|estimates|m1').data.lines[0].qty===3 && !L.toasts.length && !H.toasts.length, 'A2 B01: the account holds the merged estimate, nobody is bothered');
+  // Both change the same field: the account's version stays, the other device keeps its version as a copy and is told.
+  onL().note='vom Laptop'; onH().note='vom Telefon';
+  await L.WP.DocSync.run(false); await H.WP.DocSync.run(false); await L.WP.DocSync.run(true); await H.WP.DocSync.run(true); await L.WP.DocSync.run(true);
+  const copyH=H.db.estimates.find(e=>e.copyOf==='KV-2026-0100');
+  assert(onL().note==='vom Laptop' && onH().note==='vom Laptop' && copyH && copyH.note==='vom Telefon' && copyH.id!=='m1' && H.toasts.length===1, 'A2 B01: a real clash loses nothing: the second version is kept as a copy and the person is told');
+  assert(L.db.estimates.some(e=>e.copyOf==='KV-2026-0100' && e.note==='vom Telefon'), 'A2 B01: the copy reaches the other device too');
+  // A device that still has the marks of 1.78.64 (text only) reads everything once and goes on.
+  const O=device('old');
+  await O.WP.DocSync.run(true);
+  for(const k of Object.keys(O.db.settings.docBases.w.estimates)) O.db.settings.docBases.w.estimates[k]=O.db.settings.docBases.w.estimates[k].m;
+  O.db.settings.docCursor.w.estimates={at:O.db.settings.docCursor.w.estimates.at};
+  O.db.estimates.find(e=>e.id==='m1').note='alt';
+  assert(await O.WP.DocSync.run(false)===true && server.rows.get('w|estimates|m1').data.note==='alt', 'A2: a device with the marks of the version before learns the versions and sends its change');
+  // B08: two devices without a connection give the same number: the later one gets the next free number, everywhere.
+  const N1=device('N1'), N2=device('N2');
+  await N1.WP.DocSync.run(true); await N2.WP.DocSync.run(true);
+  N1.db.estimates.push({id:'n_a',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0500',date:'2026-12-24',total:1});
+  N2.db.estimates.push({id:'n_b',companyId:'w',customerId:'',vehicleId:'',number:'KV-2026-0500',date:'2026-12-24',total:2});
+  await N1.WP.DocSync.run(false); await N2.WP.DocSync.run(false); await N1.WP.DocSync.run(true); await N2.WP.DocSync.run(true); await N1.WP.DocSync.run(true);
+  for(const d of [N1,N2]) assert(d.db.estimates.find(e=>e.id==='n_a').number==='KV-2026-0500' && d.db.estimates.find(e=>e.id==='n_b').number==='KV-2026-0501', 'A2 B08: the same number twice: the later estimate gets the next free one on both devices');
+  assert(new Set([...server.rows.values()].filter(r=>r.kind==='estimates' && !r.deleted && r.data.number).map(r=>r.data.number)).size===[...server.rows.values()].filter(r=>r.kind==='estimates' && !r.deleted && r.data.number).length, 'A2 B08: no number twice in the account');
+  // B20: the 401st remembered article pushes the oldest out of the device, not out of the account.
+  const R1=device('R1'), R2=device('R2');
+  await R1.WP.DocSync.run(true); await R2.WP.DocSync.run(true);
+  R1.db.katyCache.push({companyId:'w',sku:'OLD1',name:'alt',price:1,ts:5});
+  await R1.WP.DocSync.run(false); await R2.WP.DocSync.run(true);
+  R1.db.katyCache=R1.db.katyCache.filter(x=>x.sku!=='OLD1');
+  await R1.WP.DocSync.run(true); await R2.WP.DocSync.run(true); await R1.WP.DocSync.run(true);
+  assert(server.rows.get('w|articles|OLD1').deleted===false && R2.db.katyCache.some(x=>x.sku==='OLD1') && !R1.db.katyCache.some(x=>x.sku==='OLD1'), 'A2 B20: an article that falls out of the short memory stays in the account and on the other device');
+  R2.db.katyCache.find(x=>x.sku==='OLD1').price=2; R2.db.katyCache.find(x=>x.sku==='OLD1').ts=9;
+  R1.db.katyCache.push({companyId:'w',sku:'OLD1',name:'alt',price:3,ts:7});
+  await R2.WP.DocSync.run(false); await R1.WP.DocSync.run(true); await R1.WP.DocSync.run(true);
+  assert(R1.db.katyCache.find(x=>x.sku==='OLD1').price===2, 'A2: remembered on both: the later one counts');
+  // B21: a new device with the German defaults takes the Arabic settings of the account, it does not replace them.
+  const F=device('fresh'); vm.runInContext('session.authId="u-1"',F); F.applied=0; F.applyUiLang=()=>{ F.applied++; };
+  P1.db.settings.uiLang='ar'; await P1.WP.DocSync.run(true);
+  Object.assign(F.db.settings,{uiLang:'de',font:16,theme:'light'});
+  await F.WP.DocSync.run(true); await P1.WP.DocSync.run(true);
+  assert(F.db.settings.uiLang==='ar' && F.db.settings.font===20 && P1.db.settings.uiLang==='ar' && server.rows.get('w|prefs|u-1').data.uiLang==='ar' && F.applied===1, 'A2 B21: a new device takes the settings of the account');
+  // B22: a second person on the same device: nobody's settings are removed, the round is not refused.
+  vm.runInContext('session.authId="u-2"',F);
+  assert(await F.WP.DocSync.run(true)===true && server.rows.get('w|prefs|u-1').deleted===false && server.rows.get('w|prefs|u-1').data.uiLang==='ar' && F.db.settings.uiLang==='tr', 'A2 B22: the next person on the device gets the own settings, the first person\'s stay');
+  // B07: practice or real mode changed on another device: the page is told, so open cards are closed.
+  const Q1=device('Q1'), Q2=device('Q2');
+  for(const d of [Q1,Q2]){ vm.runInContext('session.authId="u-9"',d); d.events=[]; d.CustomEvent=function(n){ this.type=n; }; d.dispatchEvent=(e)=>{ d.events.push(e.type); }; d.db.settings.maxiPractice=false; }
+  await Q1.WP.DocSync.run(true); await Q2.WP.DocSync.run(true);
+  Q1.db.settings.maxiPractice=true;
+  await Q1.WP.DocSync.run(false); await Q2.WP.DocSync.run(true);
+  assert(Q2.db.settings.maxiPractice===true && Q2.events.join()==='maxi-mode' && !Q1.events.length, 'A2 B07: a mode change that arrives with the sync is announced to Maxi');
+  const waiSrc=fs.readFileSync(path.join(root,'js/werkstatt-ai.js'),'utf8');
+  assert(/addEventListener\('maxi-mode', window\.__maxiMode\)/.test(waiSrc) && /window\.__maxiMode = \(\) => \{\s*expire\(\);/.test(waiSrc) && /end\(current\(\) && setting\('maxiPractice'\) === false \? act\(\) : false\)/.test(waiSrc), 'A2 B07: Maxi closes open cards on that event and checks the mode again at the tap');
   for(const f of ['index.html','sw.js']) assert(/js\/doc-sync\.js\?v=/.test(fs.readFileSync(path.join(root,f),'utf8')), 'DS: loaded and kept for offline use in '+f);
 };
