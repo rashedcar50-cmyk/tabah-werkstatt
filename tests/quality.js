@@ -181,6 +181,9 @@ module.exports=async function(assert, root){
     const bill=T.bill('Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE 24.0125; Dichtring à 1,50 €; Arbeit Ölwechsel 45,50');
     assert(JSON.stringify(bill.lines.map(l=>[l.text,l.qty,l.price,l.labor]))==='[["Bosch Ölfilter",0,null,false],["Bremsscheibe ATE 24.0125",2,null,false],["Dichtring",0,1.5,false],["Arbeit Ölwechsel",0,45.5,true]]' && bill.car==='HL CA 425', 'the lines of an invoice: '+JSON.stringify(bill));
     assert(T.bill('Rechnung erstellen für HL CA 425').lines.length===0 && !T.bill('Offene Rechnungen') && !T.bill('Rechnung bezahlt für HL CA 425: ja'), 'only a new invoice is one');
+    const oil=T.bill('Rechnung für HL CA 425: 9 Liter Motoröl 5W-30, 15 Euro je Liter; Arbeit 30 Minuten, Stundensatz 100 Euro').lines;
+    assert(oil.length===2 && oil[0].text==='Motoröl 5W-30 (Liter)' && oil[0].qty===9 && oil[0].price===15 && oil[1].qty===0.5 && oil[1].price===100 && oil[1].labor, 'quantity and price of one are no part of the description: '+JSON.stringify(oil));
+    assert(T.billEdit('Rechnung Positionen löschen: 3, 4 und 5').which.join()==='3,4,5' && T.billEdit('Rechnung Position 3: Menge 9, Preis 15,50').price===15.5 && !T.billEdit('Rechnung für HL CA 425: x') && !T.billEdit('Rechnung löschen'), 'lines of the open invoice are changed and removed by number');
     const of=(brand,no,name,net)=>({item:{brand,no,name,net,side:''}}), offers=[of('PURRO','PO1','Ölfilter',2.93),of('BOSCH','F 026','Ölfilter',6.29),of('MAXGEAR','27','Deckel, Ölfiltergehäuse',1),of('FEBI BILSTEIN','34870','Luftfilter',8.39)];
     const line=(t)=>T.lineOffer(t,offers)?.item.no;
     assert(line('Bosch Ölfilter')==='F 026' && line('Ölfilter')==='PO1' && line('Febi Luftfilter')==='34870' && line('34870')==='34870' && !line('Mann Ölfilter') && !line('Bosch Luftfilter'), 'the offer of the named brand, never another brand in its place');

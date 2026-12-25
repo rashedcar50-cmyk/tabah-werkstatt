@@ -433,6 +433,24 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.locator('#modalRoot #invRows tr').nth(3).waitFor();
       await idle();
       assert.deepEqual((await billRows()).map((r) => r[1]), ['37-14 650 0002', '', '', '33-0538']);
+      // Oil by the litre and half an hour of work: quantity and price stand in their own fields (owner 25.12.2026).
+      await say(lang === 'ar' ? 'ضيف تسعة لتر زيت' : 'Neun Liter Öl', { answer: 'ok', commands: ['Rechnung für HH-AB 123: 9 Liter Motoröl 5W-30, 15 Euro je Liter; 30 Minuten Arbeit à 100'] });
+      await page.locator('#modalRoot #invRows tr').nth(5).waitFor();
+      await idle();
+      assert.deepEqual((await billRows()).slice(4), [['parts', '', 'Motoröl 5W-30 (Liter)', '9', '15'], ['labor', '', 'Arbeit', '0.5', '100']]);
+      // Maxi reads every line with its content, finds one by it, changes it and removes the wrong ones.
+      const read = await page.evaluate(async () => {
+        const text = WP.MaxiControl.screen();
+        const r = await WP.MaxiControl.step({ do: 'fill', target: WP.MaxiControl.controls().find((c) => c.el.matches('.c-qty')).label, row: 'Motoröl 5W-30', value: '8' }, { leave() {}, ask: () => Promise.resolve(true) });
+        return [text, r.ok ? document.querySelectorAll('#invRows .c-qty')[4].value : r.text];
+      });
+      assert.match(read[0], /5\) [^\n]*Motoröl 5W-30 \(Liter\)[^\n]*9[^\n]*15/);
+      assert.equal(read[1], '8');
+      await say(lang === 'ar' ? 'صلّح الزيت واحذف الباقي' : 'Korrigiere das Öl, der Rest weg', { answer: 'ok', commands: ['Rechnung Position 5: Menge 9,5, Preis 16, Text Motoröl', 'Rechnung Positionen löschen: 2, 3 und Arbeit'] });
+      await page.waitForFunction(() => document.querySelectorAll('#modalRoot #invRows tr').length === 3);
+      await idle();
+      assert.deepEqual(await billRows(), [['parts', '37-14 650 0002', 'MEYLE Radlagersatz', '1', '24.07'], ['parts', '33-0538', 'MAXGEAR Radlagersatz', '1', '12.35'], ['parts', '', 'MOTORÖL', '9,5', '16']]);
+      assert.match(await page.locator('.wai-log').innerText(), /3\) 9,5 × MOTORÖL[^]*16,00/);
       assert.equal(await page.evaluate(() => db.invoices.length), bills, 'nothing is saved before the user does it');
       await page.evaluate(() => { document.querySelector('#modalRoot #invRows').innerHTML = ''; closeModal(); });
       // The button for a new invoice stands twice on an empty list. For the user it is one button.

@@ -176,18 +176,67 @@
   function bill(raw) {
     const m = String(raw || '').match(/^\s*(?:neue\s+)?rechnung(?:\s+(?:erstellen|schreiben))?\s+für\s+([^:]{2,60})(?::\s*([^]+))?$/i);
     if (!m) return null;
-    const lines = (m[2] || '').split(/;|,(?!\d)|\n/).map((x) => x.trim()).filter(Boolean).slice(0, 20).map((x) => {
-      let text = x, qty = 0, price = null;
-      text = text.replace(/^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:x|×|stück|stk\.?)\s+/i, (_, n) => (qty = Number(n.replace(',', '.')), ''));
-      text = text.replace(/\s+(?:à\s*)?(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|euro)?(?:\s*netto)?$/i, (all, n) => {
-        // A plain number at the end of a part belongs to its article number, at the end of work it is the price.
-        if (!/€|euro|à/i.test(all) && !WORK.test(text)) return all;
-        price = Number(n.replace(',', '.'));
-        return '';
-      }).trim();
-      return { text: text.slice(0, 200), qty, price, labor: WORK.test(text) };
-    }).filter((l) => l.text);
-    return { car: m[1].trim(), lines };
+    // "9 Liter Motoröl, 15 Euro je Liter": the price after a comma belongs to the line before it.
+    const parts = [];
+    for (const x of (m[2] || '').split(/;|,(?!\d)|\n/).map((y) => y.trim()).filter(Boolean)) {
+      if (parts.length && /^(?:(?:à|je|zu|pro|preis|einzelpreis|stundensatz|menge)(?!\p{L})|\d+(?:[.,]\d+)?\s*(?:€|euro))/iu.test(x)) parts[parts.length - 1] += ' ' + x;
+      else parts.push(x);
+    }
+    return { car: m[1].trim(), lines: parts.slice(0, 20).map(billLine).filter((l) => l.text) };
+  }
+  // Quantity, price and description of one line, each where it belongs (owner 25.12.2026: "9 Liter Motoröl à 15" is
+  // quantity 9 and price 15, not a long description). A price is always the price of one.
+  const num = (n) => Number(String(n).replace(',', '.')), N = '(\\d{1,5}(?:[.,]\\d{1,3})?)';
+  function billLine(raw) {
+    let text = ' ' + raw + ' ', qty = 0, price = null, unit = '';
+    const take = (re, fn) => {
+      const m = text.match(re);
+      if (m) {
+        fn(m);
+        text = text.replace(re, ' ');
+      }
+      return !!m;
+    };
+    const each = '(?:\\s*(?:netto|je|pro|/)\\s*(?:liter|l|stück|stunde|std|h|meter|m|kg)?(?!\\p{L}))*';
+    take(new RegExp('\\s(?:à|je|zu|preis|einzelpreis|stundensatz)\\s*:?\\s*' + N + '\\s*(?:€|euro)?' + each, 'iu'), (m) => (price = num(m[1]))) ||
+      take(new RegExp('\\s' + N + '\\s*(?:€|euro)' + each, 'iu'), (m) => (price = num(m[1])));
+    const time = take(new RegExp('\\s' + N + '\\s*(minuten?|min\\.?|stunden?|std\\.?|h)(?!\\p{L})', 'iu'), (m) => {
+      qty = /^m/i.test(m[2]) ? Math.round(num(m[1]) / 60 * 100) / 100 : num(m[1]);
+    });
+    if (!time) {
+      take(new RegExp('\\s(?:menge\\s*:?\\s*)' + N, 'iu'), (m) => (qty = num(m[1])));
+      take(new RegExp('\\s' + N + '\\s*(liter|l|meter|kg|kilo)(?!\\p{L})', 'iu'), (m) => {
+        qty = num(m[1]);
+        unit = { l: 'Liter', m: 'Meter', k: 'kg' }[m[2][0].toLowerCase()];
+      }) || take(new RegExp('^\\s*' + N + '\\s*(?:x|×|stück|stk\\.?)\\s', 'iu'), (m) => (qty = num(m[1])));
+    }
+    text = text.replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
+    const labor = time || WORK.test(text);
+    // "Arbeit Ölwechsel 45": a plain number at the end of work is its price, at the end of a part it is its number.
+    if (labor) text = text.replace(new RegExp('\\s+' + N + '$', 'u'), (_, n) => ((price ??= num(n)), '')).trim();
+    if (time && !text) text = 'Arbeit';
+    return { text: text.slice(0, 200) + (unit && text ? ' (' + unit + ')' : ''), qty, price, labor, time };
+  }
+  // "Rechnung Positionen löschen: 3, 4", "Rechnung Position 3: Menge 9, Preis 15, Text Motoröl", "Rechnung zeigen".
+  function billEdit(raw) {
+    const text = String(raw || '').trim();
+    if (/^rechnung\s+(?:zeigen|anzeigen|positionen(?:\s+(?:zeigen|anzeigen))?)$/i.test(text)) return { do: 'show' };
+    const gone = text.match(/^rechnung\s+position(?:en)?\s+(?:löschen|entfernen)\s*:?\s*(.+)$/i) || text.match(/^rechnung\s+position(?:en)?\s+([\d\s,;]+(?:und\s+\d+\s*)?)\s*(?:löschen|entfernen)$/i);
+    if (gone) return { do: 'delete', which: gone[1].split(/[,;]|\sund\s/).map((x) => x.trim()).filter(Boolean) };
+    const set = text.match(/^rechnung\s+position\s+(\d{1,2})\s*:\s*(.+)$/i);
+    if (!set) return null;
+    const out = { do: 'set', row: Number(set[1]) };
+    for (const x of set[2].split(/;|,(?!\d)/)) {
+      const f = x.trim().match(/^(menge|preis|einzelpreis|text|bezeichnung|nummer|art)\s*:?\s*(.+)$/i);
+      if (!f) continue;
+      const k = f[1].toLowerCase(), n = f[2].match(/\d+(?:[.,]\d+)?/)?.[0];
+      if (k === 'menge' && n) out.qty = num(n);
+      else if (/preis/.test(k) && n) out.price = num(n);
+      else if (k === 'text' || k === 'bezeichnung') out.name = f[2].slice(0, 200);
+      else if (k === 'nummer') out.sku = f[2].slice(0, 60);
+      else if (k === 'art') out.kind = /arbeit|lohn/i.test(f[2]) ? 'labor' : 'parts';
+    }
+    return Object.keys(out).length > 2 ? out : null;
   }
   const WORK = /^(?:arbeit|einbau|ausbau|montage|lohn|stunde)/i;
   // The offer that a line of the invoice means: its article number, else the part with the brand that was said. Without a
@@ -230,6 +279,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { bill, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { bill, billEdit, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

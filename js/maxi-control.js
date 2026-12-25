@@ -41,10 +41,15 @@
   };
   const dialog = () => [...D.querySelectorAll('#modalRoot .modal')].at(-1);
   const place = () => dialog() || D.getElementById('content');
+  // A field in a table without a name of its own carries the name of its column.
+  function column(el) {
+    const cell = el.closest('td');
+    return cell?.dataset.l || cell?.closest('table')?.tHead?.rows[0]?.cells[cell.cellIndex]?.textContent || '';
+  }
   function labelOf(el) {
     if (el.matches('input,select,textarea')) {
       const own = el.id && D.querySelector('label[for="' + W.CSS.escape(el.id) + '"]');
-      const text = own?.textContent || el.closest('label')?.firstChild?.textContent || el.closest('.field')?.querySelector('label')?.textContent || el.getAttribute('aria-label') || el.placeholder || el.title || '';
+      const text = own?.textContent || el.closest('label')?.firstChild?.textContent || el.closest('.field')?.querySelector('label')?.textContent || el.getAttribute('aria-label') || el.placeholder || el.title || column(el);
       return text.replace(/\s+/g, ' ').trim().slice(0, 80);
     }
     const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -55,6 +60,8 @@
     const line = el.closest('tbody tr, .row, .tap');
     return line && root.contains(line) && line !== root ? line : null;
   };
+  // What stands in a line of a list, the values of its fields included: the lines of an invoice are fields.
+  const inLine = (line) => [line.textContent, ...[...line.querySelectorAll('input:not([type=password]):not([type=hidden]), textarea')].filter((x) => !/^(?:checkbox|radio|file)$/.test(x.type)).map((x) => x.value)].join(' ');
   // Everything that can be used now, with its place in a list.
   function controls() {
     const root = place(), names = people(), out = [];
@@ -113,6 +120,9 @@
       } else if (c.field) lines.push('Feld "' + c.label + '": ' + state(c.el, names));
       else lines.push('Knopf "' + c.label + '"');
     }
+    // Lines made of fields (an invoice): number and content of each, otherwise nobody can tell them apart (owner 25.12.2026).
+    const filled = [...counted].map((line) => all.filter((c) => c.line === line && c.field).map((c) => c.label + ' = ' + (c.el.tagName === 'SELECT' ? c.el.selectedOptions?.[0]?.textContent.trim() || '' : state(c.el, names).replace(/^(?:ausgefüllt|nur Anzeige): /, '')))).filter((x) => x.length);
+    if (filled.length) lines.push('Zeilen mit Feldern:', ...filled.slice(0, 40).map((x, i) => (i + 1) + ') ' + x.join(' | ')));
     if (rows.size) lines.push('Liste mit ' + counted.size + ' Zeilen, je Zeile: ' + [...rows].slice(0, 40).map(([k, n]) => k + (n > 1 ? '' : ' (einmal)')).join(', '));
     if (!all.length) lines.push('Nichts zu bedienen.');
     const head = [...new Set(lines)].join('\n').slice(0, 7000);
@@ -128,7 +138,7 @@
     if (words.length) {
       const full = words.join('');
       const fits = (c) => {
-        const text = plain((c.line || c.el).textContent);
+        const text = plain(inLine(c.line || c.el));
         return words.every((w) => text.split(' ').includes(w)) || (full.length > 3 && text.replace(/ /g, '').includes(full));
       };
       list = list.filter((c) => c.line && fits(c));
