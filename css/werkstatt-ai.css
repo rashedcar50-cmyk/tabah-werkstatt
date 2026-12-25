@@ -474,7 +474,7 @@
 #maxiDock .wai > :not(label, footer) { grid-column: 1 / -1; }
 #maxiDock .wai-voice { flex-wrap: nowrap; overflow-x: auto; }
 #maxiDock .wai-voice .btn { flex: none; font-size: .86rem; }
-#maxiDock .wai > :not(.wai-dockbar, .wai-log, .wai-q, output, .wai-refs, label, footer, .wai-voice, .wai-hold, .wai-sheet, [role='status']) { display: none !important; }
+#maxiDock .wai > :not(.wai-dockbar, .wai-log, .wai-q, output, .wai-refs, label, footer, .wai-voice, .wai-hold, .wai-sheet, .wai-files, [role='status']) { display: none !important; }
 #maxiDock .wai-dockbar {
   order: -1;
   display: flex;
@@ -564,3 +564,12 @@ body.maxi-beside .modal-back { padding-bottom: 55vh; }
 }
 .wai .wai-down[hidden] { display: none !important; }
 .wai [role='status'] { scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+
+/* Files waiting beside the text, and the frame that shows where a file may be dropped (owner 25.12.2026 20:51). */
+:is(#content, #maxiDock) .wai .wai-files { display: flex; flex-wrap: wrap; gap: .4rem; grid-column: 1 / -1; }
+:is(#content, #maxiDock) .wai .wai-files[hidden] { display: none; }
+:is(#content, #maxiDock) .wai .wai-file { max-width: 100%; min-height: 40px; padding: .4rem .9rem; overflow: hidden; border: 1px solid #2563eb; border-radius: 999px; background: transparent; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.wai.wai-drop { outline: 3px dashed #2563eb; outline-offset: -3px; }
+.wai.wai-drop::after { content: attr(data-drop); position: fixed; z-index: 200; inset: auto 0 40%; width: max-content; max-width: 90vw; margin: auto; padding: 1rem 1.6rem; border-radius: 1rem; background: #2563eb; color: #fff; font-size: 1.15rem; pointer-events: none; }
+.wai-list { max-height: 14rem; overflow-y: auto; margin-block: .4rem; padding-inline-end: .3rem; font-size: .9rem; white-space: pre-line; overflow-wrap: anywhere; }
+.wai-list > div { padding-block: .3rem; border-top: 1px solid var(--line); }

@@ -835,10 +835,10 @@ async function upsertInvoiceCloud(inv){
 const RECEIPT_BUCKET='workshop-receipts';
 function receiptPath(companyId, kind, fileName, now){
   const safe=String(fileName||'beleg').toLowerCase().replace(/[^a-z0-9._-]+/g,'_').replace(/^_+/,'').slice(-60)||'beleg';
-  const k=kind==='expense'?'ausgaben':'einkauf';
+  const k=kind==='expense'?'ausgaben':kind==='vehicle'?'fahrzeuge':'einkauf';
   return String(companyId)+'/'+k+'/'+String(now||Date.now())+'-'+Math.random().toString(36).slice(2,8)+'-'+safe;
 }
-function isStorageReceipt(ref){ return /^storage:[A-Za-z0-9_-]+\/(einkauf|ausgaben)\/[A-Za-z0-9._-]+$/.test(String(ref||'')); }
+function isStorageReceipt(ref){ return /^storage:[A-Za-z0-9_-]+\/(einkauf|ausgaben|fahrzeuge)\/[A-Za-z0-9._-]+$/.test(String(ref||'')); }
 // Photos are scaled down before upload (long side 2000 px, JPEG); PDF stays as it is. Max. 10 MB.
 function shrinkReceipt(file){
   return new Promise(res=>{
@@ -864,6 +864,17 @@ async function uploadReceipt(file, kind){
   const {error}=await sb.storage.from(RECEIPT_BUCKET).upload(path, f, {contentType:f.type||'image/jpeg', upsert:false});
   if(error){ window.WP?.Diagnostics?.record('sync','workshop-receipts',error); throw error; }
   return 'storage:'+path;
+}
+// A file that belongs to a vehicle (data sheet, report), exactly as the user gave it (js/maxi-datei.js, migration 0049).
+const VEHICLE_FILE_TYPES={pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv',txt:'text/plain',json:'application/json',xml:'application/xml',vcf:'text/vcard',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'};
+async function uploadVehicleFile(file){
+  const sb=window.supabaseClient; if(!sb) throw new Error('offline');
+  const f=file.size>9e6?await shrinkReceipt(file):file, type=VEHICLE_FILE_TYPES[(f.name.match(/\.([a-z0-9]+)$/i)||['',''])[1].toLowerCase()]||f.type;
+  if(f.size>10*1024*1024) throw new Error(t('receiptBig')||'Datei größer als 10 MB');
+  const path=receiptPath(session.company.id,'vehicle',f.name);
+  const {error}=await sb.storage.from(RECEIPT_BUCKET).upload(path, new Blob([f],{type}), {contentType:type, upsert:false});
+  if(error){ window.WP?.Diagnostics?.record('sync','workshop-receipts',error); throw error; }
+  return {ref:'storage:'+path, name:file.name, type, size:f.size, at:new Date().toISOString()};
 }
 async function receiptLink(ref){
   if(!ref) return '';

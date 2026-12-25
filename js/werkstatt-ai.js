@@ -196,6 +196,9 @@
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.placeholder = T('example');
+    // Files that wait beside the text until the user presses send (owner 25.12.2026 20:51).
+    const tray = add(page, 'div', '', 'wai-files');
+    tray.hidden = true;
     const actions = add(page, 'footer', '');
     const send = add(actions, 'button', T('send'), 'btn primary');
     send.type = 'submit';
@@ -217,7 +220,8 @@
     const clip = add(voiceRow, 'button', T('attach'), 'btn ghost');
     const file = add(voiceRow, 'input', '');
     file.type = 'file';
-    file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain';
+    file.accept = 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,text/csv,.csv,.tsv,.xlsx,.xlsm,.xls,.docx,.json,.xml,.vcf';
+    file.multiple = true;
     file.hidden = true;
     const noise = add(voiceRow, 'button', '🏭 ' + T('noise'), 'btn ghost');
     noise.hidden = true;
@@ -341,6 +345,7 @@
     // The button for a loud workshop counts for this visit only, so nobody wonders later why Maxi does not hear.
     let held = false;
     let paper = null;
+    const waitingFiles = [];
     let recorder, micTimer, waiting = false, base = '', muted = setting('maxiMuted') === true;
     const urls = [];
     function note(text, sources) {
@@ -786,11 +791,62 @@
         W.openCameraForPurchase((f) => current() && take(f));
       } else snap.click();
     };
-    file.onchange = snap.onchange = (e) => {
+    snap.onchange = (e) => {
       const f = e.target.files[0];
       e.target.value = '';
       if (f && current()) take(f);
     };
+    file.onchange = (e) => {
+      const all = [...e.target.files];
+      e.target.value = '';
+      if (current()) for (const f of all) attached(f);
+    };
+    // Documents go into the tray, a picture goes the way of a photo. Without the service a file only opens here.
+    const sheets = WP.MaxiDatei;
+    let loose = false; // the picture came as a file: sent without words it is read and put where it belongs
+    const drawTray = () => {
+      tray.replaceChildren();
+      tray.hidden = !waitingFiles.length;
+      for (const f of waitingFiles) {
+        const b = add(tray, 'button', '📄 ' + f.name + '  ✕', 'wai-file');
+        b.onclick = () => {
+          waitingFiles.splice(waitingFiles.indexOf(f), 1);
+          drawTray();
+        };
+      }
+    };
+    function attached(f) {
+      const kind = sheets?.kind(f);
+      if (!isLive || !kind || kind === 'image' || f.size > 15e6) {
+        loose = kind === 'image';
+        return take(f);
+      }
+      if (kind === 'xls') return note(T('fileOld'));
+      if (waitingFiles.length < 10 && !waitingFiles.some((x) => x.name === f.name && x.size === f.size)) waitingFiles.push(f);
+      drawTray();
+      input.focus({ preventScroll: true });
+    }
+    // Pulled in with the mouse from any folder, anywhere on the screen while Maxi is open.
+    const carries = (e) => current() && page.isConnected && [...(e.dataTransfer?.types || [])].includes('Files') && !e.target.closest?.('input[type=file]');
+    const over = (e) => {
+      if (!carries(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      page.dataset.drop = T('fileDrop');
+      page.classList.add('wai-drop');
+    };
+    const undrop = (e) => {
+      if (e?.type !== 'dragleave' || !e.relatedTarget) page.classList.remove('wai-drop');
+    };
+    const drop = (e) => {
+      undrop();
+      if (!carries(e)) return;
+      e.preventDefault();
+      for (const f of e.dataTransfer.files) attached(f);
+    };
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', undrop);
+    document.addEventListener('drop', drop);
     function take(f) {
       if (f.size > 15e6 || !(f.type.startsWith('image/') || file.accept.split(',').includes(f.type))) {
         note(T('attachBad'));
@@ -826,6 +882,7 @@
       if (f.type !== 'text/plain') offerSchein(f);
     }
     sheet.onclick = () => {
+      loose = false;
       paper = null;
       sheet.hidden = true;
     };
@@ -1093,6 +1150,7 @@
       }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
+      if (/^\s*datei einlesen\b/i.test(text)) return paper || lastPaper ? readFiles('', [paper || lastPaper], true) : false;
       const billed = billFlow(text);
       if (billed) return billed;
       if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text, true);
@@ -1447,6 +1505,259 @@
       };
       no.onclick = () => done(T('cancelled'));
       aloud(T('scheinAsk') + ' ' + T('confirmScreen'));
+    }
+    // ---- Files (js/maxi-datei.js, supabase/functions/maxi-voice/datei.mjs) ----
+    // One file at a time to the service: what is it, and what stands where. A long list goes in parts.
+    async function understand(c, f, message, tell) {
+      const pieces = c.sheets ? [sheets.sample(c.sheets)] : c.pages || sheets.parts(c.text);
+      let got = null, wish = null, steps = 0;
+      for (let i = 0; i < pieces.length; i++) {
+        if (pieces.length > 1) tell(i + 1, pieces.length);
+        const photo = c.pages && await small(pieces[i]);
+        let data = null;
+        for (let n = 0; n < 3 && !data; n++) {
+          const body = new FormData(), id = crypto.randomUUID();
+          const parts = { action: 'read', company_id: company, request_id: id, lang, message: (message || T('paperWhat')).slice(0, 1500), name: f.name.slice(0, 200), doc: photo ? '' : pieces[i], expect: got?.kind === 'customers' ? 'customers' : '', part: wish ? '1' : '', parent: wish || '' };
+          for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
+          if (photo) body.set('file', photo, 'seite.jpg');
+          const r = await voiceCall(body).catch(() => null);
+          if (!current() || halted) return null;
+          if (r?.kind) {
+            data = r;
+            // Ten further steps belong to one wish.
+            if (!wish || ++steps >= 10) {
+              wish = wish && steps >= 10 ? null : id;
+              steps = 0;
+            }
+          } else if (r?.problem && r.problem !== 'unavailable') return { problem: r.problem };
+        }
+        if (!data) return { problem: 'fileFail' }; // a list with a hole is not entered
+        if (!got) got = data;
+        else {
+          got.records.push(...data.records);
+          got.extra.push(...data.extra);
+          for (const [k, v] of Object.entries(data.vehicle)) got.vehicle[k] ||= v;
+        }
+        if (got.kind !== 'customers' && !(c.pages && got.kind === 'vehicle' && i < 3)) break;
+      }
+      return got;
+    }
+    async function readFiles(message, all, silent) {
+      looking = true;
+      halted = false;
+      if (!pending) flush();
+      if (!silent) {
+        for (const f of all) if (f !== paper) {
+          const url = URL.createObjectURL(f), doc = add(log, 'a', '📄 ' + f.name, 'wai-doc');
+          urls.push(url);
+          doc.href = url;
+          doc.target = '_blank';
+          doc.rel = 'noopener';
+        }
+        if (message) add(log, 'div', message, 'wai-q');
+      }
+      const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [];
+      let hidden = '';
+      send.disabled = true;
+      stop.hidden = false;
+      if (!phone.active()) setState('thinking');
+      for (const f of all) {
+        let c = null, got = null, problem = '';
+        try {
+          c = await sheets.open(f);
+          const maker = sheets.pl24(c);
+          if (maker) got = { kind: 'vehicle', answer: '', ...maker };
+          // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
+          const maps = c.sheets?.map((x) => sheets.columns(x.rows));
+          if (maps?.length && maps.every((m) => m?.sure) && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
+          got ||= await understand(c, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
+          if (got?.problem) problem = got.problem;
+          if (!problem && got?.kind === 'customers' && c.sheets && !got.tables.length && (c.sheets.reduce((n, x) => n + x.rows.length, 0) > 40 || !got.records.length)) {
+            // It saw only the beginning and named no columns: single entries would leave the rest out. The headings that
+            // the program knows help, else the whole table is read like a printed list.
+            got.tables = maps.flatMap((m, i) => (m ? [{ sheet: i, ...m }] : []));
+            got.records = [];
+            if (!got.tables.length) {
+              got = await understand({ text: c.sheets.flatMap((x) => x.rows.map((r) => r.filter(Boolean).join(' | '))).join('\n') }, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
+              if (got?.problem) problem = got.problem;
+            }
+          }
+        } catch (e) {
+          console.error('datei', e);
+          problem = 'fileFail';
+        }
+        if (!current()) return true;
+        if (halted) break;
+        if (problem || !got) {
+          note(f.name + ': ' + (T(problem) || T('fileFail')));
+          continue;
+        }
+        if (c.more) note(T('filePages'));
+        if (got.answer && (message || got.kind === 'other')) note(got.answer);
+        if (got.kind === 'customers') {
+          for (const t of got.tables) if (c.sheets?.[t.sheet]) rows.push(...sheets.take(c.sheets[t.sheet].rows, t));
+          rows.push(...got.records);
+        } else if (got.kind === 'vehicle') cars.push([got, f]);
+        else if (got.kind !== 'other') later.push([got.kind, f]);
+        if (got.kind !== 'customers') hidden += '\n📄 ' + f.name + ': ' + (got.kind === 'vehicle' ? JSON.stringify({ ...got.vehicle, extra: got.extra }) : String(c.text || '')).slice(0, 3000);
+      }
+      wait.remove();
+      looking = false;
+      controls();
+      if (!phone.active()) setState('idle');
+      if (halted) {
+        note(T('stepStop'));
+        return true;
+      }
+      for (const [got, f] of cars) {
+        await carFile(got, f, message);
+        if (!current()) return true;
+      }
+      if (rows.length) listCard(rows);
+      // Papers with a way of their own: the program's reader and its form.
+      for (const [kind, f] of later.slice(0, 1)) {
+        paper = lastPaper = f;
+        sheet.hidden = false;
+        await carryOut({ registration: 'Fahrzeugschein: Kunde und Fahrzeug anlegen', purchase: 'Lieferantenrechnung erfassen', expense: 'Beleg als Ausgabe erfassen' }[kind]);
+        if (!current()) return true;
+      }
+      readPack();
+      const text = shownSince(mark - 1);
+      if (!silent) {
+        keepEntry({ channel: 'work', question: '📄 ' + all.map((f) => f.name).join(', ') + (message ? ' · ' + message : ''), answer: (text + hidden).slice(0, 6000) });
+        turns.push({ q: (message || all[0].name).slice(0, 900), a: text.slice(0, 900) });
+      }
+      phone.tell('The user has sent a file, the program has read it. On the screen: ' + text.slice(0, 2500));
+      log.scrollTop = log.scrollHeight;
+      return true;
+    }
+    const FIELD = { plate: 'plate', make: 'make', model: 'model', year: 'year', firstRegistration: 'firstReg', engine: 'engineCode', engine_power_kw: 'powerKw', engine_displacement_cm3: 'displacement', fuel_type: 'fuel', km: 'km', paint: 'paintCode', gearboxCode: 'gearboxCode', brakeCodeFront: 'brakeCodeFront', brakeCodeRear: 'brakeCodeRear', seats: 'seats', maxWeight: 'maxWeight', vehicleClass: 'vClass', ratedRpm: 'ratedRpm', nextServiceKm: 'nextService' };
+    const mayCars = () => call('canEdit') === true && roleCan('vehicles') === true;
+    async function carFile(got, f, message) {
+      const info = sheets.vehicle(got.vehicle), hits = sheets.find(info, live('vehicles'), message);
+      const label = (v) => ltr([v.plate, v.make, v.model, v.vin].filter(Boolean).join(' · '));
+      if (hits.length === 1) return saveCar(hits[0].id, info, got, f);
+      const card = add(log, 'div', '', 'wai-confirm');
+      add(card, 'strong', T(hits.length ? 'fileWhich' : 'fileNoCar'));
+      if (!hits.length) add(card, 'div', label(info) || f.name);
+      for (const v of hits.slice(0, 12)) {
+        const b = add(card, 'button', label(v), 'btn');
+        b.onclick = () => {
+          card.remove();
+          saveCar(v.id, info, got, f);
+        };
+      }
+      if (hits.length) return;
+      const b = add(card, 'button', T('fileNewCar'), 'btn primary');
+      b.onclick = async () => {
+        if (!current() || b.disabled) return;
+        if (!mayCars()) return note(T('denied'));
+        if (setting('maxiPractice') !== false) return note(T('filePractice'));
+        b.disabled = true;
+        const kept = await call('uploadVehicleFile', f).catch(() => null);
+        if (!current()) return;
+        if (!kept) note(T('fileNotKept'));
+        card.remove();
+        leave();
+        // The usual window, filled: the user names the customer and saves.
+        call('vehicleModal', { ...info, factoryData: sheets.data(null, got, kept) });
+      };
+    }
+    async function saveCar(id, info, got, f) {
+      const find = () => live('vehicles').find((x) => x.id === id), name = (k) => FIELD[k] && call('t', FIELD[k]) || { nextHu: 'HU', vin: 'FIN', tireAxle1: '15.1', tireAxle2: '15.2', emissionClass: '14', emissionCode: '14.1', unladenWeight: 'G' }[k] || k.toUpperCase();
+      if (!find()) return;
+      if (!mayCars()) return note(T('denied'));
+      const test = setting('maxiPractice') !== false, had = (find().factoryData?.files || []).some((x) => x.name === f.name && x.size === f.size);
+      const kept = test || had ? null : await call('uploadVehicleFile', f).catch((e) => (console.error('datei', e), null));
+      if (!current()) return;
+      const v = find(); // the account may have brought a newer copy meanwhile
+      if (!v) return;
+      const { put, differs } = sheets.fill(v, info), said = [T('fileCar') + ' ' + ltr([v.plate, v.make || put.make, v.model || put.model].filter(Boolean).join(' · '))];
+      const list = Object.entries(put).filter(([k]) => k !== 'kba').map(([k, x]) => name(k) + ': ' + ltr(x));
+      said.push(list.length ? T('fileFilled') + ' ' + list.join(lang === 'ar' ? '، ' : ', ') : T('fileNothing'));
+      if (differs.length) said.push('⚠ ' + T('fileDiffers') + ' ' + differs.map(([k, a, b]) => name(k) + ' ' + ltr(a + ' ≠ ' + b)).join(lang === 'ar' ? '، ' : ', '));
+      if (test) return note([...said.slice(1), T('filePractice')].join('\n'));
+      if (put.km) put.km = +put.km;
+      Object.assign(v, put, { factoryData: sheets.data(v.factoryData, got, kept), updatedAt: new Date().toISOString() });
+      call('save');
+      call('upsertVehicleCloud', v);
+      call('audit', 'vehicle.file', (v.plate || v.vin || '') + ' ' + f.name);
+      lastVehicle = v.id;
+      said.push(T(kept || had ? 'fileKept' : 'fileNotKept'));
+      note(said.join('\n'));
+      leave();
+      call('openVehicle', v);
+    }
+    // Customers with their vehicles from another program. Counted and shown first, one tap enters all of them.
+    function listCard(rows) {
+      const make = (kind, x) => ({ id: W.id(kind), companyId: company, ...x, updatedAt: new Date().toISOString() });
+      const plan = () => sheets.plan(rows, { customers: live('customers'), vehicles: live('vehicles') }, make);
+      const p = plan(), n = (x) => ltr(x.toLocaleString('de-DE'));
+      const warn = [[p.known, 'fileKnown'], [p.fills.length + p.links.length, 'fileFills'], [p.loose, 'fileLoose'], [p.bad, 'fileBad'], [p.odd, 'fileOdd']].filter(([x]) => x);
+      if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length) return note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k))].join('\n'));
+      const card = add(log, 'div', '', 'wai-confirm');
+      add(card, 'strong', T('fileList'));
+      add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
+      for (const [x, k] of warn) add(card, 'div', (/Bad|Odd|Loose/.test(k) ? '⚠ ' : '✓ ') + n(x) + ' ' + T(k));
+      const box = add(card, 'div', '', 'wai-list');
+      for (const c of p.customers.slice(0, 200)) {
+        const own = p.vehicles.filter((v) => v.customerId === c.id);
+        add(box, 'div', [c.name, c.phone, c.address].filter(Boolean).join(' · ') + own.map((v) => '\n   🚗 ' + ltr([v.plate, v.make, v.model, v.vin].filter(Boolean).join(' · '))).join(''));
+      }
+      if (!p.customers.length) for (const v of p.vehicles.slice(0, 200)) add(box, 'div', '🚗 ' + ltr([v.plate, v.make, v.model, v.vin].filter(Boolean).join(' · ')));
+      if (p.customers.length > 200) add(box, 'div', '…');
+      const test = setting('maxiPractice') !== false;
+      add(card, 'small', T(test ? 'practiceOn' : 'practiceOff'));
+      const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+      const done = (text) => {
+        yes.remove();
+        no.remove();
+        note(text);
+        phone.tell('The user tapped the card. On the screen: ' + text);
+        memo.push('Maxi: ' + text);
+      };
+      no.onclick = () => done(T('cancelled'));
+      yes.onclick = () => {
+        if (!current() || yes.disabled) return;
+        yes.disabled = no.disabled = true;
+        if (test !== (setting('maxiPractice') !== false)) return done(T('cardOld'));
+        if (test) return done(T('filePractice'));
+        if (!mayCars() || roleCan('customers') !== true) return done(T('denied'));
+        const now = plan(), at = new Date().toISOString(), changed = new Set(); // against what is there at this moment
+        for (const [row, x] of now.fills) {
+          if (x.km) x.km = +x.km;
+          Object.assign(row, x, { updatedAt: at });
+          changed.add(row);
+        }
+        for (const l of now.links) {
+          Object.assign(l.vehicle, { customerId: l.customer.id, updatedAt: at });
+          changed.add(l.vehicle);
+        }
+        db.customers.push(...now.customers);
+        db.vehicles.push(...now.vehicles);
+        call('save');
+        call('audit', 'import.customers', now.customers.length + ' / ' + now.vehicles.length);
+        done(T('fileSaved') + ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars'));
+        if (beside) call('render');
+        toCloud([...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], [...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))]);
+      };
+    }
+    // Four at a time, owners before their vehicles. What does not arrive now is sent by the usual sync later.
+    async function toCloud(people, cars) {
+      const line = add(log, 'div', '', 'wai-a'), total = people.length + cars.length;
+      let sent = 0;
+      for (const [rows, send] of [[people, 'upsertCustomerCloud'], [cars, 'upsertVehicleCloud']]) {
+        const queue = [...rows];
+        await Promise.all([1, 2, 3, 4].map(async () => {
+          for (let row; (row = queue.shift());) {
+            if (same()) await Promise.resolve(call(send, row)).catch(() => {});
+            sent++;
+            line.textContent = '☁️ ' + T('fileCloud') + ' ' + ltr(sent + ' / ' + total);
+          }
+        }));
+      }
+      const left = [...people, ...cars].filter((x) => !x.cloudId || x.syncError).length;
+      line.textContent = left ? '⚠ ' + ltr(String(left)) + ' ' + T('fileCloudLeft') : '☁️ ' + T('fileCloudDone');
     }
     // "Register customer and vehicle", written or spoken. The program's own reader, the program's own save.
     function paperFlow(message) {
@@ -1844,6 +2155,10 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       endSeen.disconnect();
       growth.disconnect();
       added.disconnect();
+      document.removeEventListener('dragover', over);
+      document.removeEventListener('dragleave', undrop);
+      document.removeEventListener('drop', drop);
+      waitingFiles.length = 0;
       W.removeEventListener('resize', refit);
       W.removeEventListener('maxi-mode', modeChanged);
       W.removeEventListener('offline', dropped);
@@ -1977,6 +2292,15 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       // Phones add line breaks and invisible direction marks (dictation, Arabic keyboards). They are not personal
       // data and must not block the message (owner's iPhone, 23.12.2026).
       const message = input.value.replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}+/gu, '').replace(/ {2,}/g, ' ').trim();
+      if (waitingFiles.length || isLive && paper && loose && !message) {
+        if (looking || !navigator.onLine) return false;
+        const all = waitingFiles.length ? waitingFiles.splice(0) : [paper];
+        loose = false;
+        input.value = base = '';
+        drawTray();
+        readFiles(message, all);
+        return true;
+      }
       // With a photo at hand every message is about it, except the plate that Maxi has just asked for.
       if (isLive && paper && message && wanted && partsFlow(message)) return true;
       // "Register customer and vehicle" needs no second look: the program reads the registration paper itself.

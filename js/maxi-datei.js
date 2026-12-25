@@ -1,0 +1,373 @@
+// Files for Maxi (owner 25.12.2026 20:51): "I pull a file into the conversation, press send, Maxi reads it and writes
+// everything to its right place." A vehicle data sheet fills the empty fields of the vehicle with the same VIN and stays
+// with it; a list of customers from another program becomes customers with their vehicles. This file only reads and plans,
+// it touches neither page nor data: js/werkstatt-ai.js shows the result and saves. Excel and Word files are opened here in
+// the browser, no library and no service sees them.
+(function (W) {
+  const WP = W.WP = W.WP || {};
+  const s = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const plain = (v) => s(v).toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').replace(/[^\p{L}\p{N}]/gu, '');
+  const tight = (v) => s(v).toUpperCase().replace(/[^0-9A-ZÄÖÜ]/g, '');
+  const digits = (v) => s(v).replace(/\D/g, '');
+
+  // ---- opening ----
+  const kind = (f) => {
+    const end = (String(f.name || '').match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+    if (/^image\//.test(f.type)) return 'image';
+    if (f.type === 'application/pdf' || end === 'pdf') return 'pdf';
+    if (['xlsx', 'xlsm', 'docx', 'xls', 'csv', 'tsv', 'txt', 'json', 'xml', 'vcf'].includes(end)) return end;
+    return /^text\/(?:plain|csv)$/.test(f.type) ? 'txt' : '';
+  };
+  // Zip with the tools of the browser: the list at the end names every part, each one is packed for itself.
+  async function unzip(file, wanted) {
+    const buf = await file.arrayBuffer(), v = new DataView(buf), out = {};
+    let end = buf.byteLength - 22;
+    while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) throw Error('zip');
+    let at = v.getUint32(end + 16, true), total = 0;
+    for (let n = v.getUint16(end + 10, true); n > 0 && v.getUint32(at, true) === 0x02014b50; n--) {
+      const packed = v.getUint32(at + 20, true), long = v.getUint16(at + 28, true), how = v.getUint16(at + 10, true), from = v.getUint32(at + 42, true);
+      const name = new TextDecoder().decode(new Uint8Array(buf, at + 46, long));
+      total += wanted.test(name) ? v.getUint32(at + 24, true) : 0;
+      if (total > 2e8) throw Error('size');
+      if (wanted.test(name)) {
+        const start = from + 30 + v.getUint16(from + 26, true) + v.getUint16(from + 28, true), part = new Blob([new Uint8Array(buf, start, packed)]);
+        out[name] = await (how === 0 ? part.text() : new Response(part.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
+      }
+      at += 46 + long + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+    }
+    return out;
+  }
+  const xml = (t) => String(t).replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (_, h, d, n) => (n ? { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[n.toLowerCase()] : String.fromCodePoint(h ? parseInt(h, 16) : +d)));
+  const runs = (t) => xml([...t.replace(/<(?:\w+:)?rPh\b[^]*?<\/(?:\w+:)?rPh>/g, '').matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([^]*?)<\/(?:\w+:)?t>/g)].map((m) => m[1]).join(''));
+  const attr = (t, n) => xml(t.match(new RegExp('(?:^|\\s)' + n + '="([^"]*)"'))?.[1] || '');
+  const day = (n) => {
+    const d = new Date(Math.round((n - 25569) * 864e5));
+    return [d.getUTCDate(), d.getUTCMonth() + 1].map((x) => String(x).padStart(2, '0')).join('.') + '.' + d.getUTCFullYear();
+  };
+  async function workbook(file) {
+    const z = await unzip(file, /^xl\/(?:workbook\.xml|styles\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/);
+    const shared = [...(z['xl/sharedStrings.xml'] || '').matchAll(/<(?:\w+:)?si>([^]*?)<\/(?:\w+:)?si>/g)].map((m) => runs(m[1]));
+    // Which cell formats are dates: Excel stores a day as a number.
+    const style = z['xl/styles.xml'] || '', own = Object.fromEntries([...style.matchAll(/<(?:\w+:)?numFmt\s[^>]*>/g)].map((m) => [attr(m[0], 'numFmtId'), attr(m[0], 'formatCode')]));
+    const dates = [...(style.match(/<(?:\w+:)?cellXfs[^]*?<\/(?:\w+:)?cellXfs>/)?.[0] || '').matchAll(/<(?:\w+:)?xf\s[^>]*>/g)].map((m) => {
+      const n = +attr(m[0], 'numFmtId');
+      return n >= 14 && n <= 17 || n === 22 || /[dy]/i.test(String(own[n] || '').replace(/"[^"]*"|\[[^\]]*\]/g, ''));
+    });
+    const rel = Object.fromEntries([...(z['xl/_rels/workbook.xml.rels'] || '').matchAll(/<Relationship\s[^>]*>/g)].map((m) => [attr(m[0], 'Id'), attr(m[0], 'Target').replace(/^\/?(?:xl\/)?/, 'xl/')]));
+    return [...(z['xl/workbook.xml'] || '').matchAll(/<(?:\w+:)?sheet\s[^>]*>/g)].map((m) => {
+      const rows = [];
+      for (const r of (z[rel[attr(m[0], 'r:id')]] || '').matchAll(/<(?:\w+:)?row\b[^>]*>([^]*?)<\/(?:\w+:)?row>/g)) {
+        const row = [];
+        let col = -1;
+        for (const c of r[1].matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([^]*?)<\/(?:\w+:)?c>)/g)) {
+          const ref = attr(c[1], 'r').match(/^[A-Z]+/)?.[0], type = attr(c[1], 't');
+          col = ref ? [...ref].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1 : col + 1;
+          if (col > 300) continue;
+          const raw = xml(c[2]?.match(/<(?:\w+:)?v(?:\s[^>]*)?>([^]*?)<\/(?:\w+:)?v>/)?.[1] || '');
+          row[col] = type === 's' ? shared[+raw] ?? '' : type === 'inlineStr' ? runs(c[2] || '') : type === 'b' ? (raw === '1' ? 'ja' : 'nein')
+            : raw && dates[+attr(c[1], 's')] && +raw > 1000 && +raw < 80000 ? day(+raw) : !type && /^-?\d+\.\d{9,}|e/i.test(raw) ? String(+(+raw).toPrecision(15)) : raw;
+        }
+        rows.push(Array.from(row, s));
+      }
+      return { name: attr(m[0], 'name'), rows: rows.filter((r) => r.some(Boolean)) };
+    }).filter((x) => x.rows.length);
+  }
+  function decode(buf) {
+    const a = new Uint8Array(buf);
+    if (a[0] === 0xff && a[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+    if (a[0] === 0xfe && a[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\ufeff/, '');
+    } catch {
+      return new TextDecoder('windows-1252').decode(buf); // what older German programs write
+    }
+  }
+  function csv(text) {
+    const head = text.split(/\r?\n/, 5).join('\n'), sep = [';', '\t', '|', ','].map((c) => [c, head.split(c).length]).sort((a, b) => b[1] - a[1])[0];
+    if (sep[1] < 3) return null;
+    const rows = [];
+    let row = [], cell = '', open = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (open) {
+        if (c === '"' && text[i + 1] === '"') cell += text[++i];
+        else if (c === '"') open = false;
+        else cell += c;
+      } else if (c === '"' && !cell.trim()) {
+        open = true;
+        cell = '';
+      } else if (c === sep[0]) {
+        row.push(s(cell));
+        cell = '';
+      } else if (c === '\n') {
+        rows.push([...row, s(cell)]);
+        row = [];
+        cell = '';
+      } else cell += c;
+    }
+    rows.push([...row, s(cell)]);
+    return rows.filter((r) => r.some(Boolean));
+  }
+  function records(json) {
+    const lists = Array.isArray(json) ? [['', json]] : Object.entries(json || {}).filter(([, v]) => Array.isArray(v));
+    return lists.filter(([, l]) => l.length > 1 && l.every((x) => x && typeof x === 'object' && !Array.isArray(x))).map(([name, l]) => {
+      const keys = [...new Set(l.flatMap(Object.keys))].slice(0, 300);
+      return { name, rows: [keys, ...l.map((x) => keys.map((k) => (x[k] && typeof x[k] === 'object' ? '' : s(x[k]))))] };
+    });
+  }
+  async function scanned(pdf, max) {
+    const out = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
+      const p = await pdf.getPage(i), one = p.getViewport({ scale: 1 }), view = p.getViewport({ scale: 2000 / Math.max(one.width, one.height) }), c = W.document.createElement('canvas');
+      c.width = view.width;
+      c.height = view.height;
+      await p.render({ canvasContext: c.getContext('2d'), viewport: view }).promise;
+      out.push(await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85)));
+    }
+    return out;
+  }
+  // { sheets } for tables, { text } for everything written, { pages } for pictures. pages of a scan: at most 10.
+  async function open(file) {
+    const k = kind(file);
+    if (k === 'image') return { pages: [file] };
+    if (k === 'xlsx' || k === 'xlsm') return { sheets: await workbook(file) };
+    if (k === 'docx') {
+      const doc = (await unzip(file, /^word\/document\.xml$/))['word/document.xml'] || '';
+      const line = (t) => xml(t.replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*>/g, '\n').replace(/<[^>]+>/g, ''));
+      return { text: doc.replace(/<w:tr[ >][^]*?<\/w:tr>/g, (r) => '<w:p>' + [...r.matchAll(/<w:tc[ >][^]*?<\/w:tc>/g)].map((c) => c[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).join(' | ') + '</w:p>').split('</w:p>').map(line).filter((l) => l.trim()).join('\n') };
+    }
+    if (k === 'pdf') {
+      const lib = await WP.loadPdfReader(), pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+      try {
+        const lines = await WP.PL24.pdfLines(file, 200), text = lines.join('\n');
+        return text.replace(/\s/g, '').length > 60 ? { text, lines } : { pages: await scanned(pdf, 10), more: pdf.numPages > 10 };
+      } finally {
+        pdf.destroy();
+      }
+    }
+    const text = decode(await file.arrayBuffer());
+    if (k === 'json') {
+      try {
+        const sheets = records(JSON.parse(text));
+        if (sheets.length) return { sheets };
+      } catch { /* read as text */ }
+    }
+    const rows = k === 'xml' || k === 'vcf' || k === 'json' ? null : csv(text);
+    // Text with a comma here and there is no table: most lines must have the same number of cells.
+    const wide = rows && rows[0].length, even = rows && rows.length > 1 && rows.filter((r) => r.length === wide).length > rows.length * 0.7;
+    return even ? { sheets: [{ name: '', rows }] } : { text, lines: text.split(/\r?\n/) };
+  }
+
+  // ---- which column is what ----
+  const HEADS = {
+    number: 'kundennummer kundennr kdnr kundenid kunde nr knr customerid customernumber customerno debitor debitornr debitorennummer', salutation: 'anrede salutation',
+    first: 'vorname firstname', last: 'nachname familienname lastname surname', name: 'name kunde kundenname halter besitzer fullname customername customer ansprechpartner الاسم اسم الزبون العميل', company: 'firma firmenname company name1 companyname الشركة',
+    street: 'strasse str strassehausnummer strassehausnr strasseundhausnummer strassenr street الشارع', zip: 'plz postleitzahl zip zipcode postcode', city: 'ort stadt wohnort city town المدينة', address: 'adresse anschrift address العنوان',
+    phone: 'telefon tel telefonnummer telefon1 telefonprivat festnetz phone rufnummer الهاتف', mobile: 'mobil handy mobiltelefon mobilnummer mobile telefon2 handynummer الجوال', email: 'email emailadresse mail الايميل', taxId: 'ustid ustidnr umsatzsteuerid steuernummer vatid taxid', country: 'land country staat',
+    plate: 'kennzeichen amtlkennzeichen amtlicheskennzeichen kfzkennzeichen plate licenseplate licenceplate registration رقماللوحة اللوحة', vin: 'fin vin fahrgestellnummer fahrgestellnr fahrzeugidentnummer fahrzeugidentifizierungsnummer fahrzeugidentifikationsnummer fgstnr fahrgestnr fgnr chassis chassisnumber رقمالشاسيه',
+    make: 'marke hersteller fabrikat make brand manufacturer الماركة', model: 'modell typ fahrzeugtyp fahrzeugmodell model الموديل', year: 'baujahr bj year modelljahr سنةالصنع', firstReg: 'erstzulassung ez erstzul datumerstzulassung firstregistration', hsn: 'hsn herstellerschluessel herstellerschlussel zu21 schluesselzu2 schlusselnrzu2', tsn: 'tsn typschluessel typschlussel zu22 schluesselzu3 schlusselnrzu3',
+    engine: 'motorcode motorkennbuchstabe mkb motor enginecode', kw: 'kw leistungkw leistung', hp: 'ps hp leistungps', ccm: 'hubraum ccm hubraumccm displacement', fuel: 'kraftstoff kraftstoffart treibstoff fuel fueltype', km: 'km kmstand kilometerstand laufleistung kilometer mileage', hu: 'hu tuv tuev hubis nachstehu naechstehu hautermin tuvbis tuevbis', paint: 'farbe farbcode lack lackcode color colour اللون', gearbox: 'getriebe getriebecode gkb gearbox',
+  };
+  const WORDS = new Map();
+  for (const [field, words] of Object.entries(HEADS)) for (const w of words.split(' ')) if (!WORDS.has(plain(w))) WORDS.set(plain(w), field);
+  const NONE = new Set(['nr', 'id', 'lfdnr', 'lfd', 'pos', 'position', 'bemerkung', 'bemerkungen', 'notiz', 'notizen', 'angelegt', 'angelegtam', 'erstelltam', 'geandertam', 'fax', 'telefax', 'geburtsdatum']);
+  const who = (f) => ['first', 'last', 'name', 'company'].some((k) => f.includes(k)), what = (f) => f.includes('plate') || f.includes('vin');
+  // Without any service, when the headings are plain. sure: every column is known.
+  function columns(rows) {
+    for (let head = 0; head < Math.min(rows.length, 8); head++) {
+      const fields = [], left = [], seen = new Set();
+      rows[head].forEach((cell, column) => {
+        const key = plain(cell), field = WORDS.get(key);
+        if (field && !seen.has(field)) {
+          seen.add(field);
+          fields.push({ column, field });
+        } else if (key && !NONE.has(key)) left.push(cell);
+      });
+      const names = fields.map((f) => f.field);
+      if (fields.length >= 2 && (who(names) || what(names))) return { head, fields, left, sure: !left.length };
+    }
+    return null;
+  }
+  const take = (rows, map) =>
+    rows.slice(map.head + 1).map((r) => Object.fromEntries(map.fields.map(({ column, field }) => [field, s(r[column])]).filter(([, v]) => v && !/^(?:-+|n\/?a|null|undefined)$/i.test(v)))).filter((r) => Object.keys(r).length);
+  // What the server sees of a table: all of a small one, the beginning of a large one.
+  function sample(sheets, max = 24000) {
+    const small = sheets.reduce((n, x) => n + x.rows.length, 0) <= 40, out = [];
+    sheets.slice(0, 12).forEach((x, i) => {
+      out.push('SHEET ' + i + ': ' + x.name + ' (' + x.rows.length + ' rows)');
+      x.rows.slice(0, small ? 40 : 12).forEach((r, n) => out.push(n + ': ' + r.slice(0, 60).map((c) => c.slice(0, small ? 200 : 60)).join(' | ')));
+    });
+    return out.join('\n').slice(0, max);
+  }
+  // A long list goes in parts, cut between lines, two lines twice so that no entry is torn. Anything else goes whole.
+  const isList = (t) => new Set(t.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) || []).size > 2 || new Set(t.match(/\b[A-ZÄÖÜ]{1,3}[ -][A-Z]{1,2} ?\d{1,4}[EH]?\b/g) || []).size > 3 || new Set(t.match(/(?:\+49|\b0)[\d /-]{7,}/g) || []).size > 4;
+  function parts(text) {
+    if (!isList(text) || text.length < 7000) return [text.slice(0, 24000)];
+    const out = [], lines = text.split('\n');
+    for (let i = 0, from = 0, size = 0; i < lines.length; i++) {
+      size += lines[i].length + 1;
+      if (size > 6500 || i === lines.length - 1) {
+        out.push(lines.slice(Math.max(0, from - 2), i + 1).join('\n').slice(0, 24000));
+        from = i + 1;
+        size = 0;
+      }
+    }
+    return out;
+  }
+
+  // ---- from read values to records of the program ----
+  const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+  const number = (v) => {
+    const t = s(v).match(/\d[\d.,\s]*/)?.[0].replace(/\s/g, '') || '';
+    return t && String(Math.round(+t.replace(/[.,](?=\d{3}(?:\D|$))/g, '').replace(',', '.')) || '');
+  };
+  const date = (v, month) => {
+    const iso = s(v).match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/), d = iso ? [iso[3], iso[2], iso[1]].filter(Boolean).join('.') : +v > 20000 && +v < 60000 ? day(+v) : s(v).split(' ')[0].replace(/[/-]/g, '.');
+    const p = d.split('.');
+    return month && p.length === 3 ? p[1].padStart(2, '0') + '.' + p[2] : p.map((x, i) => (i < p.length - 1 ? x.padStart(2, '0') : x)).join('.');
+  };
+  const caps = (v) => (v === v.toUpperCase() && /[A-ZÄÖÜ]{4}/.test(v) ? v.toLowerCase().replace(/(^|[\s\-/(.])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : v);
+  // Flat values (column names of supabase/functions/maxi-voice/datei.mjs) -> fields of a vehicle.
+  function vehicle(f) {
+    const vin = tight(f.vin), kw = number(f.kw) || (number(f.hp) && String(Math.round(+number(f.hp) * 0.73549875))), hsn = tight(f.hsn).slice(0, 4), tsn = tight(f.tsn).slice(0, 3);
+    const out = {
+      plate: s(f.plate).toUpperCase(), vin: vin.length >= 5 ? vin : '', make: s(f.make), model: s(f.model), year: s(f.year).match(/\b(?:19|20)\d{2}\b/)?.[0] || s(f.firstReg || f.productionDate).match(/\b(?:19|20)\d{2}\b/)?.[0] || '',
+      firstRegistration: f.firstReg ? date(f.firstReg) : '', hsn, tsn, engine: s(f.engine), engine_power_kw: kw, engine_displacement_cm3: /^\d[.,]\d$/.test(s(f.ccm).split(' ')[0]) ? String(Math.round(+s(f.ccm).split(' ')[0].replace(',', '.') * 1000)) : number(f.ccm), fuel_type: s(f.fuel), km: number(f.km), nextHu: f.hu ? date(f.hu, true) : '',
+      paint: s(f.paint), gearboxCode: s(f.gearbox).toUpperCase(), brakeCodeFront: s(f.brakeFront).toUpperCase(), brakeCodeRear: s(f.brakeRear).toUpperCase(), seats: number(f.seats), maxWeight: number(f.maxWeight), unladenWeight: number(f.unladenWeight),
+      vehicleClass: s(f.vehicleClass), emissionClass: s(f.emissionClass), emissionCode: s(f.emissionCode), ratedRpm: number(f.ratedRpm), tireAxle1: s(f.tireAxle1), tireAxle2: s(f.tireAxle2), nextServiceKm: number(f.nextServiceKm),
+    };
+    return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
+  }
+  const blank = (v) => v === undefined || v === null || !s(v) || v === 0 || s(v) === '0';
+  const word = (v) => plain(v).replace(/^volkswagen/, 'vw');
+  // Only empty fields are filled. What disagrees is told, not changed. The plate and the VIN are never exchanged.
+  function fill(v, info) {
+    const put = {}, differs = [];
+    for (const [k, value] of Object.entries(info)) {
+      if (blank(v[k])) put[k] = value;
+      else if (tight(v[k]) !== tight(value) && !(/^(?:model|make|paint|fuel_type)$/.test(k) && (word(v[k]).includes(word(value)) || word(value).includes(word(v[k])))) && k !== 'year' && k !== 'km') differs.push([k, s(v[k]), value]);
+    }
+    if ((put.hsn || put.tsn) && blank(v.kba)) put.kba = [v.hsn || put.hsn, v.tsn || put.tsn].filter(Boolean).join(' ');
+    return { put, differs };
+  }
+  // The vehicle of a data sheet: by VIN; by plate only when the program has no other VIN for it.
+  function find(info, vehicles, message) {
+    if (info.vin) {
+      const same = vehicles.filter((v) => tight(v.vin) === info.vin);
+      if (same.length) return same;
+    }
+    const said = ' ' + tight(message) + ' ', named = vehicles.filter((v) => tight(v.plate).length > 3 && (tight(v.plate) === tight(info.plate) || said.includes(tight(v.plate))));
+    return named.filter((v) => !info.vin || blank(v.vin));
+  }
+  const EMAIL = /^\S+@\S+\.\S+$/, LAND = { deutschland: 'DE', germany: 'DE', osterreich: 'AT', austria: 'AT', schweiz: 'CH', polen: 'PL', niederlande: 'NL', danemark: 'DK', frankreich: 'FR', belgien: 'BE' };
+  function person(f) {
+    const human = caps(s([f.first, f.last].filter(Boolean).join(' ') || f.name)), firm = s(f.company), call = plain(f.salutation);
+    const firmOnly = !firm && /\b(?:gmbh|ug|ag|kg|ohg|e\.?k\.?|gbr|mbh|ltd|e\.?v\.?)\b/i.test(human), company = firm || (firmOnly || call === 'firma' ? human : '');
+    const address = s(f.address) || [s(f.street), [s(f.zip), s(f.city)].filter(Boolean).join(' ')].filter(Boolean).join(', '), land = s(f.country);
+    return {
+      type: company ? 'company' : 'person', salutation: /^herrn?$|^mr$/.test(call) ? 'herr' : /^frau$|^mrs$|^ms$/.test(call) ? 'frau' : '', name: company || human, contact: company === human ? '' : human, companyName: company,
+      phone: [...new Set([f.phone, f.mobile].map(s).filter((x) => digits(x).length > 4))].join(' / '), email: EMAIL.test(s(f.email)) ? s(f.email) : '', address,
+      taxId: s(f.taxId), country: /^[a-z]{2}$/i.test(land) ? land.toUpperCase() : LAND[plain(land)] || '',
+    };
+  }
+  const phones = (c) => s(c.phone).split('/').length ? String(c.phone || '').split(' / ').map((p) => digits(p).replace(/^(?:0049|49|0)/, '')).filter((p) => p.length > 4) : [];
+  // The same person: same name and nothing that contradicts it. A father and a son with one name stay two.
+  function same(a, b) {
+    if (plain(a.name) !== plain(b.name)) return false;
+    const pa = phones(a), pb = phones(b), ph = pa.length && pb.length, em = a.email && b.email, ad = a.address && b.address;
+    if (ph && pa.some((x) => pb.includes(x)) || em && plain(a.email) === plain(b.email) || ad && plain(a.address) === plain(b.address)) return true;
+    return !ph && !em && !ad;
+  }
+  // What a list would add. rows: flat values. have: { customers, vehicles } of this workshop. Nothing is written here.
+  function plan(rows, have, make) {
+    const customers = [], vehicles = [], links = [], known = new Set(), fills = new Map(), numbers = new Map(), bad = [];
+    const byName = new Map(), byVin = new Map(), byPlate = new Map();
+    const index = (map, key, value) => key && (map.has(key) ? map.get(key).push(value) : map.set(key, [value]));
+    for (const c of have.customers) index(byName, plain(c.companyName || c.name), { c, old: true });
+    for (const v of have.vehicles) {
+      index(byVin, tight(v.vin), { v, old: true });
+      index(byPlate, tight(v.plate), { v, old: true });
+    }
+    const taken = new Set(have.customers.map((c) => s(c.kdNr)).filter(Boolean));
+    const enrich = (at, info) => {
+      if (at.old && !fills.has(at.c || at.v)) fills.set(at.c || at.v, {});
+      const into = at.old ? fills.get(at.c || at.v) : at.c || at.v, now = { ...(at.c || at.v), ...into };
+      for (const [k, v] of Object.entries(info)) if (v && blank(now[k]) && !['type', 'name', 'companyName'].includes(k)) into[k] = v;
+    };
+    function owner(row) {
+      const p = person(row), no = s(row.number);
+      if (!p.name) return no ? numbers.get(no) || null : null;
+      const hit = no && numbers.get(no) || (byName.get(plain(p.name)) || []).find((x) => !(no && x.no && x.no !== no) && same(x.c, p));
+      if (hit) {
+        enrich(hit, p);
+        if (hit.old) known.add(hit.c);
+        if (no) numbers.set(no, hit);
+        return hit;
+      }
+      // Their own number stays when it is free here.
+      const kdNr = /^\d{1,7}$/.test(no) && !taken.has(no) ? no : '', at = { c: make('c', { ...p, kdNr }), no };
+      if (kdNr) taken.add(kdNr);
+      customers.push(at.c);
+      index(byName, plain(p.name), at);
+      if (no) numbers.set(no, at);
+      return at;
+    }
+    const hasOwner = (r) => who(Object.keys(r)), hasCar = (r) => tight(r.plate) || tight(r.vin);
+    // Customers first: a list of vehicles may name its owner by number only, also in another file.
+    const owners = rows.map((r) => (hasOwner(r) ? owner(r) : null));
+    rows.forEach((r, i) => {
+      if (!hasCar(r)) {
+        if (!owners[i]) bad.push(r);
+        return;
+      }
+      const info = vehicle(r), at = owners[i] || owner(r);
+      let hit = info.vin && byVin.get(info.vin)?.[0];
+      if (!hit && info.plate) hit = byPlate.get(tight(info.plate))?.find((x) => !info.vin || blank(x.v.vin));
+      if (hit) {
+        enrich(hit, info);
+        if (hit.old) known.add(hit.v);
+        if (at && blank(hit.v.customerId) && !links.some((l) => l.vehicle === hit.v)) links.push({ vehicle: hit.v, customer: at.c });
+        return;
+      }
+      const v = make('v', { customerId: at?.c.id || '', plate: '', vin: '', hsn: '', tsn: '', make: '', model: '', year: '', nextServiceKm: 0, photo: '', ...info, kba: [info.hsn, info.tsn].filter(Boolean).join(' '), km: +(info.km || 0) });
+      vehicles.push(v);
+      const now = { v };
+      index(byVin, tight(v.vin), now);
+      index(byPlate, tight(v.plate), now);
+    });
+    const changes = [...fills].filter(([, x]) => Object.keys(x).length);
+    return { customers, vehicles, links, fills: changes, known: known.size, bad: bad.length, loose: vehicles.filter((v) => !v.customerId).length, odd: vehicles.filter((v) => v.vin && !VIN.test(v.vin)).length };
+  }
+  // A page of partslink24 is known without any service (js/pl24-import.js).
+  function pl24(c) {
+    if (!c.lines || !WP.PL24) return null;
+    const i = WP.PL24.parse(c.lines);
+    if (!i.vin || !(i.engineCode || i.model) || !(/partslink/i.test(c.text) || i.equipment.length > 4) || isList(c.text)) return null;
+    return {
+      vehicle: { vin: i.vin, make: i.make, model: i.model, year: i.year, engine: i.engineCode, gearbox: i.gearboxCode, fuel: i.fuel, paint: i.paint, brakeFront: i.brakeFront, brakeRear: i.brakeRear }, data: WP.PL24.factoryData(i), extra: [],
+    };
+  }
+  // Kept with the vehicle beside its fields: who built it when, further facts, and the files themselves.
+  function data(old, got, file) {
+    const v = got.vehicle || {}, now = got.data || { source: 'datei', importedAt: new Date().toISOString(), productionDate: s(v.productionDate), version: s(v.version), engine: s(v.engineText), gearbox: s(v.gearboxText), equipment: [] };
+    const out = { ...now, ...Object.fromEntries(Object.entries(old || {}).filter(([k, x]) => k !== 'files' && k !== 'extra' && (Array.isArray(x) ? x.length : x))) };
+    if (got.data) Object.assign(out, now); // the maker's own page counts more than an earlier reading
+    const extra = [...(old?.extra || [])];
+    for (const x of got.extra || []) if (!extra.some((y) => plain(y.label) === plain(x.label) && plain(y.value) === plain(x.value))) extra.push({ label: x.label, value: x.value });
+    if (extra.length) out.extra = extra.slice(0, 120);
+    const files = [...(old?.files || []), ...(file ? [file] : [])];
+    if (files.length) out.files = files;
+    return out;
+  }
+  // Two versions of the same vehicle (an open window and a file that came meanwhile): no file and no fact is lost.
+  function join(a, b) {
+    if (!a || !b) return a || b || null;
+    const files = [...(a.files || [])], extra = [...(a.extra || [])];
+    for (const f of b.files || []) if (!files.some((x) => x.ref === f.ref)) files.push(f);
+    for (const e of b.extra || []) if (!extra.some((x) => x.label === e.label && x.value === e.value)) extra.push(e);
+    return { ...b, ...a, ...(files.length ? { files } : {}), ...(extra.length ? { extra } : {}) };
+  }
+  WP.MaxiDatei = { kind, open, columns, take, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiDatei;
+})(typeof window !== 'undefined' ? window : globalThis);
