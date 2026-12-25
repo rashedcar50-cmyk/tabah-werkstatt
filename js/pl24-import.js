@@ -61,6 +61,7 @@
     if(typeof lines==='string') lines=lines.split(/\r?\n/);
     lines=(lines||[]).map(clean).filter(Boolean);
     const raw={}, equipment=[];
+    const table=lines.some(l=>/^Merkmal\b/i.test(l));
     for(let i=0;i<lines.length;i++){
       const line=lines[i];
       let hit=false;
@@ -74,6 +75,10 @@
       }
       if(hit) continue;
       const e=line.match(/^([A-Z0-9][A-Z0-9_]{1,9})\s+-\s+(.+)$/) || line.match(/^([0-9][A-Z][A-Z0-9])\s+(.{3,})$/);   // "CODE - text" or a VW PR number
+      // Volkswagen group: three columns "Merkmal | PR-Nummer | Benennung", e.g. "Bremssysteme 1AS Elektronisches Stabilisierungsprogramm (ESP)"
+      // (owner's Crafter, 25.12.2026: five pages of equipment were read and none of it was kept).
+      const g=!e && table && line.match(/^(.{3,70}?)\s((?=[A-Z0-9]*\d)[A-Z0-9]{3})\s(.{3,})$/);
+      if(g && !/^\d+\s*\/\s*\d+$/.test(line)){ equipment.push({code:g[2], text:clean(g[1])+': '+clean(g[3])}); continue; }
       if(e && !/^(Ausstattung|Merkmal)/i.test(line)) equipment.push({code:e[1], text:clean(e[2])});
     }
     const vin=((raw.vin||lines.join(' ')).match(VIN)||[''])[0];

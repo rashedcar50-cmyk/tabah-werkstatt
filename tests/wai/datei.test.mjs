@@ -132,6 +132,12 @@ test('maker page (Opel): labels that go on after a hyphen are not taken for the 
   assert.equal(D.data({ source: 'partslink24', engine: '-Code LHV', files: [{ ref: 'a' }] }, got, null).engine, 'A20DTE');
   const kept = D.data({ source: 'x', ident: { engineNumber: 'ALT1', trimCode: '' } }, got, null);
   assert.deepEqual([kept.ident, kept.productionDate], [{ engineNumber: 'ALT1', modelCode: '0JM68', bodyCode: 'M68', trimCode: 'TALK' }, '14.07.2015']);
+  // Volkswagen group: the equipment stands in three columns and fills several pages.
+  const vw = ['Fahrzeugidentifikation', 'Merkmal Fahrzeugdaten', 'Fahrgestellnummer WV1ZZZ2EZE6000001', 'Modell Crafter 35 Kasten- wagen CR', 'Produktionsdatum 06.05.2014', 'Modelljahr 2014', 'Verkaufstyp 2EH1H5', 'Motor-Code CKTC', 'Getriebe-Code MWA',
+    'Merkmal Benennung', 'Bremssysteme 1AS Elektronisches Stabilisierungsprogramm (ESP)', 'Bremskraftregler 1H0 ohne Bremskraftregler', 'zulässiges Gesamtgewicht 0WC Zul. Gesamtgewicht 3,5 t, Einfachbereif.', '1 / 5', 'Feststellbremse UH0 Feststellbremse'];
+  const crafter = D.pl24({ lines: vw, text: vw.join('\n') + ' partslink24' });
+  assert.deepEqual([crafter.vehicle.engine, crafter.vehicle.gearbox, crafter.vehicle.modelCode, crafter.vehicle.year], ['CKTC', 'MWA', '2EH1H5', '2014']);
+  assert.deepEqual(crafter.data.equipment, [{ code: '1AS', text: 'Bremssysteme: Elektronisches Stabilisierungsprogramm (ESP)' }, { code: '1H0', text: 'Bremskraftregler: ohne Bremskraftregler' }, { code: '0WC', text: 'zulässiges Gesamtgewicht: Zul. Gesamtgewicht 3,5 t, Einfachbereif.' }, { code: 'UH0', text: 'Feststellbremse: Feststellbremse' }]);
   delete globalThis.vinMakeFromWmi;
 });
 test('long lists go in parts, nothing is lost between them', () => {
