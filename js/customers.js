@@ -271,6 +271,21 @@ function vehicles(){
 }
 function editVehicle(vid){ const v=db.vehicles.find(x=>x.id===vid); if(v) vehicleModal(v); }
 window.editVehicle=editVehicle;
+// Maxi wrote into a vehicle whose window is open or folded: the window gets the new values into its empty fields, so that
+// saving it later does not wipe them.
+const VEHICLE_FIELDS={plate:'pl',vin:'vin',make:'mk',model:'mo',year:'yr',firstRegistration:'firstreg',hsn:'hsn',tsn:'tsn',engine:'en',engine_power_kw:'kw',engine_displacement_cm3:'cc',fuel_type:'fuel',km:'vkm',nextHu:'vhu',paint:'pa',gearboxCode:'vgear',brakeCodeFront:'vbrkf',brakeCodeRear:'vbrkr',seats:'vseats',maxWeight:'vmaxw',unladenWeight:'vunladen',vehicleClass:'vklass',emissionClass:'vemclass',emissionCode:'vemcode',ratedRpm:'vrpm',tireAxle1:'vtire1',tireAxle2:'vtire2',nextServiceKm:'vnext'};
+function openVehicle(v){
+  const F=WP.Fenster&&WP.Fenster.inner, key='vehicle:'+v.id;
+  const m=F&&[F.box(),...F.list.map(w=>w.box)].find(x=>x&&x._key===key);
+  if(m){
+    for(const [k,id] of Object.entries(VEHICLE_FIELDS)){ const el=m.querySelector('#'+id); if(el && v[k] && (!String(el.value||'').trim()||el.value==='0')) el.value=v[k]; }
+    const h=m.querySelector('#vpl24'), p=m.querySelector('#pl24Panel');
+    if(h) h.value=v.factoryData?JSON.stringify(v.factoryData):''; if(p) p.innerHTML=pl24PanelHtml(v.factoryData);
+    if(F.box()===m) return;
+  }
+  vehicleModal(v);
+}
+window.openVehicle=openVehicle;
 function vehicleModal(prefill={}){
  if(prefill.id&&WP.Fenster&&WP.Fenster.again('vehicle:'+prefill.id)) return;
  const customers=companyRows('customers');
@@ -402,7 +417,8 @@ function vehicleModal(prefill={}){
    catalogVehicleId:$('#ttCatId')?.value||'',catalogProvider:$('#ttCatId')?.value?'tecdoc':'',
    factoryData:(()=>{ try{ const s=$('#vpl24')&&$('#vpl24').value; return s?JSON.parse(s):(prefill.factoryData||null); }catch(e){ return prefill.factoryData||null; } })(),
    ocrRaw:prefill.ocrRaw||''};
-  if(prefill.id){ const i=db.vehicles.findIndex(x=>x.id===prefill.id); if(i>=0) db.vehicles[i]=v; audit('vehicle.update',v.plate||v.vin); save(); upsertVehicleCloud(v); closeModal(); render(); }
+  if(prefill.id){ const i=db.vehicles.findIndex(x=>x.id===prefill.id); if(i>=0 && WP.MaxiDatei) v.factoryData=WP.MaxiDatei.join(v.factoryData,db.vehicles[i].factoryData);   // a file that came while this window was open stays
+   if(i>=0) db.vehicles[i]=v; audit('vehicle.update',v.plate||v.vin); save(); upsertVehicleCloud(v); closeModal(); render(); }
   else { db.vehicles.push(v);save();upsertVehicleCloud(v);audit('vehicle.create',v.plate||v.vin);closeModal();render(); if(window.WP&&WP.TeiltoolImport&&WP.TeiltoolImport.resume(v)){} else if(canEdit()) setTimeout(()=>addVehiclePhoto(v.id), 200); }
  });
   if($('#cu')) $('#cu').onchange=()=>{ const n=$('#cu').value==='__new'; document.querySelectorAll('.vf-newc').forEach(el=>{ el.hidden=!n; }); $('#cu').classList.remove('vf-bad'); if($('#cuErr')) $('#cuErr').hidden=true; if(n&&$('#cuNewName')) $('#cuNewName').focus(); };
@@ -436,11 +452,18 @@ function plT(k){
     version:['Version','النسخة'], engine:['Motor','المحرك'], gearbox:['Getriebe','ناقل الحركة'], equip:['Ausstattung','التجهيزات'], fail:['Datei konnte nicht gelesen werden.','تعذّرت قراءة الملف.']};
   return (T[k]||[k,k])[ar?1:0];
 }
+// The files of this vehicle (data sheets that Maxi read) and what else stood in them (owner 25.12.2026 20:51).
+function vehicleFilesHtml(fd){
+  const ar=((db.settings||{}).uiLang)==='ar', files=(fd&&fd.files)||[], extra=(fd&&fd.extra)||[];
+  return (files.length?`<div class="veh-files"><b>📎 ${ar?'ملفات السيارة':'Dateien zum Fahrzeug'}</b> ${files.map(f=>`<button type="button" class="btn small" data-rc="${esc(f.ref)}" onclick="viewReceipt(this.dataset.rc)">📄 ${esc(f.name)}${f.at?' · '+esc(deDate(f.at)):''}</button>`).join(' ')}</div>`:'')+
+    (extra.length?`<details class="pl24-panel"><summary>${ar?'معلومات إضافية من الملف':'Weitere Angaben aus der Datei'} (${extra.length})</summary>${extra.map(e=>`<div><b>${esc(e.label)}:</b> <span dir="auto">${esc(e.value)}</span></div>`).join('')}</details>`:'');
+}
 function pl24PanelHtml(fd){
   if(!fd || !fd.source) return '';
+  if(!(fd.productionDate||fd.version||fd.engine||fd.gearbox||(fd.equipment||[]).length)) return vehicleFilesHtml(fd);
   const row=(l,v)=>v?`<div><b>${esc(l)}:</b> ${esc(v)}</div>`:'';
   const eq=(fd.equipment||[]).map(e=>`<tr><td dir="ltr">${esc(e.code)}</td><td>${esc(e.text)}</td></tr>`).join('');
-  return `<details class="pl24-panel"><summary>${plT('panel')}${fd.productionDate?' · '+esc(fd.productionDate):''}</summary>
+  return vehicleFilesHtml(fd)+`<details class="pl24-panel"><summary>${fd.source==='partslink24'?plT('panel'):(((db.settings||{}).uiLang)==='ar'?'بيانات المصنع':'Werksdaten')}${fd.productionDate?' · '+esc(fd.productionDate):''}</summary>
     ${row(plT('prod'),fd.productionDate)}${row(plT('version'),fd.version)}${row(plT('engine'),fd.engine)}${row(plT('gearbox'),fd.gearbox)}
     ${eq?`<div class="table-wrap"><table class="table pl24-eq"><thead><tr><th>Code</th><th>${plT('equip')}</th></tr></thead><tbody>${eq}</tbody></table></div>`:''}
   </details>`;
@@ -451,7 +474,8 @@ function bindPl24Import(){
   const use=info=>{
     if(!info || (!info.vin && !info.model && !info.engineCode)){ out.textContent=plT('none'); return; }
     const r=WP.PL24.apply(info,{vin:'#vin',make:'#mk',model:'#mo',year:'#yr',fuel:'#fuel',engine:'#en',gearbox:'#vgear',paint:'#pa',brakeFront:'#vbrkf',brakeRear:'#vbrkr',L:k=>t(k)});
-    const fd=WP.PL24.factoryData(info);
+    let old=null; try{ old=JSON.parse($('#vpl24').value||'null'); }catch(e){}
+    const fd=Object.assign(WP.PL24.factoryData(info), old&&old.files?{files:old.files}:{}, old&&old.extra?{extra:old.extra}:{});   // files and facts of the vehicle stay
     $('#vpl24').value=JSON.stringify(fd);
     $('#pl24Panel').innerHTML=pl24PanelHtml(fd);
     out.innerHTML=(r.taken.length?`<b>${plT('taken')}:</b> ${esc(r.taken.join(' · '))}`:'')+(r.differs.length?`<br><b>${plT('differs')}:</b> ${esc(r.differs.join(' · '))}`:'')+((info.equipment||[]).length?`<br>${plT('equip')}: ${(info.equipment||[]).length}`:'');

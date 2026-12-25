@@ -1478,3 +1478,6 @@ function simpleModal(title,fields,onSave){
 
 
 window.storageReady.then(ready=>{ if(ready) boot(); });
+
+// A file that is dropped beside its place would replace the whole program with the file.
+for(const ev of ['dragover','drop']) window.addEventListener(ev,e=>{ if([...(e.dataTransfer?.types||[])].includes('Files') && !e.target.closest?.('input[type=file]') && !e.defaultPrevented){ e.preventDefault(); e.dataTransfer.dropEffect='none'; } });

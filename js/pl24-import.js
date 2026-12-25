@@ -17,11 +17,11 @@
   const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
 
   // Lines of a PDF: text pieces with the same baseline form one line, top to bottom, left to right.
-  async function pdfLines(file){
+  async function pdfLines(file, max){
     const lib=await W.loadPdfReader();
     const pdf=await lib.getDocument({data: await file.arrayBuffer()}).promise;
     const out=[];
-    for(let p=1;p<=Math.min(pdf.numPages,12);p++){
+    for(let p=1;p<=Math.min(pdf.numPages,max||12);p++){
       const page=await pdf.getPage(p);
       const tc=await page.getTextContent();
       const rows=[];

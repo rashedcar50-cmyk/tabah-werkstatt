@@ -331,7 +331,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         supabaseClient.from = (name) => {
           let kind = 'read';
           const q = new Proxy({}, { get: (_, k) => k === 'then'
-            ? (ok) => setTimeout(() => ok({ data: kind === 'insert' ? { id: seen.length + 900 } : [], error: null }), 40)
+            ? (ok) => setTimeout(() => ok({ data: kind === 'insert' ? { id: 900 + seen.filter((x) => x === 'customers insert').length } : [], error: null }), 40)
             : (...a) => {
               if (k === 'insert' || k === 'update') seen.push(name + ' ' + (kind = k) + (name === 'vehicles' ? ' ' + a[0].customer_id : ''));
               return q;

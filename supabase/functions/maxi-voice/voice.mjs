@@ -3,11 +3,13 @@
 //    with the secret key and returns the answer. Sound then flows between the browser and OpenAI, never through here;
 //  * dictation: one recording is turned into text;
 //  * a look (act.mjs): a photo of any paper or the program's own screen with an instruction. The answer names commands
-//    and steps, the page carries them out (owner 23.12.2026).
+//    and steps, the page carries them out (owner 23.12.2026);
+//  * reading a file (datei.mjs): vehicle data or a list of customers, value by value (owner 25.12.2026).
 // Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards. The length
 // comes from the clock of the database, the page only corrects it a little. The page gives a sign of life ('beat'); a
 // conversation that nobody ends is hung up by the server ('hangup', asked by the database, migration 0037).
 import { base, berlin, command, cost, dataUrl, look, question, remembered, seen, source, text } from './act.mjs';
+import { checked as readable, reading, understood } from './datei.mjs';
 
 export { command, look };
 
@@ -74,6 +76,9 @@ function checked(b) {
     : b.action === 'look'
     ? Object.hasOwn(langs, b.lang) && text(b.message, 1500) && turns(b.history) && (text(b.screen, 16000) || b.file) && (!b.done || text(b.done, 6000)) && (!b.memory || text(b.memory, 12000)) &&
       (b.part == null || b.part === '1') && (b.parent == null || uuid.test(b.parent)) && (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
+    : b.action === 'read'
+    ? Object.hasOwn(langs, b.lang) && readable(b) && (b.part == null || b.part === '1') && (b.parent == null || uuid.test(b.parent)) &&
+      (!b.file || (b.file instanceof Blob && b.file.type === 'image/jpeg' && b.file.size > 0 && b.file.size <= 4e6))
     : b.action === 'beat'
     ? true
     : b.action === 'end'
@@ -89,7 +94,7 @@ async function read(request) {
   try {
     if (/^multipart\/form-data/i.test(type)) {
       const f = await request.formData();
-      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang', 'part', 'parent'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
+      return { ...Object.fromEntries(['company_id', 'request_id', 'action', 'lang', 'part', 'parent'].map((k) => [k, f.get(k)])), seconds: Number(f.get('seconds')), file: f.get('file'), message: f.get('message'), screen: f.get('screen'), done: f.get('done'), name: f.get('name'), doc: f.get('doc'), expect: f.get('expect'), memory: f.get('memory'), history: JSON.parse(f.get('history') || '[]') };
     }
     if (/^application\/json/i.test(type)) return await request.json();
   } catch { /* below */ }
@@ -140,14 +145,14 @@ async function serve(deps, request, token) {
     const admission = await db.admit(user, ctx);
     if (admission === 'DISABLED') fail('DISABLED');
     if (admission !== true) fail('LIMIT');
-    const kind = { start: live, dictate: dictation, look }[b.action], further = b.action === 'look' && b.part && b.parent;
+    const kind = { start: live, dictate: dictation, look, read: look }[b.action], paper = b.action === 'look' || b.action === 'read', further = paper && b.part && b.parent;
     const reserved = await db.access(ctx, {
       model: kind.model,
       // A further step names its wish. Without it the look counts as a request of its own.
       tariff: further ? kind.step : kind.tariff,
       ...(further ? { parent: b.parent.toLowerCase() } : {}),
       amount: kind.amount,
-      ...(b.action === 'look' && b.file ? { photo: true } : {}),
+      ...(paper && b.file ? { photo: true } : {}),
       fingerprint: await hash([ctx.company, user, ctx.id, b.action].join('|')),
     });
     if (reserved.code) fail(reserved.code);
@@ -157,8 +162,8 @@ async function serve(deps, request, token) {
     try {
       const response = b.action === 'start'
         ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory, b.begin ?? 'new'), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
-        : b.action === 'look'
-        ? await deps.call('responses', JSON.stringify(question(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
+        : paper
+        ? await deps.call('responses', JSON.stringify((b.action === 'read' ? reading : question)(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
         : await deps.call('audio/transcriptions', form(b));
       if (![200, 201].includes(response.status)) {
         const why = await response.json().catch(() => null);
@@ -184,9 +189,9 @@ async function serve(deps, request, token) {
         }
         return { request_id: ctx.id, live: name, sdp: data.transport.sdp, seconds: Math.min(live.seconds, reserved.seconds ?? live.seconds) };
       }
-      if (b.action === 'look') {
+      if (paper) {
         spent = cost(data);
-        return { request_id: ctx.id, ...(seen(data) ?? fail('UNAVAILABLE')) };
+        return { request_id: ctx.id, ...((b.action === 'read' ? understood : seen)(data) ?? fail('UNAVAILABLE')) };
       }
       const seconds = Math.min(dictation.seconds + 5, Math.max(b.seconds, Number(data?.usage?.seconds) || 0));
       spent = Math.min(kind.amount, Math.ceil(seconds * kind.minute / 60));
