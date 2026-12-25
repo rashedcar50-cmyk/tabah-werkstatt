@@ -140,6 +140,49 @@ test('maker page (Opel): labels that go on after a hyphen are not taken for the 
   assert.deepEqual(crafter.data.equipment, [{ code: '1AS', text: 'Bremssysteme: Elektronisches Stabilisierungsprogramm (ESP)' }, { code: '1H0', text: 'Bremskraftregler: ohne Bremskraftregler' }, { code: '0WC', text: 'zulässiges Gesamtgewicht: Zul. Gesamtgewicht 3,5 t, Einfachbereif.' }, { code: 'UH0', text: 'Feststellbremse: Feststellbremse' }]);
   delete globalThis.vinMakeFromWmi;
 });
+test('workshop records: every kind of table is known by its headings and becomes records of the program', async () => {
+  const csv = (text, name = 'a.csv') => D.open(file(text, name)).then((c) => c.sheets[0].rows);
+  const rowsOf1 = (rows) => { const m = D.tableOf(rows); return [m.type, m.sure, D.take(rows, m)]; };
+  let k = 0;
+  const mk = (kind, f) => ({ id: kind + ++k, ...f });
+  const cars = [{ id: 'v1', plate: 'HH-AB 123', customerId: 'c1' }];
+  // Staff and pay.
+  let [type, sure, rows] = rowsOf1(await csv('Personalnummer;Name;Tätigkeit;Telefon;E-Mail;Eintritt;Monatsgehalt brutto;Stundenlohn;Wochenstunden;Aktiv\n1;Max Meistermann;Kfz-Meister;0170 5551001;max@example.org;01.03.2021;3.850,00;;40;ja\n4;Hanna Büro;Bürokraft;;;01.02.2023;;16,50;20;nein\n5;Max Meistermann;doppelt;;;;;;;\n'));
+  assert.deepEqual([type, sure], ['employees', true]);
+  let out = D.book('employees', rows, [{ name: 'hanna büro' }], cars, mk, '2026-12-26');
+  assert.deepEqual([out.add, out.skip], [[{ name: 'Max Meistermann', job: 'Kfz-Meister', phone: '0170 5551001', email: 'max@example.org', salary: 3850, hourly_rate: null, hire_date: '2021-03-01', active: true, note: 'Personalnummer 1, Wochenstunden 40' }], 2]);
+  // Expenses: gross with rate, cash of long ago is not booked into the cash book, nothing twice.
+  [type, sure, rows] = rowsOf1(await csv('Datum,Empfänger,Belegnummer,Beschreibung,Kategorie,Betrag brutto,USt %,Zahlungsart\n2026-11-01,Immobilien Beispiel KG,M-11,Miete Halle,Miete,1785.00,19,Bank\n2026-12-04,Bäckerei Muster,,"Kaffee, Wasser",Bewirtung,23.40,7,Bar\n2026-11-12,Versicherung,VS-1,Haftpflicht,Versicherung,356.20,0,Bank\n,ohne Datum,,x,,5,19,Bank\n'));
+  assert.deepEqual([type, sure], ['expenses', true]);
+  out = D.book('expenses', rows, [{ date: '2026-11-12', total_amount: 356.2, receipt_number: 'VS-1' }], cars, mk, '2026-12-26');
+  assert.deepEqual(out.add.map((x) => [x.date, x.note, x.category, x.total_amount, x.net_amount, x.tax_amount, x.taxRate, x.payment_method, x.supplier_name]), [
+    ['2026-11-01', 'Miete Halle', 'Miete / Pacht', 1785, 1500, 285, 19, 'bank', 'Immobilien Beispiel KG'], ['2026-12-04', 'Kaffee, Wasser (bar bezahlt)', 'Bewirtung', 23.4, 21.87, 1.53, 7, '', 'Bäckerei Muster']]);
+  assert.deepEqual([out.skip, out.bad], [1, 1]);
+  // Invoices of suppliers.
+  [type, sure, rows] = rowsOf1(await csv('Lieferant;Rechnungsnummer;Rechnungsdatum;Netto;USt;Brutto;Status;Positionen\nTeile Beispiel GmbH;TB-1;04.11.2026;312,40;59,36;371,76;bezahlt;4x Bremsscheibe\nReifen Probe AG;RP-2;27.11.2026;486,00;92,34;578,34;offen;Reifen\n'));
+  assert.deepEqual([type, sure], ['purchases', true]);
+  out = D.book('purchases', rows, [], cars, mk, '2026-12-26');
+  assert.deepEqual(out.add.map((x) => [x.supplier, x.invoice_number, x.date, x.subtotal, x.tax_amount, x.total_amount, x.taxRate, x.payment_status, x.notes]), [['Teile Beispiel GmbH', 'TB-1', '2026-11-04', 312.4, 59.36, 371.76, 19, 'paid', '4x Bremsscheibe'], ['Reifen Probe AG', 'RP-2', '2026-11-27', 486, 92.34, 578.34, 19, 'pending', 'Reifen']]);
+  // Stock: an article that is there keeps its count.
+  [type, sure, rows] = rowsOf1(await csv('Artikelnummer\tBezeichnung\tBestand\tMindestbestand\tEinkaufspreis\tVerkaufspreis\nOF-1\tÖlfilter\t12\t4\t7,90\t12,40\nLF-2\tLuftfilter\t6\t2\t8,60\t14,20\n', 'lager.txt'));
+  assert.deepEqual([type, sure], ['stock', true]);
+  out = D.book('stock', rows, [{ sku: 'lf-2', qty: 99 }], cars, mk, '2026-12-26');
+  assert.deepEqual([out.add.map((x) => [x.sku, x.name, x.qty, x.minQty, x.buy, x.sell]), out.skip], [[['OF-1', 'Ölfilter', 12, 4, 7.9, 12.4]], 1]);
+  // Appointments and repair orders find their vehicle by the plate. Without one they are named, not entered.
+  [type, sure, rows] = rowsOf1(await csv('Datum;Uhrzeit;Kennzeichen;Mechaniker;Grund\n28.12.2026;08:00;HH AB123;Selim;Ölwechsel\n29.12.2026;9.30;XX-YY 1;Max;HU\n'));
+  assert.deepEqual([type, sure], ['appointments', true]);
+  out = D.book('appointments', rows, [], cars, mk, '2026-12-26');
+  assert.deepEqual([out.add.map((x) => [x.vehicleId, x.customerId, x.date, x.time, x.tech, x.note, x.status]), out.lost], [[['v1', 'c1', '2026-12-28', '08:00', 'Selim', 'Ölwechsel', 'confirmed']], ['XX-YY 1']]);
+  [type, sure, rows] = rowsOf1(await csv('Kennzeichen;km-Stand;Beschwerde des Kunden;Geplante Arbeit;Status\nHH-AB 123;298.700;Motor ruckelt;Injektoren prüfen;wartet auf Teile\n'));
+  assert.deepEqual([type, sure], ['repairs', true]);
+  out = D.book('repairs', rows, [], cars, mk, '2026-12-26');
+  assert.deepEqual(out.add.map((x) => [x.vehicleId, x.complaint, x.description, x.status, x.km, x.date]), [['v1', 'Motor ruckelt', 'Injektoren prüfen', 'wait_parts', '298700', '2026-12-26']]);
+  // Invoices to customers are recognised and not mistaken for anything else; customers and vehicles stay what they were.
+  assert.equal(D.tableOf([['Rechnungsnummer', 'Rechnungsdatum', 'Kundennummer', 'Kennzeichen', 'Brutto', 'Positionen'], ['AR-1', '2026-10-14', '2001', 'HH-AB 123', '100', '[]']]).type, 'invoices');
+  assert.equal(D.tableOf([['Kunden-Nr.', 'Kennzeichen', 'Fahrgestellnummer', 'Hersteller', 'km-Stand'], ['1', 'HH-AB 1', 'X', 'VW', '5']]).type, 'customers');
+  assert.equal(D.tableOf([['Kundennummer', 'Vorname', 'Nachname', 'Telefon', 'E-Mail'], ['1', 'A', 'B', '1', '']]).type, 'customers');
+  assert.deepEqual([D.amount('1.785,00'), D.amount('1785.00'), D.amount('3.850'), D.amount('16,5'), D.amount('1,234.50'), D.amount('')], [1785, 1785, 3850, 16.5, 1234.5, null]);
+});
 test('long lists go in parts, nothing is lost between them', () => {
   const lines = Array.from({ length: 400 }, (_, i) => `Kunde ${i} Test, Weg ${i}, 040 55${String(1000 + i)}, HH-TE ${1000 + i}`), parts = D.parts(lines.join('\n'));
   assert.ok(parts.length > 2 && parts.every((p) => p.length < 7200));
@@ -162,8 +205,8 @@ test('server: strict form, only known fields leave it, an answer that was cut of
   };
   strict(q.text.format.schema);
   const answer = (o, more) => ({ output: [{ type: 'message', content: [{ text: JSON.stringify(o) }] }], ...more });
-  const good = { kind: 'vehicle', answer: 'ok', vehicle: { vin: ' W ', seats: '', evil: 'x' }, extra: [{ label: 'a', value: 'b' }, { label: 'c', value: '' }], tables: [{ sheet: 0, head: 0, fields: [{ column: 1, field: 'name' }, { column: -1, field: 'name' }, { column: 2, field: 'role' }] }], records: [{ name: 'A' }, { name: '' }] };
-  assert.deepEqual(understood(answer(good)), { kind: 'vehicle', answer: 'ok', vehicle: { vin: 'W' }, extra: [{ label: 'a', value: 'b' }], tables: [{ sheet: 0, head: 0, fields: [{ column: 1, field: 'name' }] }], records: [{ name: 'A' }] });
+  const good = { kind: 'vehicle', answer: 'ok', vehicle: { vin: ' W ', seats: '', evil: 'x' }, extra: [{ label: 'a', value: 'b' }, { label: 'c', value: '' }], tables: [{ sheet: 0, head: 0, type: 'expenses', fields: [{ column: 1, field: 'gross' }, { column: -1, field: 'name' }, { column: 2, field: 'role' }] }, { sheet: 1, head: 0, type: 'geheim', fields: [] }], records: [{ name: 'A' }, { name: '' }], workshop: { name: ' W ', hourlyRate: '95', evil: 'x' } };
+  assert.deepEqual(understood(answer(good)), { kind: 'vehicle', answer: 'ok', vehicle: { vin: 'W' }, extra: [{ label: 'a', value: 'b' }], tables: [{ sheet: 0, head: 0, type: 'expenses', fields: [{ column: 1, field: 'gross' }] }, { sheet: 1, head: 0, type: 'customers', fields: [] }], records: [{ name: 'A' }], workshop: { name: 'W', hourlyRate: '95' } });
   assert.equal(understood(answer(good, { status: 'incomplete' })), null);
   assert.equal(understood(answer({ kind: 'x' })), null);
 });
