@@ -139,7 +139,8 @@ test('voice: every command form that the model may use is understood by the prog
     fit: fit.map((value) => ({ name: 'Filterausführung', value })), oe: oe.map((no) => ({ make: 'MERCEDES-BENZ', no })) });
   const found = [filter('1000001', 'F 026 402 838', ['ohne Wasserabscheider', 'mit Filterheizung'], ['A 651 090 08 52']), filter('1000002', 'F 026 402 840', ['mit Wasserabscheider'], ['651 090 15 52']),
     filter('1000003', 'B3M027PR', [], ['A6420920201'], 'JC PREMIUM')];
-  const io = { token: 't', oneSide: () => false, status: () => ({ code: 'morgen' }), call: (path) => Promise.resolve(path.startsWith('/fz/search') ? { ok: true, data: { totalPages: 1, matches: found } }
+  const io = { token: 't', oneSide: () => false, status: () => ({ code: 'morgen' }), call: (path) => Promise.resolve(path.startsWith('/fz/oe?no=6510901552') ? { ok: true, data: { matches: [{ ...found[1], name: null, fit: [] }, { ...found[1], name: null, fit: [] }, { productId: 'x', original: true }] } }
+    : path.startsWith('/fz/search') ? { ok: true, data: { totalPages: 1, matches: found } }
     : { ok: true, data: { artikel: found.map((m, i) => ({ produkt: m.productId, variante: '200000' + i, preis: { netto: 10 + i, brutto: 12 + i }, verfuegbar: 5 })) } }) };
   const car = { id: 'v9', catalogVehicleId: '119897' };
   const all = await P.offer(car, P.wish('brauche Kraftstofffilter'), io);
@@ -151,6 +152,10 @@ test('voice: every command form that the model may use is understood by the prog
   assert.equal(P.named('BOSCH Kraftstofffilter F 026 402 840', pool).item.no, 'F 026 402 840');
   assert.deepEqual((await P.offer(car, P.wish('brauche Kraftstofffilter OE 651 090 15 52'), io)).items.map((i) => i.no), ['F 026 402 840']);
   assert.equal((await P.offer(car, P.wish('brauche Kraftstofffilter OE 111 222 33 44'), io)).state, 'none');
+  // The number alone, without a name of the part and without a car of the catalogue.
+  assert.deepEqual(P.wish('Ich brauche OE A 651 090 15 52 für HH-AB 123'), { words: [], axle: '', oe: '6510901552' });
+  assert.deepEqual((await P.offer({ id: 'v8' }, P.wish('Ich brauche OE A 651 090 15 52 für HH-AB 123'), io)).items.map((i) => i.no), ['F 026 402 840']);
+  assert.equal(P.wish('Ich brauche für HH-AB 123'), null);
   assert.equal(A.parse('Neuer Kunde: Erika Beispiel, Tel. 0160 1112223', rows, '2026-12-23').args.name, 'Erika Beispiel');
   assert.deepEqual(A.parse(forms[1], rows, '2026-12-23').args, { name: 'Erika Beispiel', phone: '0160 1112223', email: 'erika@example.org', address: 'Musterweg 1, 21493 Schwarzenbek' });
   assert.equal(A.parse('Kunde: Erika Beispiel', rows, '2026-12-23').args.query, 'Erika Beispiel');
