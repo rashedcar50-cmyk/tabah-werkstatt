@@ -177,12 +177,29 @@ module.exports=async function(assert, root){
       assert(/^exact:1:SPRINTER 3,5-t Kasten \(B906\) 314 CDI/.test(await go(car,list)), 'the shop opens on the exact car');
       assert(await go({...car,vin:''},list)==='plain?hsn=1&tsn=2' && await go(car,async()=>{ throw Error('offline'); })==='plain?hsn=1&tsn=2' && await go(car,list,true)==='direct:plain?hsn=1&tsn=2', 'not sure, offline or the installed iPhone app: the list as before');
     }
+    // A photo becomes a scan (js/scan-clean.js): the sheet is found, a bright table is not mistaken for one, shadows go.
+    {
+      const S=require(path.join(root,'js/scan-clean.js')), w=120, h=90, pic=(fn)=>Uint8Array.from({length:w*h},(_,i)=>fn(i%w,(i-i%w)/w));
+      const inQuad=(x,y)=>x>=30+y*0.1 && x<=95-y*0.05 && y>=15+x*0.05 && y<=70;
+      const q=S.corners(pic((x,y)=>inQuad(x,y)?200-x*0.4:60+(x+y)%9),w,h);
+      assert(q && Math.abs(q[0][0]-32)<4 && Math.abs(q[0][1]-17)<4 && Math.abs(q[2][0]-92)<5 && Math.abs(q[2][1]-70)<3, 'the sheet on a dark table is found: '+JSON.stringify(q));
+      assert(S.corners(pic(()=>210),w,h)===null && S.corners(pic((x)=>x<70?210:50),w,h)===null, 'a sheet that fills the photo or a bright half is not cut');
+      const px=new Uint8ClampedArray(w*h*4); for(let i=0;i<w*h;i++){ const x=i%w, ink=(x%10===5), v=ink?40:230-x; px.set([v,v,v,255],i*4); }
+      S.whiten(px,w,h);
+      const at=(x)=>px[(45*w+x)*4];
+      assert(at(2)===255 && at(98)>=235 && at(105)<120 && at(5)<60, 'shadows go, the paper turns white, the print stays dark: '+[at(2),at(98),at(105),at(5)]);
+      const flat=S.warp(Uint8ClampedArray.from({length:w*h*4},(_,i)=>i%4===3?255:(i>>2)%w),w,h,[[20,10],[100,10],[100,80],[20,80]],80,70);
+      assert(flat && flat[0]===20 && flat[(79)*4]>=98 && flat.length===80*70*4, 'the sheet is cut out as a rectangle');
+    }
     // Lines of an invoice in words.
     const bill=T.bill('Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE 24.0125; Dichtring à 1,50 €; Arbeit Ölwechsel 45,50');
     assert(JSON.stringify(bill.lines.map(l=>[l.text,l.qty,l.price,l.labor]))==='[["Bosch Ölfilter",0,null,false],["Bremsscheibe ATE 24.0125",2,null,false],["Dichtring",0,1.5,false],["Arbeit Ölwechsel",0,45.5,true]]' && bill.car==='HL CA 425', 'the lines of an invoice: '+JSON.stringify(bill));
     assert(T.bill('Rechnung erstellen für HL CA 425').lines.length===0 && !T.bill('Offene Rechnungen') && !T.bill('Rechnung bezahlt für HL CA 425: ja'), 'only a new invoice is one');
     const oil=T.bill('Rechnung für HL CA 425: 9 Liter Motoröl 5W-30, 15 Euro je Liter; Arbeit 30 Minuten, Stundensatz 100 Euro').lines;
     assert(oil.length===2 && oil[0].text==='Motoröl 5W-30 (Liter)' && oil[0].qty===9 && oil[0].price===15 && oil[1].qty===0.5 && oil[1].price===100 && oil[1].labor, 'quantity and price of one are no part of the description: '+JSON.stringify(oil));
+    const cars=[{plate:'HL CA425'},{plate:'LG VL 108'},{plate:'HH-AB 123'}];
+    assert(T.similar('Ich brauche Ölfilter für HL CR 425',cars)[0]?.plate==='HL CA425' && T.similar('Fahrzeug LG VL 180',cars)[0]?.plate==='LG VL 108' && !T.similar('Fahrzeug HL CA 425',cars).length && !T.similar('Fahrzeug B XY 999',cars).length, 'a misheard plate names the similar car, an exact or a far one names none');
+    assert(T.billEdit('خلي الربح 25').value===25 && T.billEdit('Marge: 25').do==='margin' && T.billEdit('Marge dauerhaft: 30').do==='marginAll' && !T.billEdit('تقرير الربح') && !T.billEdit('Gewinn Monat') && !T.billEdit('الربح 2026'), 'the margin by words, a report is no margin');
     assert(T.billEdit('Rechnung Positionen löschen: 3, 4 und 5').which.join()==='3,4,5' && T.billEdit('Rechnung Position 3: Menge 9, Preis 15,50').price===15.5 && !T.billEdit('Rechnung für HL CA 425: x') && !T.billEdit('Rechnung löschen'), 'lines of the open invoice are changed and removed by number');
     const of=(brand,no,name,net)=>({item:{brand,no,name,net,side:''}}), offers=[of('PURRO','PO1','Ölfilter',2.93),of('BOSCH','F 026','Ölfilter',6.29),of('MAXGEAR','27','Deckel, Ölfiltergehäuse',1),of('FEBI BILSTEIN','34870','Luftfilter',8.39)];
     const line=(t)=>T.lineOffer(t,offers)?.item.no;
