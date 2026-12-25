@@ -429,7 +429,7 @@ async function scanPurchaseDocument(ready){
   }, t('save'));
 
   // تعطيل زر الحفظ في البداية
-  setTimeout(()=>{
+  {   // wired at once: a window can be folded the moment it opens
     const saveBtn = $('#msave');
     if(saveBtn) saveBtn.disabled = true;
 
@@ -576,5 +576,5 @@ async function scanPurchaseDocument(ready){
         btnRead.disabled = false;
       }
     };
-  }, 30);
+  }
 }

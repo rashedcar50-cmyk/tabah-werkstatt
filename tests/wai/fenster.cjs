@@ -175,7 +175,6 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       }
       // A photo from WhatsApp for an open window: that window is not wiped, it returns.
       await page.evaluate(() => scanPurchaseDocument());
-      await page.waitForTimeout(80);
       await page.evaluate(() => { document.querySelector('#p_supplier').value = 'Lieferant X'; pickWhatsApp('#purchaseFile'); });
       assert.equal(await page.locator('#waFile').count(), 1);
       await page.evaluate(() => closeModal());
