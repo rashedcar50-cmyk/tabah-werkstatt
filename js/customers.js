@@ -279,6 +279,8 @@ function openVehicle(v){
   const m=F&&[F.box(),...F.list.map(w=>w.box)].find(x=>x&&x._key===key);
   if(m){
     for(const [k,id] of Object.entries(VEHICLE_FIELDS)){ const el=m.querySelector('#'+id); if(el && v[k] && (!String(el.value||'').trim()||el.value==='0')) el.value=v[k]; }
+    const fd=v.factoryData||{}, id=fd.ident||{};
+    for(const [q,x] of [['#vengno',id.engineNumber],['#vprod',fd.productionDate],['#vmcode',id.modelCode],['#vbody',id.bodyCode],['#vtrim',id.trimCode]]){ const el=m.querySelector(q); if(el && x && !el.value.trim()) el.value=x; }
     const h=m.querySelector('#vpl24'), p=m.querySelector('#pl24Panel');
     if(h) h.value=v.factoryData?JSON.stringify(v.factoryData):''; if(p) p.innerHTML=pl24PanelHtml(v.factoryData);
     if(F.box()===m) return;
@@ -356,6 +358,9 @@ function vehicleModal(prefill={}){
    <div class="field"><label>${t('gearboxCode')}</label><input id="vgear" dir="ltr" value="${esc(prefill.gearboxCode||'')}"></div>
    <div class="field"><label>${t('brakeCodeFront')}</label><input id="vbrkf" dir="ltr" value="${esc(prefill.brakeCodeFront||'')}"></div>
    <div class="field"><label>${t('brakeCodeRear')}</label><input id="vbrkr" dir="ltr" value="${esc(prefill.brakeCodeRear||'')}"></div>
+   ${(()=>{ const ar=db.settings.uiLang==='ar', fd=prefill.factoryData||{}, id=fd.ident||{}, f=(i,de,a,v)=>`<div class="field"><label>${ar?a:de}</label><input id="${i}" dir="ltr" value="${esc(v||'')}"></div>`;
+     // Owner 25.12.2026 22:13: what identifies the car beyond the registration paper, for parts and for the maker's catalogue.
+     return f('vengno','Motornummer','رقم المحرك',id.engineNumber)+f('vprod','Produktionsdatum','تاريخ الإنتاج',fd.productionDate)+f('vmcode','Modell-Code','كود الموديل',id.modelCode)+f('vbody','Karosserie','الهيكل',id.bodyCode)+f('vtrim','Polster / Innenausstattung','كود الفرش',id.trimCode); })()}
    <div class="field"><label>${t('nextService')}</label><input id="vnext" class="latnum" inputmode="decimal" lang="de" value="${esc(prefill.nextServiceKm||'')}"></div>
   </div>
  </div>
@@ -415,9 +420,12 @@ function vehicleModal(prefill={}){
    tireAxle1:$('#vtire1')?.value.trim()||'',tireAxle2:$('#vtire2')?.value.trim()||'',dateK:$('#vdatek')?.value.trim()||'',
    gearboxCode:$('#vgear')?.value.trim().toUpperCase()||'',brakeCodeFront:$('#vbrkf')?.value.trim().toUpperCase()||'',brakeCodeRear:$('#vbrkr')?.value.trim().toUpperCase()||'',
    catalogVehicleId:$('#ttCatId')?.value||'',catalogProvider:$('#ttCatId')?.value?'tecdoc':'',
-   factoryData:(()=>{ try{ const s=$('#vpl24')&&$('#vpl24').value; return s?JSON.parse(s):(prefill.factoryData||null); }catch(e){ return prefill.factoryData||null; } })(),
+   factoryData:(()=>{ let fd=null; try{ const s=$('#vpl24')&&$('#vpl24').value; fd=s?JSON.parse(s):(prefill.factoryData||null); }catch(e){ fd=prefill.factoryData||null; }
+     const val=q=>String(($(q)&&$(q).value)||'').trim(), ident={engineNumber:val('#vengno').toUpperCase(),modelCode:val('#vmcode').toUpperCase(),bodyCode:val('#vbody'),trimCode:val('#vtrim')}, prod=val('#vprod');
+     if(!fd && !prod && !Object.values(ident).some(Boolean)) return null;
+     return Object.assign({source:'manuell',importedAt:new Date().toISOString()}, fd, {ident, productionDate:prod}); })(),
    ocrRaw:prefill.ocrRaw||''};
-  if(prefill.id){ const i=db.vehicles.findIndex(x=>x.id===prefill.id); if(i>=0 && WP.MaxiDatei) v.factoryData=WP.MaxiDatei.join(v.factoryData,db.vehicles[i].factoryData);   // a file that came while this window was open stays
+  if(prefill.id){ const i=db.vehicles.findIndex(x=>x.id===prefill.id); if(i>=0 && WP.MaxiDatei){ const typed=v.factoryData&&{ident:v.factoryData.ident,productionDate:v.factoryData.productionDate}; v.factoryData=WP.MaxiDatei.join(v.factoryData,db.vehicles[i].factoryData); if(typed) Object.assign(v.factoryData,typed); }   // what stands in the window counts, also an emptied field   // a file that came while this window was open stays
    if(i>=0) db.vehicles[i]=v; audit('vehicle.update',v.plate||v.vin); save(); upsertVehicleCloud(v); closeModal(); render(); }
   else { db.vehicles.push(v);save();upsertVehicleCloud(v);audit('vehicle.create',v.plate||v.vin);closeModal();render(); if(window.WP&&WP.TeiltoolImport&&WP.TeiltoolImport.resume(v)){} else if(canEdit()) setTimeout(()=>addVehiclePhoto(v.id), 200); }
  });

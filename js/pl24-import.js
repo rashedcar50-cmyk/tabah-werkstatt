@@ -12,6 +12,10 @@
     engine:/^(?:Motor-?Typ|Motorkennbuchstabe|Motorcode|Motor)(?![-\w])[:\s]*/i,
     engineAlt:/^Motor-Code(?![-\w])[:\s]*/i,
     firstReg:/^Erstzulassung(?![-\w])[:\s]*/i,
+    engineNumber:/^(?:Motor-?Seriennummer|Motor-?nummer|Motor-?Nr\.?)(?![-\w])[:\s]*/i,
+    modelCode:/^(?:Modell-?Code|Typ-?Code|Verkaufstyp)(?![-\w])[:\s]*/i,
+    bodyCode:/^Karosserie(?![-\w])[:\s]*/i,
+    trimCode:/^(?:Polster-?code|Innenausstattung|Polster)(?![-\w])[:\s]*/i,
     modelYear:/^Modelljahr(?![-\w])[:\s]*/i,
     gearbox:/^(?:Getriebekennbuchstabe|Getriebe-?Typ|Getriebe-?Code|Getriebe)(?![-\w])[:\s]*/i,
     version:/^(?:Version|Ausführung)\b[:\s]*/i,
@@ -97,6 +101,7 @@
     return {
       vin, make: vin && typeof vinMakeFromWmi==='function' ? vinMakeFromWmi(vin) : '',
       model: clean(model), year, productionDate, firstReg,
+      engineNumber: clean(raw.engineNumber), modelCode: clean(raw.modelCode), bodyCode: clean(raw.bodyCode), trimCode: clean(raw.trimCode),
       engineCode, engineText, displacementL: disp,
       gearboxCode, gearboxText: clean((String(raw.gearbox||'').split(/\s+-\s+/).pop()||'').replace(/^[A-Z0-9]{2,6}\s+/,'').replace(/\?/g,'·')),
       version: clean(raw.version), fuel, paint, paintCode: raw.paint ? ((clean(raw.paint).match(/^[A-Z0-9]{2,8}\b/)||[''])[0]) : paintCode,
