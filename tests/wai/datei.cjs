@@ -134,6 +134,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => document.querySelector('#modalRoot .modal #vgear')?.value === 'MYJ');
       v = await vehicle();
       assert.deepEqual([v.gearboxCode, v.paint, v.firstRegistration, v.nextHu, v.model, v.factoryData.extra.at(-1).value, await page.evaluate(() => asked.length)], ['MYJ', 'GEK (20Z)', '17.08.2015', '03.2027', 'Golf V', '17E00001', 1]);
+      // The engine number and the codes of the car have fields of their own in its window; typing there and saving keeps the file.
+      assert.deepEqual([v.factoryData.ident.engineNumber, v.factoryData.ident.modelCode, await page.locator('#modalRoot #vengno').inputValue(), await page.locator('#modalRoot #vmcode').inputValue()], ['17E00001', '0JM68', '17E00001', '0JM68']);
+      await page.locator('#modalRoot #vtrim').fill('TALK');
+      await page.locator('#modalRoot #msave').click();
+      await page.waitForFunction(() => !document.querySelector('#modalRoot .modal'));
+      v = await vehicle();
+      assert.deepEqual([v.factoryData.ident, v.factoryData.files.length > 2], [{ engineNumber: '17E00001', modelCode: '0JM68', bodyCode: '', trimCode: 'TALK' }, true]);
       await page.evaluate(() => { closeModal(); goPage('werkstattai'); });
       // 4. Customers with their vehicles. Plain headings need no service. One tap, then everything goes to the account.
       const count = () => page.evaluate(() => [db.customers.length, db.vehicles.length, asked.length]);

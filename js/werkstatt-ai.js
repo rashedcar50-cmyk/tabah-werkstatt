@@ -1700,6 +1700,7 @@
       return true;
     }
     const FIELD = { plate: 'plate', make: 'make', model: 'model', year: 'year', firstRegistration: 'firstReg', engine: 'engineCode', engine_power_kw: 'powerKw', engine_displacement_cm3: 'displacement', fuel_type: 'fuel', km: 'km', paint: 'paintCode', gearboxCode: 'gearboxCode', brakeCodeFront: 'brakeCodeFront', brakeCodeRear: 'brakeCodeRear', seats: 'seats', maxWeight: 'maxWeight', vehicleClass: 'vClass', ratedRpm: 'ratedRpm', nextServiceKm: 'nextService' };
+    const IDENT_NAME = { engineNumber: ['Motornummer', 'رقم المحرك'], modelCode: ['Modell-Code', 'كود الموديل'], bodyCode: ['Karosserie', 'الهيكل'], trimCode: ['Polster / Innenausstattung', 'كود الفرش'], productionDate: ['Produktionsdatum', 'تاريخ الإنتاج'] };
     const mayCars = () => call('canEdit') === true && roleCan('vehicles') === true;
     async function carFile(got, f, message) {
       const info = sheets.vehicle(got.vehicle), hits = sheets.find(info, live('vehicles'), message);
@@ -1740,8 +1741,10 @@
       if (!current()) return;
       const v = find(); // the account may have brought a newer copy meanwhile
       if (!v) return;
+      const was = v.factoryData?.ident || {}, next = sheets.data(v.factoryData, got, null), more = sheets.IDENT.filter((k) => next.ident?.[k] && !was[k]).map((k) => IDENT_NAME[k][lang === 'ar' ? 1 : 0] + ': ' + ltr(next.ident[k]));
+      if (next.productionDate && !v.factoryData?.productionDate) more.push(IDENT_NAME.productionDate[lang === 'ar' ? 1 : 0] + ': ' + ltr(next.productionDate));
       const { put, differs } = sheets.fill(v, info), said = [T('fileCar') + ' ' + ltr([v.plate, v.make || put.make, v.model || put.model].filter(Boolean).join(' · '))];
-      const list = Object.entries(put).filter(([k]) => k !== 'kba').map(([k, x]) => name(k) + ': ' + ltr(x));
+      const list = Object.entries(put).filter(([k]) => k !== 'kba').map(([k, x]) => name(k) + ': ' + ltr(x)).concat(more);
       said.push(list.length ? T('fileFilled') + ' ' + list.join(lang === 'ar' ? '، ' : ', ') : T('fileNothing'));
       if (differs.length) said.push('⚠ ' + T('fileDiffers') + ' ' + differs.map(([k, a, b]) => name(k) + ' ' + ltr(a + ' ≠ ' + b)).join(lang === 'ar' ? '، ' : ', '));
       if (test) return note([...said.slice(1), T('filePractice')].join('\n'));

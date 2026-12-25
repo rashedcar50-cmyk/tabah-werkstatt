@@ -346,7 +346,7 @@
     const i = WP.PL24.parse(c.lines);
     if (!i.vin || !(i.engineCode || i.model) || !(/partslink/i.test(c.text) || i.equipment.length > 4) || isList(c.text)) return null;
     return {
-      vehicle: { vin: i.vin, make: i.make, model: i.model, year: i.year, firstReg: i.firstReg, engine: i.engineCode, gearbox: i.gearboxCode, fuel: i.fuel, paint: i.paint, brakeFront: i.brakeFront, brakeRear: i.brakeRear }, data: WP.PL24.factoryData(i), extra: [],
+      vehicle: { vin: i.vin, make: i.make, model: i.model, year: i.year, firstReg: i.firstReg, engineNumber: i.engineNumber, modelCode: i.modelCode, bodyCode: i.bodyCode, trimCode: i.trimCode, engine: i.engineCode, gearbox: i.gearboxCode, fuel: i.fuel, paint: i.paint, brakeFront: i.brakeFront, brakeRear: i.brakeRear }, data: WP.PL24.factoryData(i), extra: [],
     };
   }
   // Kept with the vehicle beside its fields: who built it when, further facts, and the files themselves.
@@ -354,6 +354,10 @@
     const v = got.vehicle || {}, now = got.data || { source: 'datei', importedAt: new Date().toISOString(), productionDate: s(v.productionDate), version: s(v.version), engine: s(v.engineText), gearbox: s(v.gearboxText), equipment: [] };
     const out = { ...now, ...Object.fromEntries(Object.entries(old || {}).filter(([k, x]) => k !== 'files' && k !== 'extra' && (Array.isArray(x) ? x.length : x && !blank(x)))) };
     if (got.data) Object.assign(out, now); // the maker's own page counts more than an earlier reading
+    // Identity of the car beyond the usual fields (owner 25.12.2026 22:13): only what is still empty is taken.
+    const ident = { ...Object.fromEntries(IDENT.map((k) => [k, s(v[k])]).filter(([, x]) => x)), ...Object.fromEntries(Object.entries(old?.ident || {}).filter(([, x]) => s(x))) };
+    if (Object.keys(ident).length) out.ident = ident;
+    if (!s(out.productionDate) && s(v.productionDate)) out.productionDate = s(v.productionDate);
     const extra = [...(old?.extra || [])];
     for (const x of got.extra || []) if (!extra.some((y) => plain(y.label) === plain(x.label) && plain(y.value) === plain(x.value))) extra.push({ label: x.label, value: x.value });
     if (extra.length) out.extra = extra.slice(0, 120);
@@ -361,14 +365,16 @@
     if (files.length) out.files = files;
     return out;
   }
+  const IDENT = ['engineNumber', 'modelCode', 'bodyCode', 'trimCode'];
   // Two versions of the same vehicle (an open window and a file that came meanwhile): no file and no fact is lost.
   function join(a, b) {
     if (!a || !b) return a || b || null;
     const files = [...(a.files || [])], extra = [...(a.extra || [])];
     for (const f of b.files || []) if (!files.some((x) => x.ref === f.ref)) files.push(f);
     for (const e of b.extra || []) if (!extra.some((x) => x.label === e.label && x.value === e.value)) extra.push(e);
-    return { ...b, ...a, ...(files.length ? { files } : {}), ...(extra.length ? { extra } : {}) };
+    const ident = { ...(b.ident || {}), ...Object.fromEntries(Object.entries(a.ident || {}).filter(([, x]) => s(x))) };
+    return { ...b, ...a, ...(Object.keys(ident).length ? { ident } : {}), ...(files.length ? { files } : {}), ...(extra.length ? { extra } : {}) };
   }
-  WP.MaxiDatei = { kind, open, columns, take, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
+  WP.MaxiDatei = { IDENT, kind, open, columns, take, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiDatei;
 })(typeof window !== 'undefined' ? window : globalThis);
