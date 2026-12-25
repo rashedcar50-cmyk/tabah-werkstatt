@@ -25,7 +25,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         const nothing = () => new Proxy(() => {}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: null, error: null }) : () => nothing() });
         let n = 0;
         const table = (name) => {
-          const q = new Proxy({}, { get: (_, k) => k === 'insert' ? (row) => (inserted.push([name, row]), { select: () => ({ single: () => Promise.resolve({ data: { id: name + ++n }, error: null }) }) }) : k === 'then' ? (ok) => ok({ data: null, error: null }) : () => q });
+          const q = new Proxy({}, { get: (_, k) => k === 'upsert' ? (rows) => (inserted.push([name, rows]), q) : k === 'insert' ? (row) => (inserted.push([name, row]), { select: () => ({ single: () => Promise.resolve({ data: { id: name + ++n }, error: null }) }) }) : k === 'then' ? (ok) => ok({ data: null, error: null }) : () => q });
           return q;
         };
         globalThis.supabaseClient = {
@@ -177,12 +177,59 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction((t) => [...document.querySelectorAll('.wai-log .wai-a')].at(-1)?.textContent.includes(t), await page.evaluate((l) => WP.MaxiText[l].fileNone, lang));
       assert.equal(await page.locator('.wai-confirm').count(), cards);
 
+      // 4b. Everything else a workshop keeps, several files at once, one card, one tap. An appointment for a car of the
+      // same import finds it. The data of the workshop itself comes from a paper that the service reads.
+      const set = [
+        ['kunden2.csv', 'Kundennummer;Name;Telefon;Kennzeichen;FIN;Marke\n601;Nora Neu;040 777777;HH-N 1;WVWZZZ1KZ6W000061;VW\n', 'text/csv'],
+        ['mitarbeiter.csv', 'Name;Tätigkeit;Eintritt;Monatsgehalt brutto;Stundenlohn\nMax Meistermann;Kfz-Meister;01.03.2021;3850,00;\nHanna Büro;Bürokraft;01.02.2023;;16,50\n', 'text/csv'],
+        ['ausgaben.csv', 'Datum,Empfänger,Belegnummer,Beschreibung,Kategorie,Betrag brutto,USt %,Zahlungsart\n2026-11-01,Immobilien Beispiel KG,M-11,Miete Halle,Miete,1785.00,19,Bank\n', 'text/csv'],
+        ['einkauf.csv', 'Lieferant;Rechnungsnummer;Rechnungsdatum;Netto;USt;Brutto;Status\nTeile Beispiel GmbH;TB-1;04.11.2026;312,40;59,36;371,76;bezahlt\n', 'text/csv'],
+        ['lager.txt', 'Artikelnummer\tBezeichnung\tBestand\tEinkaufspreis\tVerkaufspreis\nOF-1\tÖlfilter\t12\t7,90\t12,40\n', 'text/plain'],
+        ['termine.csv', 'Datum;Uhrzeit;Kennzeichen;Mechaniker;Grund\n28.12.2026;08:00;HH-N 1;Selim;Ölwechsel\n29.12.2026;09:00;ZZ-ZZ 9;Max;HU\n', 'text/csv'],
+        ['auftraege.csv', 'Kennzeichen;km-Stand;Beschwerde des Kunden;Geplante Arbeit;Status\nHH-AB 123;150000;Motor ruckelt;Injektoren prüfen;Diagnose\n', 'text/csv'],
+        ['rechnungen.json', JSON.stringify({ Rechnungen: [{ Rechnungsnummer: 'AR-1', Rechnungsdatum: '2026-10-14', Kundennummer: 601, Kennzeichen: 'HH-N 1', Brutto: 100, Positionen: [{ Bezeichnung: 'x', Menge: 1 }] }, { Rechnungsnummer: 'AR-2', Rechnungsdatum: '2026-10-15', Kundennummer: 601, Kennzeichen: 'HH-N 1', Brutto: 50, Positionen: [] }] }), 'application/json'],
+        ['stammdaten.txt', 'Stammdaten der Werkstatt\nStundensatz 95,00 EUR\nAufschlag 30 %\nTelefon 04151 555000', 'text/plain'],
+      ];
+      await page.evaluate(() => { workshop().workshopPhone = ''; });
+      const had = await page.evaluate(() => ({ x: db.expenses.length, j: db.journal.length, p: db.purchases.length, i: db.inventory.length, a: (db.appointments || []).length, r: db.repairs.length, inv: db.invoices.length, seq: workshop().auftragSeq }));
+      await page.evaluate((set) => { inserted.length = 0; asked.length = 0; script.push({ kind: 'workshop', workshop: { phone: '04151 555000', hourlyRate: '95', markup: '30' } }); pull(set); }, set);
+      const cardsBefore = await page.locator('.wai-confirm').count();
+      await send();
+      await page.waitForFunction((n) => document.querySelectorAll('.wai-confirm').length > n, cardsBefore);
+      const all = page.locator('.wai-confirm').last();
+      await all.locator('.wai-list').waitFor();
+      const shown = await all.innerText();
+      for (const part of lang === 'ar' ? ['2 موظفين', '1 مصروفات', '1 فواتير موردين', '1 قطع بالمخزن', '1 مواعيد', 'ZZ-ZZ 9', '1 طلبات شغل', '2 فواتير زبائن قديمة', '95', '30'] : ['2 Mitarbeiter', '1 Ausgaben', '1 Lieferantenrechnungen', '1 Lagerartikel', '1 Termine', 'ZZ-ZZ 9', '1 Aufträge', '2 alte Kundenrechnungen', '95', '30']) assert.ok(shown.replace(/[\u2066\u2069]/g, '').includes(part), part + ' in ' + shown);
+      assert.equal(await page.evaluate(() => asked.length), 1, 'only the paper without a table needs the service');
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + lang + '-alles.png' });
+      await all.locator('button').first().click();
+      await page.waitForFunction((n) => db.repairs.length === n + 1, had.r);
+      const got = await page.evaluate(() => { const car = db.vehicles.find((v) => v.plate === 'HH-N 1'), a = db.appointments.at(-1), r = db.repairs.at(-1), x = db.expenses.at(-1), w = workshop();
+        return { x: [db.expenses.length, x.note, x.total_amount, x.net_amount, x.category, x.imported], j: [db.journal.length, db.journal.at(-1).debit, db.journal.at(-1).note], p: [db.purchases.length, db.purchases.at(-1).invoice_number, db.purchases.at(-1).payment_status],
+          i: [db.inventory.length, db.inventory.at(-1).sku, db.inventory.at(-1).qty], a: [db.appointments.length, a.vehicleId === car.id, a.customerId === car.customerId, a.date, a.time], r: [db.repairs.length, r.vehicleId, r.status, /^AU-/.test(r.number)],
+          inv: db.invoices.length, w: [w.hourlyRate, w.partsMarkup, w.workshopPhone], staff: inserted.filter(([t]) => t === 'wp_employees').flatMap(([, rows]) => rows).map((e) => [e.name, e.salary, e.hourly_rate, e.hire_date, e.company_id === session.company.id, e.user_id]) }; });
+      assert.deepEqual(got.x, [had.x + 1, 'Miete Halle', 1785, 1500, 'Miete / Pacht', true]);
+      assert.deepEqual(got.j, [had.j + 1, 1785, 'Miete Halle']);
+      assert.deepEqual([got.p, got.i], [[had.p + 1, 'TB-1', 'paid'], [had.i + 1, 'OF-1', 12]]);
+      assert.deepEqual([got.a, got.r, got.inv], [[had.a + 1, true, true, '2026-12-28', '08:00'], [had.r + 1, 'v1', 'diag', true], had.inv], 'no invoice is created from a list');
+      assert.deepEqual(got.staff, [['Max Meistermann', 3850, null, '2021-03-01', true, null], ['Hanna Büro', null, 16.5, '2023-02-01', true, null]]);
+      // Rate and margin of a workshop that has written invoices are never changed by a file; an empty field is filled.
+      assert.deepEqual(got.w.slice(2), ['04151 555000']);
+      assert.deepEqual(got.w.slice(0, 2), had.inv ? await page.evaluate(() => [workshop().hourlyRate, workshop().partsMarkup]) : [95, 30]);
+      // The same files again: nothing twice.
+      await page.evaluate((set) => { script.push({ kind: 'workshop', workshop: { phone: '04151 555000', hourlyRate: '95', markup: '30' } }); pull(set.filter(([n]) => !/kunden2|rechnungen|mitarbeiter/.test(n))); }, set);
+      const before2 = await page.locator('.wai-confirm').count();
+      await send();
+      await page.waitForFunction((t) => [...document.querySelectorAll('.wai-log .wai-a')].at(-1)?.textContent.includes(t), await page.evaluate((l) => WP.MaxiText[l].fileNone, lang));
+      assert.equal(await page.locator('.wai-confirm').count(), before2);
+      assert.deepEqual(await page.evaluate(() => [db.expenses.length, db.inventory.length, db.repairs.length]), [had.x + 1, had.i + 1, had.r + 1]);
+
       // 5. Headings that the program does not know: the service names the columns from the beginning, all rows come from the file.
       const long = 'Wer;Womit;Rufen\n' + Array.from({ length: 300 }, (_, i) => `Person ${i};HH-L ${1000 + i};0401${String(10000 + i)}`).join('\n');
       await page.evaluate((long) => { asked.length = 0; script.push({ kind: 'customers', tables: [{ sheet: 0, head: 0, fields: [{ column: 0, field: 'name' }, { column: 1, field: 'plate' }, { column: 2, field: 'phone' }] }] }); pull([['fremd.csv', long, 'text/csv']]); }, long);
-      const now = await count();
+      const now = await count(), cards5 = await page.locator('.wai-confirm').count();
       await send();
-      await page.waitForFunction((n) => document.querySelectorAll('.wai-confirm').length > n, cards);
+      await page.waitForFunction((n) => document.querySelectorAll('.wai-confirm').length > n, cards5);
       assert.equal(await page.evaluate(() => asked[0].doc.includes('Person 5') && !asked[0].doc.includes('Person 50')), true, 'only the beginning leaves the device');
       await page.locator('.wai-confirm').last().locator('button').nth(1).click();
       assert.deepEqual((await count()).slice(0, 2), now.slice(0, 2), 'cancelled');

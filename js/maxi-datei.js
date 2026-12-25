@@ -113,7 +113,7 @@
     const lists = Array.isArray(json) ? [['', json]] : Object.entries(json || {}).filter(([, v]) => Array.isArray(v));
     return lists.filter(([, l]) => l.length > 1 && l.every((x) => x && typeof x === 'object' && !Array.isArray(x))).map(([name, l]) => {
       const keys = [...new Set(l.flatMap(Object.keys))].slice(0, 300);
-      return { name, rows: [keys, ...l.map((x) => keys.map((k) => (x[k] && typeof x[k] === 'object' ? '' : s(x[k]))))] };
+      return { name, rows: [keys, ...l.map((x) => keys.map((k) => (Array.isArray(x[k]) ? JSON.stringify(x[k]) : x[k] && typeof x[k] === 'object' ? '' : x[k] === true ? 'ja' : x[k] === false ? 'nein' : s(x[k]))))] };
     });
   }
   async function scanned(pdf, max) {
@@ -135,6 +135,10 @@
     if (k === 'docx') {
       const doc = (await unzip(file, /^word\/document\.xml$/))['word/document.xml'] || '';
       const line = (t) => xml(t.replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*>/g, '\n').replace(/<[^>]+>/g, ''));
+      // Tables of the document are tables for the program too; the text between them stays text.
+      const cells = (r) => [...r.matchAll(/<w:tc[ >][^]*?<\/w:tc>/g)].map((c) => s(xml(c[0].replace(/<\/w:p>/g, ' ').replace(/<[^>]+>/g, ''))));
+      const sheets = [...doc.matchAll(/<w:tbl[ >][^]*?<\/w:tbl>/g)].map((t) => ({ name: '', rows: [...t[0].matchAll(/<w:tr[ >][^]*?<\/w:tr>/g)].map((r) => cells(r[0])).filter((r) => r.some(Boolean)) })).filter((x) => x.rows.length > 1);
+      if (sheets.length) return { sheets, text: doc.replace(/<w:tbl[ >][^]*?<\/w:tbl>/g, '').split('</w:p>').map(line).filter((l) => l.trim()).join('\n') };
       return { text: doc.replace(/<w:tr[ >][^]*?<\/w:tr>/g, (r) => '<w:p>' + [...r.matchAll(/<w:tc[ >][^]*?<\/w:tc>/g)].map((c) => c[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).join(' | ') + '</w:p>').split('</w:p>').map(line).filter((l) => l.trim()).join('\n') };
     }
     if (k === 'pdf') {
@@ -216,6 +220,147 @@
     return out;
   }
 
+  // ---- everything else a workshop keeps (owner 25.12.2026 21:31 and 26.12.2026 00:15): staff and pay, expenses, invoices of
+  // suppliers, stock, appointments, repair orders. Each kind of table is known by its headings. ----
+  const KINDS = {
+    employees: { need: (f) => f.includes('name') || f.includes('last'), any: ['salary', 'hourly', 'job', 'hireDate'], heads: {
+      empNo: 'personalnummer personalnr pnr mitarbeiternummer mitarbeiternr', name: 'name mitarbeiter mitarbeitername', first: 'vorname', last: 'nachname', job: 'tatigkeit position beruf funktion stelle', phone: 'telefon mobil handy tel', email: 'email mail',
+      hireDate: 'eintritt eintrittsdatum eingestelltam eingestellt beginn', salary: 'monatsgehalt gehalt bruttogehalt monatsgehaltbrutto monatslohn lohn bruttolohn', hourly: 'stundenlohn stundensatz', weekHours: 'wochenstunden stundenprowoche', active: 'aktiv' } },
+    purchases: { need: (f) => f.includes('supplier') && f.includes('invoiceNo'), any: ['gross', 'net'], heads: {
+      supplier: 'lieferant lieferantenname kreditor', invoiceNo: 'rechnungsnummer rechnungsnr renr belegnummer', date: 'rechnungsdatum datum belegdatum', net: 'netto nettobetrag betragnetto', tax: 'ust mwst steuer ustbetrag', gross: 'brutto bruttobetrag betragbrutto betrag gesamt summe',
+      status: 'status bezahlt zahlungsstatus', items: 'positionen artikel beschreibung bemerkung notiz text' } },
+    expenses: { need: (f) => f.includes('date') && (f.includes('note') || f.includes('payee') || f.includes('category')), any: ['gross', 'net'], heads: {
+      date: 'datum belegdatum buchungsdatum', payee: 'empfanger zahlungsempfanger lieferant an firma', receiptNo: 'belegnummer belegnr beleg rechnungsnummer', note: 'beschreibung text verwendungszweck buchungstext bezeichnung', category: 'kategorie kostenart konto',
+      gross: 'betragbrutto brutto bruttobetrag betrag summe gesamt', net: 'netto nettobetrag betragnetto', tax: 'ust mwst steuer ustbetrag', rate: 'ustsatz mwstsatz steuersatz', method: 'zahlungsart zahlart bezahltmit' } },
+    stock: { need: (f) => f.includes('name') && f.includes('qty'), any: ['sku', 'buy', 'sell', 'minQty'], heads: {
+      sku: 'artikelnummer artnr artikelnr sku teilenummer teilenr', name: 'bezeichnung artikel artikelname name beschreibung', qty: 'bestand lagerbestand menge stuck anzahl', minQty: 'mindestbestand minbestand meldebestand', buy: 'einkaufspreis ek ekpreis einkauf', sell: 'verkaufspreis vk vkpreis verkauf preis' } },
+    appointments: { need: (f) => f.includes('date') && f.includes('time') && f.includes('plate'), any: ['date'], heads: {
+      date: 'datum tag termin', time: 'uhrzeit zeit', plate: 'kennzeichen', tech: 'mechaniker techniker mitarbeiter monteur', reason: 'grund anlass bemerkung arbeit notiz beschreibung' } },
+    repairs: { need: (f) => f.includes('plate') && !f.includes('date'), any: ['complaint', 'work'], heads: {
+      plate: 'kennzeichen', km: 'kmstand km kilometerstand', complaint: 'beschwerde beschwerdedeskunden kundenangabe fehler problem', work: 'geplantearbeit arbeit arbeiten auftrag tatigkeit beschreibung', status: 'status', date: 'datum' } },
+    invoices: { need: (f) => f.includes('invNo') && f.includes('date') && (f.includes('custNo') || f.includes('plate') || f.includes('customer')), any: ['gross', 'net', 'lines'], heads: {
+      invNo: 'rechnungsnummer rechnungsnr renr', date: 'rechnungsdatum datum', custNo: 'kundennummer kundennr kdnr', customer: 'kunde kundenname name', plate: 'kennzeichen', gross: 'brutto bruttobetrag gesamt summe betrag', net: 'netto', lines: 'positionen' } },
+  };
+  const DICT = Object.fromEntries(Object.entries(KINDS).map(([type, k]) => {
+    const words = new Map();
+    for (const [field, list] of Object.entries(k.heads)) for (const w of list.split(' ')) if (!words.has(w)) words.set(w, field);
+    return [type, words];
+  }));
+  // "USt %" and "USt" are two columns: a rate is marked.
+  const headKey = (cell) => plain(cell) + (/%|satz/i.test(cell) && !/satz/i.test(plain(cell)) ? 'satz' : '');
+  // Which kind of table this is and which column is what. Without any service when the headings are plain.
+  function tableOf(rows) {
+    let best = null;
+    const people = columns(rows);
+    if (people) best = { type: 'customers', ...people };
+    for (let head = 0; head < Math.min(rows.length, 8); head++) {
+      for (const [type, k] of Object.entries(KINDS)) {
+        const fields = [], left = [], seen = new Set();
+        rows[head].forEach((cell, column) => {
+          const key = headKey(cell), field = DICT[type].get(key);
+          if (field && !seen.has(field)) {
+            seen.add(field);
+            fields.push({ column, field });
+          } else if (key && !NONE.has(key)) left.push(cell);
+        });
+        const names = fields.map((f) => f.field);
+        if (fields.length < 3 || !k.need(names) || !k.any.some((a) => names.includes(a))) continue;
+        if (!best || fields.length - left.length > best.fields.length - best.left.length) best = { type, head, fields, left, sure: !left.length };
+      }
+    }
+    return best;
+  }
+  const amount = (v) => {
+    let t = s(v).replace(/[^0-9.,-]/g, '');
+    if (!t) return null;
+    if (t.includes(',') && t.includes('.')) t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+    else if (t.includes(',')) t = t.replace(',', '.');
+    else if (/^-?\d{1,3}(?:\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    const n = Number(t);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  };
+  const iso = (v) => {
+    const t = s(v), a = t.match(/^(\d{4})-(\d{2})-(\d{2})/), b = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+    if (a) return a[0];
+    if (!b) return '';
+    return (b[3].length === 2 ? '20' + b[3] : b[3]) + '-' + b[2].padStart(2, '0') + '-' + b[1].padStart(2, '0');
+  };
+  const yes = (v) => !/^(?:nein|no|false|0|offen|inaktiv|ausgeschieden|unbezahlt|open)$/i.test(s(v));
+  const CATS = [[/miete|pacht/i, 'Miete / Pacht'], [/strom|wasser|heiz|energie|gas/i, 'Strom, Wasser, Heizung'], [/versicher/i, 'Versicherungen'], [/werkzeug|gerat|gerät/i, 'Werkzeug & Geräte'], [/werkstattbedarf|verbrauch|reinigung/i, 'Werkstattbedarf'],
+    [/fahrzeug|kfz|tank|kraftstoff/i, 'Fahrzeugkosten'], [/telefon|internet|mobilfunk/i, 'Telefon / Internet'], [/buro|büro|software|lizenz/i, 'Büro & Software'], [/werbung|marketing/i, 'Werbung'], [/gebuhr|gebühr|beitrag|prufung|prüfung/i, 'Gebühren & Beiträge'],
+    [/steuerberat/i, 'Steuerberatung'], [/bewirtung/i, 'Bewirtung'], [/entsorg/i, 'Entsorgung'], [/lohn|löhne|gehalt|fremdleistung/i, 'Löhne / Fremdleistung']];
+  const STATUS = [[/diagnos/i, 'diag'], [/wart|teile/i, 'wait_parts'], [/arbeit|working/i, 'working'], [/fertig|ready|abhol/i, 'ready'], [/ausgeliefert|abgeholt|delivered/i, 'delivered']];
+  // Flat rows of one kind -> records of the program. have: what is there already (nothing twice). cars: vehicles by plate,
+  // the new ones of the same import included. Nothing is written here. out.skip: already there, out.bad: not usable,
+  // out.lost: no vehicle with this plate.
+  function book(type, rows, have, cars, make, today) {
+    const out = { add: [], skip: 0, bad: 0, lost: [] }, key = (...p) => p.map(plain).join('|'), seen = new Set();
+    const car = (plate) => tight(plate) && cars.find((v) => tight(v.plate) === tight(plate));
+    const once = (k, known) => {
+      if (known || seen.has(k)) return !++out.skip;
+      seen.add(k);
+      return true;
+    };
+    for (const r of rows) {
+      if (type === 'employees') {
+        const name = caps(s([r.first, r.last].filter(Boolean).join(' ') || r.name));
+        if (!name) out.bad++;
+        else if (once(key(name), have.some((e) => plain(e.name) === plain(name)))) {
+          out.add.push({ name, job: s(r.job), phone: s(r.phone), email: EMAIL.test(s(r.email)) ? s(r.email) : '', salary: amount(r.salary), hourly_rate: amount(r.hourly), hire_date: iso(r.hireDate) || null, active: r.active === undefined || yes(r.active),
+            note: [r.empNo && 'Personalnummer ' + s(r.empNo), r.weekHours && 'Wochenstunden ' + s(r.weekHours)].filter(Boolean).join(', ') });
+        }
+      } else if (type === 'expenses') {
+        const date = iso(r.date), rate = r.rate !== undefined && amount(r.rate) !== null ? amount(r.rate) : null;
+        let total = amount(r.gross), net = amount(r.net), tax = amount(r.tax);
+        if (total === null && net !== null) total = Math.round((net + (tax ?? (rate !== null ? net * rate / 100 : 0))) * 100) / 100;
+        const note = s(r.note) || s(r.payee);
+        if (!date || !(total > 0) || !note) {
+          out.bad++;
+          continue;
+        }
+        if (net === null) net = tax !== null ? Math.round((total - tax) * 100) / 100 : rate !== null ? Math.round(total / (1 + rate / 100) * 100) / 100 : total;
+        tax = Math.round((total - net) * 100) / 100;
+        const cash = /^bar|cash|نقد/i.test(s(r.method)), no = s(r.receiptNo);
+        const known = have.some((e) => s(e.date).slice(0, 10) === date && Math.abs(Number(e.total_amount ?? e.amount) - total) < 0.005 && (no ? s(e.receipt_number) === no : plain(e.note) === plain(note)));
+        if (once(key(date, total, no || note), known)) {
+          // Cash paid long ago is not booked into the signed cash book of today: the way of payment stays open and is named.
+          out.add.push(make('x', { date, note: note + (cash ? ' (bar bezahlt)' : ''), category: (CATS.find(([re]) => re.test(s(r.category))) || (s(r.category) ? [0, s(r.category)] : CATS.find(([re]) => re.test(note)) || [0, 'Sonstiges']))[1], supplier_name: s(r.payee), receipt_number: no,
+            taxRate: [0, 7, 19].find((x) => Math.abs(net * x / 100 - tax) < 0.02) ?? (rate ?? 19), amount: total, total_amount: total, net_amount: net, tax_amount: tax, payment_method: cash ? '' : /kart|card/i.test(s(r.method)) ? 'card' : 'bank', imported: true }));
+        }
+      } else if (type === 'purchases') {
+        const supplier = s(r.supplier), no = s(r.invoiceNo);
+        let total = amount(r.gross), net = amount(r.net), tax = amount(r.tax);
+        if (total === null && net !== null) total = Math.round((net + (tax || 0)) * 100) / 100;
+        if (!supplier || !(total > 0)) {
+          out.bad++;
+          continue;
+        }
+        if (net === null) net = tax !== null ? Math.round((total - tax) * 100) / 100 : total;
+        tax = Math.round((total - net) * 100) / 100;
+        if (once(key(supplier, no || total), have.some((p) => plain(p.supplier) === plain(supplier) && (no ? s(p.invoice_number) === no : Math.abs(Number(p.total_amount) - total) < 0.005 && s(p.date).slice(0, 10) === iso(r.date))))) {
+          out.add.push(make('p', { supplier, invoice_number: no, date: iso(r.date) || today, total_amount: total, subtotal: net, tax_amount: tax, taxRate: [0, 7, 19].find((x) => Math.abs(net * x / 100 - tax) < 0.02), payment_status: /^(?:bezahlt|paid|ja|yes)$/i.test(s(r.status)) ? 'paid' : 'pending', notes: s(r.items), receipt_url: '', imported: true }));
+        }
+      } else if (type === 'stock') {
+        const name = s(r.name), sku = s(r.sku), qty = amount(r.qty);
+        if (!name || qty === null) out.bad++;
+        // An article that is there keeps its stock: a list never overwrites what the shelf says.
+        else if (once(key(sku || name), have.some((i) => (sku ? plain(i.sku) === plain(sku) : plain(i.name) === plain(name))))) out.add.push(make('i', { sku, name, qty, ...(amount(r.minQty) !== null ? { minQty: Math.max(0, amount(r.minQty)) } : {}), buy: amount(r.buy) || 0, sell: amount(r.sell) || 0 }));
+      } else if (type === 'appointments') {
+        const v = car(r.plate), date = iso(r.date), time = (s(r.time).match(/^(\d{1,2})[:.](\d{2})/) || []).slice(1).map((x) => x.padStart(2, '0')).join(':');
+        if (!date || !time) out.bad++;
+        else if (!v) out.lost.push(s(r.plate));
+        else if (once(key(date, time, v.id), have.some((a) => a.date === date && a.time === time && a.vehicleId === v.id))) out.add.push(make('ap', { vehicleId: v.id, customerId: v.customerId || '', date, time, tech: s(r.tech), note: s(r.reason), status: 'confirmed' }));
+      } else if (type === 'repairs') {
+        const v = car(r.plate), complaint = s(r.complaint), work = s(r.work);
+        if (!complaint && !work) out.bad++;
+        else if (!v) out.lost.push(s(r.plate));
+        else if (once(key(v.id, complaint || work), have.some((x) => x.vehicleId === v.id && plain(x.complaint) === plain(complaint || work) && x.status !== 'delivered'))) {
+          out.add.push(make('r', { vehicleId: v.id, complaint: complaint || work, description: work, jobs: [], parts: [], tech: '', hours: 1, status: (STATUS.find(([re]) => re.test(s(r.status))) || [0, 'intake'])[1], km: number(r.km), fuel: 'half', photos: [], date: iso(r.date) || today }));
+        }
+      }
+    }
+    return out;
+  }
   // ---- from read values to records of the program ----
   const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
   const number = (v) => {
@@ -375,6 +520,6 @@
     const ident = { ...(b.ident || {}), ...Object.fromEntries(Object.entries(a.ident || {}).filter(([, x]) => s(x))) };
     return { ...b, ...a, ...(Object.keys(ident).length ? { ident } : {}), ...(files.length ? { files } : {}), ...(extra.length ? { extra } : {}) };
   }
-  WP.MaxiDatei = { IDENT, kind, open, columns, take, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
+  WP.MaxiDatei = { KINDS, tableOf, book, amount, IDENT, kind, open, columns, take, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiDatei;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1665,7 +1665,8 @@
         }
         if (message) add(log, 'div', message, 'wai-q');
       }
-      const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [];
+      const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [], other = {};
+      let shopData = null;
       let hidden = '';
       send.disabled = true;
       stop.hidden = false;
@@ -1684,8 +1685,8 @@
             for (const [k, v] of Object.entries(maker.vehicle)) got.vehicle[k] ||= v;
           }
           // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
-          const maps = c.sheets?.map((x) => sheets.columns(x.rows));
-          if (maps?.length && maps.every((m) => m?.sure) && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
+          const maps = c.sheets?.map((x) => sheets.tableOf(x.rows));
+          if (maps?.length && maps.every((m) => m?.sure || m?.type === 'invoices') && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
           got ||= await understand(c, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
           if (got?.problem) problem = got.problem;
           if (!problem && got?.kind === 'customers' && c.sheets && !got.tables.length && (c.sheets.reduce((n, x) => n + x.rows.length, 0) > 40 || !got.records.length)) {
@@ -1711,9 +1712,10 @@
         if (c.more) note(T('filePages'));
         if (got.answer && (message || got.kind === 'other')) note(got.answer);
         if (got.kind === 'customers') {
-          for (const t of got.tables) if (c.sheets?.[t.sheet]) rows.push(...sheets.take(c.sheets[t.sheet].rows, t));
+          for (const t of got.tables) if (c.sheets?.[t.sheet]) (!t.type || t.type === 'customers' ? rows : other[t.type] ||= []).push(...sheets.take(c.sheets[t.sheet].rows, t));
           rows.push(...got.records);
-        } else if (got.kind === 'vehicle') cars.push([got, f]);
+        } else if (got.kind === 'workshop') shopData = { ...shopData, ...got.workshop };
+        else if (got.kind === 'vehicle') cars.push([got, f]);
         else if (got.kind !== 'other') later.push([got.kind, f]);
         if (got.kind !== 'customers') hidden += '\n📄 ' + f.name + ': ' + (got.kind === 'vehicle' ? JSON.stringify({ ...got.vehicle, extra: got.extra }) : String(c.text || '')).slice(0, 3000);
       }
@@ -1729,7 +1731,7 @@
         await carFile(got, f, message);
         if (!current()) return true;
       }
-      if (rows.length) listCard(rows);
+      if (rows.length || Object.keys(other).length || shopData) await listCard(rows, other, shopData);
       // Papers with a way of their own: the program's reader and its form.
       for (const [kind, f] of later.slice(0, 1)) {
         paper = lastPaper = f;
@@ -1811,17 +1813,50 @@
       call('openVehicle', v);
     }
     // Customers with their vehicles from another program. Counted and shown first, one tap enters all of them.
-    function listCard(rows) {
+    // Everything else a workshop keeps comes on the same card (owner 26.12.2026 00:15): staff and pay, expenses, invoices of
+    // suppliers, stock, appointments, repair orders, and the data of the workshop itself.
+    const BOOKS = { employees: ['👷', 'Mitarbeiter', 'موظفين', 'employees'], expenses: ['💶', 'Ausgaben', 'مصروفات', 'expenses'], purchases: ['🧾', 'Lieferantenrechnungen', 'فواتير موردين', 'purchases'], stock: ['📦', 'Lagerartikel', 'قطع بالمخزن', 'inventory'],
+      appointments: ['📅', 'Termine', 'مواعيد', 'appointments'], repairs: ['🔧', 'Aufträge', 'طلبات شغل', 'repairs'] };
+    const SHOP = { name: 'workshopName', owner: 'workshopOwner', address: 'workshopAddress', phone: 'workshopPhone', email: 'workshopEmail', taxNo: 'workshopSteuerNr', vatId: 'workshopTaxId' };
+    const L = (de, ar) => (lang === 'ar' ? ar : de);
+    async function listCard(rows, other = {}, shopData = null) {
       const make = (kind, x) => ({ id: W.id(kind), companyId: company, ...x, updatedAt: new Date().toISOString() });
       const plan = () => sheets.plan(rows, { customers: live('customers'), vehicles: live('vehicles') }, make);
       const p = plan(), n = (x) => ltr(x.toLocaleString('de-DE'));
+      // Staff lives in the account only: who is there already is asked once.
+      const staff = other.employees ? (await sb.from('wp_employees').select('name').eq('company_id', company).then((r) => r.data, () => null)) || [] : [];
+      if (!current()) return;
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+      const books = (cars) => Object.fromEntries(Object.keys(BOOKS).filter((k) => other[k]?.length).map((k) => [k, sheets.book(k, other[k], k === 'employees' ? staff : live(BOOKS[k][3]), cars, make, today)]));
+      const b = books([...live('vehicles'), ...p.vehicles]);
+      // Data of the workshop: only what is still empty. Rate and margin only while no invoice was written here.
+      const shopPut = () => {
+        const w = call('workshop') || {}, put = {};
+        for (const [k, key] of Object.entries(SHOP)) if (shopData?.[k] && !String(w[key] || '').trim()) put[key] = shopData[k];
+        if (!live('invoices').length) {
+          const rate = sheets.amount(shopData?.hourlyRate), margin = sheets.amount(shopData?.markup);
+          if (rate > 0 && rate !== Number(w.hourlyRate)) put.hourlyRate = rate;
+          if (margin >= 0 && margin !== null && margin <= 500 && margin !== Number(w.partsMarkup)) put.partsMarkup = margin;
+        }
+        return put;
+      };
+      const sp = shopData ? shopPut() : {};
       const warn = [[p.known, 'fileKnown'], [p.fills.length + p.links.length, 'fileFills'], [p.loose, 'fileLoose'], [p.bad, 'fileBad'], [p.odd, 'fileOdd']].filter(([x]) => x);
-      if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length) return note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k))].join('\n'));
+      const bookLines = Object.entries(b).map(([k, o]) => BOOKS[k][0] + ' ' + n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]) +
+        (o.skip ? ' · ✓ ' + n(o.skip) + ' ' + L('schon vorhanden', 'موجودين من قبل') : '') + (o.bad ? ' · ⚠ ' + n(o.bad) + ' ' + L('Zeilen unbrauchbar', 'أسطر ناقصة') : '') +
+        (o.lost.length ? ' · ⚠ ' + L('kein Fahrzeug mit Kennzeichen: ', 'ما في سيارة بهاللوحة: ') + ltr([...new Set(o.lost)].slice(0, 6).join(', ')) : ''));
+      // Invoices to customers of another program are no invoices of this one: they come as a read-only archive, not yet.
+      if (other.invoices?.length) bookLines.push('🧾 ' + n(other.invoices.length) + ' ' + L('alte Kundenrechnungen: werden noch nicht übernommen (kommen als Archiv zum Nachlesen, ohne neue Rechnungsnummern).', 'فواتير زبائن قديمة: لسا ما بتنزل (رح تنزل كأرشيف للقراءة، بدون أرقام فواتير جديدة).'));
+      const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
+      const some = Object.values(b).some((o) => o.add.length) || shopLines.length;
+      if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length && !some) return note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k)), ...bookLines].join('\n'));
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', T('fileList'));
       // Into which workshop: a list for a test workshop must never land in the real one unnoticed.
       add(card, 'div', '🏠 ' + (lang === 'ar' ? 'بتنزل على ورشة: ' : 'Wird eingetragen in Werkstatt: ') + String(owner.company?.name || company));
-      add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
+      if (rows.length) add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
+      for (const line of bookLines) add(card, 'div', line);
+      if (shopLines.length) add(card, 'div', '🏠 ' + L('Daten der Werkstatt: ', 'بيانات الورشة: ') + shopLines.join(lang === 'ar' ? '، ' : ', '));
       for (const [x, k] of warn) add(card, 'div', (/Bad|Odd|Loose/.test(k) ? '⚠ ' : '✓ ') + n(x) + ' ' + T(k));
       const box = add(card, 'div', '', 'wai-list');
       for (const c of p.customers.slice(0, 200)) {
@@ -1841,12 +1876,12 @@
         memo.push('Maxi: ' + text);
       };
       no.onclick = () => done(T('cancelled'));
-      yes.onclick = () => {
+      yes.onclick = async () => {
         if (!current() || yes.disabled) return;
         yes.disabled = no.disabled = true;
         if (test !== (setting('maxiPractice') !== false)) return done(T('cardOld'));
         if (test) return done(T('filePractice'));
-        if (!mayCars() || roleCan('customers') !== true) return done(T('denied'));
+        if (rows.length && (!mayCars() || roleCan('customers') !== true) || call('canEdit') !== true) return done(T('denied'));
         const now = plan(), at = new Date().toISOString(), changed = new Set(); // against what is there at this moment
         for (const [row, x] of now.fills) {
           if (x.km) x.km = +x.km;
@@ -1859,18 +1894,59 @@
         }
         db.customers.push(...now.customers);
         db.vehicles.push(...now.vehicles);
+        // The rest against what is there at this moment, the vehicles of this import included. Each kind needs its right.
+        const nowBooks = books(live('vehicles').concat(now.vehicles.filter((v) => !live('vehicles').includes(v)))), told = [], denied = [], groups = [];
+        const may = { employees: () => call('isWorkshopOwner') === true, expenses: () => roleCan('expenses') === true, purchases: () => roleCan('purchases') === true, stock: () => roleCan('inventory') === true, appointments: () => roleCan('appointments') === true, repairs: () => roleCan('repairs') === true };
+        for (const [k, o] of Object.entries(nowBooks)) {
+          if (!o.add.length) continue;
+          const label = n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]);
+          if (!may[k]()) {
+            denied.push(L(BOOKS[k][1], BOOKS[k][2]));
+            continue;
+          }
+          if (k === 'employees') {
+            const r = await sb.from('wp_employees').upsert(o.add.map((e) => ({ company_id: company, id: W.id('e'), user_id: null, ...e })), { onConflict: 'company_id,id' }).then((x) => x, (e) => ({ error: e }));
+            if (!current()) return;
+            if (r?.error) {
+              denied.push(L(BOOKS[k][1], BOOKS[k][2]));
+              continue;
+            }
+          } else if (k === 'repairs') {
+            for (const r of o.add) r.number = call('nextAuftragNumber');
+            db.repairs.push(...o.add);
+            groups.push([o.add, 'upsertRepairCloud']);
+          } else if (k === 'expenses') {
+            db.expenses.push(...o.add);
+            // Every expense has its line in the journal, like one typed by hand.
+            for (const x of o.add) db.journal.push({ id: W.id('j'), companyId: company, date: x.date, account: call('t', 'expenses'), debit: x.total_amount, credit: 0, note: x.note });
+            groups.push([o.add, 'upsertExpenseCloud']);
+          } else {
+            const table = { purchases: 'purchases', stock: 'inventory', appointments: 'appointments' }[k];
+            (db[table] ||= []).push(...o.add);
+            groups.push([o.add, { purchases: 'upsertPurchaseCloud', stock: 'upsertInventoryCloud', appointments: 'upsertAppointmentCloud' }[k]]);
+          }
+          told.push(BOOKS[k][0] + ' ' + label);
+        }
+        const shopNow = shopData && call('isWorkshopOwner') === true ? shopPut() : {};
+        if (Object.keys(shopNow).length) {
+          Object.assign(call('workshop'), shopNow);
+          told.push('🏠 ' + L('Daten der Werkstatt', 'بيانات الورشة'));
+        }
         call('save');
-        call('audit', 'import.customers', now.customers.length + ' / ' + now.vehicles.length);
-        done(T('fileSaved') + ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars'));
+        call('audit', 'import.customers', now.customers.length + ' / ' + now.vehicles.length + (told.length ? ' · ' + told.join(' · ') : ''));
+        done(T('fileSaved') + (rows.length ? ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars') : '') + (told.length ? ' · ' + told.join(' · ') : '') +
+          (denied.length ? '\n⚠ ' + L('Nicht eingetragen (keine Berechtigung oder Fehler): ', 'ما نزلوا (ما في صلاحية أو صار خطأ): ') + denied.join(lang === 'ar' ? '، ' : ', ') : ''));
         if (beside) call('render');
-        toCloud([...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], [...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))]);
+        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups]);
       };
     }
     // Four at a time, owners before their vehicles. What does not arrive now is sent by the usual sync later.
-    async function toCloud(people, cars) {
-      const line = add(log, 'div', '', 'wai-a'), total = people.length + cars.length;
+    async function toCloud(groups) {
+      const total = groups.reduce((x, [rows]) => x + rows.length, 0);
+      if (!total) return;
+      const line = add(log, 'div', '', 'wai-a'), people = groups.flatMap(([rows]) => rows), cars = [];
       let sent = 0;
-      for (const [rows, send] of [[people, 'upsertCustomerCloud'], [cars, 'upsertVehicleCloud']]) {
+      for (const [rows, send] of groups) {
         const queue = [...rows];
         await Promise.all([1, 2, 3, 4].map(async () => {
           for (let row; (row = queue.shift());) {
