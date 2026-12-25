@@ -2,7 +2,8 @@
 // "fold any open page to an icon, go on working, open it from the icon and continue; also Maxi; and every icon can be
 // moved with mouse or finger"). The program has one place for windows (#modalRoot). A folded window leaves the page
 // with all that is typed in it and comes back as the same window, so two windows never mix their fields. Folding is not
-// saving: the content lives in this tab only, therefore the program warns before it is left.
+// saving. What is open or folded is kept on this device (js/fenster-merk.js) and stands there again after the program
+// or the computer was closed.
 (function (W) {
   const WP = W.WP = W.WP || {}, D = W.document;
   const list = [];            // folded windows, the oldest first
@@ -46,6 +47,12 @@
     while (busy() && Date.now() < until) await new Promise((go) => { idle.push(go); setTimeout(go, 200); });
     return !busy();
   }
+  // Called by the windows themselves or by js/fenster-merk.js: how this window is opened again after a restart.
+  // fixed: what was typed one step earlier (reading a registration document has several steps).
+  function how(name, args, fixed) {
+    const m = box();
+    if (m) m._how = { name, args: JSON.parse(JSON.stringify(args || [])), fixed: fixed || null };
+  }
   function describe(m) {
     const h = m.querySelector('.modal-head h2, h1, h2')?.textContent.trim() || say('Fenster', 'نافذة');
     const v = (q) => String(m.querySelector(q)?.value || '').trim();
@@ -57,7 +64,7 @@
   function take(under) {
     const b = back(), m = box();
     if (!b || !m) return null;
-    const w = { ...describe(m), id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: m._key || '', node: b, box: m, top: m.scrollTop, who: who(), state: keep(), under: !!under };
+    const w = { ...describe(m), id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: m._key || '', node: b, box: m, top: m.scrollTop, who: m._who || who(), state: keep(), under: !!under };
     m.contains(D.activeElement) && D.activeElement.blur();
     b.remove();
     list.push(w);
@@ -121,7 +128,9 @@
     const m = box();
     if (!m) return;
     m._key = nextKey;
+    m._who = who();
     nextKey = '';
+    WP.FensterMerk?.born(m);
     const close = m.querySelector('#xmod');
     if (close && !m.querySelector('#xfold')) {
       const b = D.createElement('button');
@@ -140,6 +149,7 @@
     m._start = undefined;
     setTimeout(() => { if (m.isConnected && m._start === undefined) m._start = values(m); }, 0);
     draw();
+    WP.FensterMerk?.soon();
   }
   function closed() {
     for (let i = list.length - 1; i >= 0; i--) {
@@ -152,6 +162,7 @@
       break;
     }
     draw();
+    WP.FensterMerk?.soon();
   }
   // For a window that only helps the one below it: that one returns when the helper is closed.
   function over() {
@@ -212,6 +223,7 @@
   const chips = new Map();
   function draw() {
     if (!D.body) return;
+    WP.FensterMerk?.seen();
     const now = mine();
     for (const [id, el] of chips) {
       if (now.some((w) => w.id === id)) continue;
@@ -252,6 +264,7 @@
       }, (x, y) => {
         fit(el, x, y);
         w.at = { x, y };
+        WP.FensterMerk?.soon();
       }, () => open(w.id));
       el.onkeydown = (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -265,19 +278,27 @@
     for (const el of chips.values()) fit(el, parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0);
   });
   W.addEventListener('beforeunload', (e) => {
-    if (!list.length) return;
+    WP.FensterMerk?.flush();
+    if (!loose().length) return;
     e.preventDefault();
     e.returnValue = '';
   });
-  // Signing out ends the session: what is folded and not saved would be lost.
-  function leaving(go) {
-    if (!list.length) return go();
-    const names = list.map((w) => '• ' + [w.title, w.sub].filter(Boolean).join(' · ')).join('\n');
-    W.askConfirm(say('Trotzdem abmelden?', 'بدك تطلع هيك؟'), say('Eingeklappte Fenster gehen verloren, sie sind nicht gespeichert:', 'النوافذ المطوية بتضيع، مو محفوظة:') + '\n' + names, () => {
+  // Folded, changed and not kept on the device: the few windows that cannot be opened again (or no storage at all).
+  const loose = () => list.filter((w) => !(w.box._how && WP.FensterMerk?.works()) && dirty(w.box));
+  // Signing out: what is open stays on the device for this user and comes back with the next sign-in.
+  async function leaving(go) {
+    const end = async () => {
+      await WP.FensterMerk?.away();
       list.length = 0;
+      root()?.replaceChildren();
       draw();
       go();
-    });
+    };
+    await WP.FensterMerk?.flush();
+    const lost = loose();
+    if (!lost.length) return end();
+    const names = lost.map((w) => '• ' + [w.title, w.sub].filter(Boolean).join(' · ')).join('\n');
+    W.askConfirm(say('Trotzdem abmelden?', 'بدك تطلع هيك؟'), say('Eingeklappte Fenster gehen verloren, sie sind nicht gespeichert:', 'النوافذ المطوية بتضيع، مو محفوظة:') + '\n' + names, end);
   }
   // Reading a photo and asking the shop write their answer into the open window: it is folded after that.
   function watch(owner, name) {
@@ -295,5 +316,9 @@
     for (const n of ['article', 'kba']) watch(WP.Teiltool, n);
   });
   const names = () => mine().map(({ id, title, sub, key, box: m }) => ({ id, title, sub, key, invoice: !!m.querySelector('#invRows'), vehicle: String(m.querySelector('#fv')?.value || '') }));
-  WP.Fenster = { before, opened, closed, over, fold, open, again, during, dirty, busy, drag, draw, leaving, list: names, any: () => list.length > 0 };
+  // For js/fenster-merk.js, which puts everything back after a restart.
+  const inner = { list, box, who, keep, give, take, put, values, ready };
+  const lastPage = (uid) => WP.FensterMerk?.lastPage(uid) || '';
+  const fields = () => (box() && WP.FensterMerk ? WP.FensterMerk.fields(box()) : null);
+  WP.Fenster = { inner, how, lastPage, fields, returned: () => mine().some((w) => w.box._back), before, opened, closed, over, fold, open, again, during, dirty, busy, drag, draw, leaving, list: names, any: () => list.length > 0 };
 })(window);

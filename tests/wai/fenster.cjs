@@ -226,16 +226,24 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => document.querySelectorAll('#modalRoot #invRows tr').length === 2);
       assert.equal(await chips.count(), 0);
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + lang + '-window.png' });
-      // Closing by the user still asks, and leaving the program warns while something is folded.
+      // Closing by the user still asks. Leaving the program needs no question: the window is kept (tests/wai/merk.cjs).
       await page.locator('#xmod').click();
       await page.locator('.ask-overlay #uvBack').click();
       await page.evaluate(() => WP.Fenster.fold());
+      assert.equal(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; }), false);
+      // A folded, changed window that cannot be opened again after a restart is not lost without a word.
+      await page.evaluate(() => { modal('Probe', '<input id="probe">', () => {}); });
+      await page.waitForTimeout(20);
+      await page.locator('#probe').fill('x');
+      await page.evaluate(() => WP.Fenster.fold());
       assert.equal(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; }), true);
-      await page.evaluate(() => WP.Fenster.leaving(() => { globalThis.left = true; }));
-      assert.ok(await page.locator('.ask-overlay').innerText().then((x) => x.includes('HH-AB 123')));
+      await page.evaluate(() => { WP.Fenster.leaving(() => { globalThis.left = true; }); });
+      const lost = await page.locator('.ask-overlay').innerText();
+      assert.ok(lost.includes('Probe') && !lost.includes('HH-AB 123'), lost);
       assert.equal(await page.evaluate(() => globalThis.left), undefined);
       await page.locator('#askYes').click();
-      assert.deepEqual(await page.evaluate(() => [globalThis.left, WP.Fenster.any()]), [true, false]);
+      await page.waitForFunction(() => globalThis.left);
+      assert.equal(await page.evaluate(() => WP.Fenster.any()), false);
       // On a large screen the window moves by its head, on a phone it fills the screen.
       await page.evaluate(() => customerModal());
       const h = await page.locator('#modalRoot .modal-head h2').boundingBox(), w0 = await modal.boundingBox();

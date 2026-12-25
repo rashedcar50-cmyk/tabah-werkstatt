@@ -90,10 +90,10 @@ function deleteExpense(xid){
 window.editExpense=editExpense; window.deleteExpense=deleteExpense;
 // One expense with everything the bookkeeping needs: date, who was paid, receipt number, text, category,
 // gross amount with VAT rate (net and VAT are calculated) and how it was paid.
-function expenseModal(existing){
+function expenseModal(existing, keepId){
   if(existing&&existing.id&&WP.Fenster&&WP.Fenster.again('expense:'+existing.id)) return;
   const x=existing||{}, ar=db.settings.uiLang==='ar', T=(de,a)=>ar?a:de;
-  const newId=existing?existing.id:id('x');   // the same id on every save attempt: a retry never books a second withdrawal
+  const newId=existing?existing.id:(keepId||id('x'));   // the same id on every save attempt: a retry never books a second withdrawal
   const rate=x.taxRate===undefined?19:Number(x.taxRate), tot=existing?expenseAmounts(x).total:'';
   const cats=EXPENSE_CATS.includes(x.category||'')||!x.category?EXPENSE_CATS:[x.category].concat(EXPENSE_CATS);
   modal(existing?t('edit'):t('newExpense'),`<div class="form-grid">
@@ -190,6 +190,7 @@ function expenseModal(existing){
     if(await save(true)===false) return;
     if(typeof upsertExpenseCloud==='function') upsertExpenseCloud(o); closeModal(); render();
   });
+  if(!existing && WP.Fenster) WP.Fenster.how('expenseModal',[null,newId]);   // reopened after a restart under the same id: a withdrawal is never booked twice
   const getExpReceipt=bindReceiptField('xRc');
   const show=()=>{ const v=parseAmount($('#xTotal').value), sp=splitGross(v, Number($('#xRate').value)); if($('#xSplit')) $('#xSplit').textContent=money(sp.net)+' / '+money(sp.tax); };
   $('#xTotal').oninput=show; $('#xRate').onchange=show; show();

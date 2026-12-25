@@ -158,7 +158,7 @@ function bindOriginal(kind,existing){
   if(existing?.original) show(expenseAmounts(existing));
   if(file) file.onchange=async ()=>{
     const selected=file.files[0];
-    prepared=null; failed=false;
+    prepared=null; failed=false; if(file.closest('.modal')) file.closest('.modal')._original=null;
     rate.disabled=false; rate.closest('.field').hidden=false; total.readOnly=false;
     info.textContent='';
     if(!selected) return;
@@ -173,6 +173,7 @@ function bindOriginal(kind,existing){
         return;
       }
       prepared=original;
+      if(file.closest('.modal')) file.closest('.modal')._original=original;   // kept with the open window (js/fenster-merk.js)
       const v=original.parsed;
       $(purchase?'#p_supplier':'#xSupp').value=v.supplier;
       $(purchase?'#p_inv':'#xNo').value=v.number;
@@ -183,6 +184,9 @@ function bindOriginal(kind,existing){
     }
     finally{ file.disabled=false; submit.disabled=false; }
   };
+  // The window comes back after a restart with the original that was already received and checked.
+  const win=file&&file.closest('.modal');
+  if(win) win._giveOriginal=original=>{ prepared=original; win._original=original; show(original.parsed); };
   return async row=>{
     if(failed || file?.disabled) throw Error('Bitte Original prüfen oder erneut auswählen');
     if(session?.company?.id!==cid || row.companyId!==cid) throw Error('Werkstatt gewechselt');
@@ -497,7 +501,7 @@ async function scanPurchaseDocument(ready){
       setPreviewFromFile(file);
     });
 
-    if(ready instanceof Blob){ setPreviewFromFile(ready); setTimeout(()=>{ if(btnRead.isConnected) btnRead.click(); },0); }
+    if(ready instanceof Blob){ try{ const dt=new DataTransfer(); dt.items.add(ready instanceof File?ready:new File([ready],'beleg.jpg',{type:ready.type})); fileInput.files=dt.files; }catch(e){} setPreviewFromFile(ready); setTimeout(()=>{ if(btnRead.isConnected) btnRead.click(); },0); }
 
     // قراءة سريعة: OCR فقط بدون رفع
     btnRead.onclick = ()=>{ const done=readNow(); if(window.WP&&WP.Fenster) WP.Fenster.during(done); return done; };   // not folded while it reads
