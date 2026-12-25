@@ -74,7 +74,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
           functions: {
             invoke(name, { body }) {
               if (name === 'werkstatt-ai') return Promise.resolve({ data: { request_id: body.request_id, mode: 'live', quota: { used: 1, limit: 10, percent: 10 }, state: 'missing' } });
-              const b = Object.fromEntries(body);
+              const b = body instanceof FormData ? Object.fromEntries(body) : body;
+              if (b.action === 'read') { globalThis.asked.push(b); return Promise.resolve({ data: { kind: 'other', answer: '', vehicle: {}, extra: [], tables: [], records: [], ...globalThis.script.shift() } }); }
               globalThis.asked.push(b);
               return Promise.resolve({ data: { commands: [], steps: [], more: false, sources: [], answer: '', ...globalThis.script.shift() } });
             },
@@ -147,6 +148,20 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await command('Bestätigen');
       assert.equal(await page.evaluate(() => db.customers.some((c) => c.name === 'Karl Probe')), true);
       assert.match(await command('Bestätigen'), /^No card is waiting/);
+      // A question about a file of a vehicle: fetched and read here, every part, nothing opens on the screen.
+      await page.evaluate(() => {
+        const v = db.vehicles.find((x) => x.id === 'v1');
+        v.factoryData = { source: 'datei', files: [{ ref: 'storage:de/fahrzeuge/1-abc-blatt.txt', name: 'blatt.txt', type: 'text/plain' }] };
+        save();
+        globalThis.receiptFile = () => Promise.resolve(new Blob(['Seite 1\n' + 'x'.repeat(23000) + '\nSeite 5: 1LJ Scheibenbremsen vorn'], { type: 'text/plain' }));
+        globalThis.viewReceipt = () => { globalThis.opened = true; };
+        asked.length = 0;
+        script.push({ kind: 'other', answer: 'nichts' }, { kind: 'other', answer: '1LJ Scheibenbremsen vorn' });
+      });
+      out = await page.evaluate(() => call.onCommand('Datei fragen HH-AB 123: Welche Bremsencodes stehen in der Datei?'));
+      assert.match(out, /nothing was opened/);
+      assert.match(out, /1LJ Scheibenbremsen vorn/);
+      assert.deepEqual(await page.evaluate(() => [asked.length, asked[0].action, asked[1].doc.includes('Seite 5'), globalThis.opened]), [2, 'read', true, undefined]);
       assert.deepEqual(errors, []);
       console.log('ja ' + lang + ' ' + width + ': OK');
       await page.close();

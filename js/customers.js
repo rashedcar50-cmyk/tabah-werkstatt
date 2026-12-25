@@ -441,6 +441,8 @@ function vehicleModal(prefill={}){
   };
   bindVinEnter('#vin',{vin:'#vin',make:'#mk',model:'#mo',year:'#yr',cc:'#cc',fuel:'#fuel',kw:'#kw',en:'#en',pa:'#pa'});
   bindPl24Import();
+  // An existing vehicle is edited, not added: the heading says so and names it (Maxi and the owner took it for a new one, 25.12.2026).
+  if(prefill.id){ const h=document.querySelector('#modalRoot .modal-head h2'); if(h) h.textContent=(db.settings.uiLang==='ar'?'تعديل السيارة':'Fahrzeug bearbeiten')+' · '+(prefill.plate||prefill.vin||''); }
   bindKbaEnter('#hsn','#tsn',{make:'#mk',model:'#mo',kw:'#kw',cc:'#cc',fuel:'#fuel',seats:'#vseats',weight:'#vmaxw',klass:'#vklass'});
 }
 // Low-friction entry point for places (like the invoice designer's quick

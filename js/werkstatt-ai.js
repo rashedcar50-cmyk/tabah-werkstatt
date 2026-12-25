@@ -478,6 +478,8 @@
       if (recall) return (await WP.MaxiLog?.find(company, uid, recall[1]) || []).join('\n').slice(0, 5000) || 'Nothing about this in earlier conversations.';
       const said = text.match(/^\s*(bestätigen|abbrechen)\b/i);
       if (said) return spokenYes(/^b/i.test(said[1]));
+      const about = text.match(/^\s*datei fragen\b([^:]*):\s*([^]+)/i);
+      if (about) return fileAnswer(about[1], about[2]);
       const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
       bubbles = {};
       try {
@@ -1204,6 +1206,8 @@
       }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
+      const about = text.match(/^\s*datei fragen\b([^:]*):\s*([^]+)/i);
+      if (about) return fileAnswer(about[1], about[2]).then((a) => (note(a.replace(/^[^\n]*\n/, '')), true));
       if (/^\s*datei einlesen\b/i.test(text)) {
         // The file that waits beside the text, else the one read last: "fill it in from the file" said to Maxi.
         const all = waitingFiles.length ? waitingFiles.splice(0) : lastFiles.length ? lastFiles : paper || lastPaper ? [paper || lastPaper] : [];
@@ -1601,9 +1605,53 @@
       }
       return got;
     }
+    // A question about the files that are kept with a vehicle (owner 25.12.2026 23:04: "read it without opening it on
+    // my screen, all pages, and analyse it"). The files are fetched and read here, page by page, nothing opens.
+    async function fileAnswer(which, question) {
+      const v = shop?.vehicleIn(which + ' ' + question, live('vehicles')) || live('vehicles').find((x) => x.id === lastVehicle);
+      if (!v) return 'NOT DONE: which vehicle? Name its number plate in the command.';
+      const kept = (v.factoryData?.files || []).slice(-3);
+      if (!kept.length) return 'No file is kept with ' + (v.plate || v.vin) + '. Ask the user to put the file into the conversation.';
+      const wait = add(log, 'div', T('fileReading'), 'wai-a'), out = [];
+      try {
+        for (const k of kept) {
+          const blob = await call('receiptFile', k.ref);
+          if (!current()) return 'The page was closed.';
+          if (!blob) {
+            out.push(k.name + ': could not be fetched.');
+            continue;
+          }
+          const c = await sheets.open(new File([blob], k.name, { type: k.type || blob.type })).catch(() => null);
+          if (!c) {
+            out.push(k.name + ': could not be read.');
+            continue;
+          }
+          const text = c.sheets ? sheets.sample(c.sheets) : c.text || '', pieces = c.pages || Array.from({ length: Math.min(6, Math.ceil(text.length / 22000)) }, (_, i) => text.slice(i * 22000, (i + 1) * 22000 + 500));
+          const answers = [];
+          for (let i = 0; i < pieces.length; i++) {
+            wait.textContent = T('fileReading') + ' ' + ltr(k.name + (pieces.length > 1 ? ' ' + (i + 1) + ' / ' + pieces.length : ''));
+            const photo = c.pages && await small(pieces[i]), body = new FormData();
+            const parts = { action: 'read', company_id: company, request_id: crypto.randomUUID(), lang, message: question.slice(0, 1400), name: k.name.slice(0, 200), doc: photo ? '' : pieces[i] };
+            for (const [key, x] of Object.entries(parts)) if (x) body.set(key, x);
+            if (photo) body.set('file', photo, 'seite.jpg');
+            const r = await voiceCall(body).catch(() => null);
+            if (!current()) return 'The page was closed.';
+            answers.push(r?.kind ? r.answer || 'nothing about this in this part' : 'this part could not be read');
+          }
+          const size = c.pages ? pieces.length + (c.more ? ' of more' : '') + ' scanned pages' : c.lines ? c.lines.length + ' lines of text, complete' : 'the table';
+          out.push('FILE ' + k.name + ' (read: ' + size + (text.length > 6 * 22000 ? ', only the first part of a very long file' : '') + '):\n' + answers.join('\n'));
+        }
+      } finally {
+        wait.remove();
+      }
+      readPack();
+      return 'Read from the files kept with ' + (v.plate || v.vin) + ', nothing was opened on the screen and nothing was changed. Answer the user from this, and say plainly when something is not in the files.\n' + out.join('\n').slice(0, 4500);
+    }
     let lastFiles = [];
     async function readFiles(message, all, silent) {
       lastFiles = all;
+      // Reading takes some seconds: Maxi knows at once that the file has arrived.
+      if (!silent) phone.tell('The user has just put ' + all.length + ' file(s) into the conversation: ' + all.map((f) => f.name).join(', ').slice(0, 300) + '. The program is reading now, all pages, this takes some seconds. If the user asks, say that the file has arrived and is being read. Never say that it has not arrived.');
       looking = true;
       halted = false;
       if (!pending) flush();
