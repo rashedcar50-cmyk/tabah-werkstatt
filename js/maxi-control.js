@@ -157,6 +157,8 @@
     const label = String(text).replace(/^[^\p{L}\p{N}+＋]+/u, '');
     if (el.id === 'msave' || el.type === 'submit' && !!el.closest('form')) return true;
     if (label === 'Zeile öffnen') return false;
+    // Taking a line out of a form that is not saved changes no record.
+    if (el.matches('.c-del') && el.closest('#invRows')) return false;
     if (RISK.test(label)) return true;
     return !SAFE.test(label) && !(!el.closest('#modalRoot') && (OPENS.test(label) || here() === 'dashboard'));
   };

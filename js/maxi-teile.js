@@ -66,6 +66,27 @@
     return (vehicles || []).filter((v) => flat(v.plate).length >= 4 && text.includes(flat(v.plate)))
       .sort((a, b) => flat(b.plate).length - flat(a.plate).length)[0] || null;
   }
+  // Cars whose plate is nearly the one in the message: one or two signs different, as after mishearing.
+  function similar(raw, vehicles) {
+    const said = (String(raw || '').toUpperCase().match(/[A-ZÄÖÜ]{1,3}[\s-]*[A-ZÄÖÜ]{1,2}[\s-]*\d{1,4}[EH]?(?![A-Z0-9])/g) || []).map(flat).filter((x) => x.length >= 4);
+    const far = (a, b) => {
+      let row = [...Array(b.length + 1).keys()];
+      for (let i = 1; i <= a.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        row = next;
+      }
+      return row[b.length];
+    };
+    const out = [];
+    for (const v of vehicles || []) {
+      const p = flat(v.plate);
+      if (p.length < 4) continue;
+      const d = Math.min(...said.map((x) => far(x, p)), 9);
+      if (d >= 1 && d <= 2) out.push([d, v]);
+    }
+    return out.sort((a, b) => a[0] - b[0]).slice(0, 4).map((x) => x[1]);
+  }
   // A car that is not in the program yet: "HSN 8252 TSN 472 Hyundai Getz 49 kW", as read from its paper.
   function carIn(raw) {
     const key = String(raw || '').match(/HSN\W*(\d{4})\W+TSN\W*([A-Z0-9]{3})[A-Z0-9 ]*?(?=\s|$)(.*)/i);
@@ -220,6 +241,10 @@
   // "Rechnung Positionen löschen: 3, 4", "Rechnung Position 3: Menge 9, Preis 15, Text Motoröl", "Rechnung zeigen".
   function billEdit(raw) {
     const text = String(raw || '').trim();
+    // "Marge: 25", "خلي الربح 25", "margin 25 %": for the open invoice. With "dauerhaft / دايماً / always" the workshop's own.
+    const western = text.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+    const margin = western.length < 70 && western.match(/^(?:(?:bitte|setze?|ändere?|mach|set|change|خلي|خلّي|حط|حطّ|غير|غيّر|اعمل)\s+)?(?:die\s+|the\s+)?(?:marge|aufschlag|margin|markup|(?:نسبة\s*)?(?:ال)?ربح|(?:ال)?هامش)(?![\p{L}])([^\d]{0,30}?)(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|٪|prozent|percent|بالمية|بالمئة)?\s*(dauerhaft|immer|always|permanent|دايما|دايماً|دائما|دائماً)?$/iu);
+    if (margin && num(margin[2]) <= 500) return { do: /dauerhaft|immer|always|permanent|دايم|دائم/i.test(margin[1] + ' ' + (margin[3] || '')) ? 'marginAll' : 'margin', value: num(margin[2]) };
     if (/^rechnung\s+(?:zeigen|anzeigen|positionen(?:\s+(?:zeigen|anzeigen))?)$/i.test(text)) return { do: 'show' };
     const gone = text.match(/^rechnung\s+position(?:en)?\s+(?:löschen|entfernen)\s*:?\s*(.+)$/i) || text.match(/^rechnung\s+position(?:en)?\s+([\d\s,;]+(?:und\s+\d+\s*)?)\s*(?:löschen|entfernen)$/i);
     if (gone) return { do: 'delete', which: gone[1].split(/[,;]|\sund\s/).map((x) => x.trim()).filter(Boolean) };
@@ -279,6 +304,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { bill, billEdit, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { similar, bill, billEdit, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

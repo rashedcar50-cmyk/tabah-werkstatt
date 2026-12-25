@@ -451,6 +451,25 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await idle();
       assert.deepEqual(await billRows(), [['parts', '37-14 650 0002', 'MEYLE Radlagersatz', '1', '24.07'], ['parts', '33-0538', 'MAXGEAR Radlagersatz', '1', '12.35'], ['parts', '', 'MOTORÖL', '9,5', '16']]);
       assert.match(await page.locator('.wai-log').innerText(), /3\) 9,5 × MOTORÖL[^]*16,00/);
+      // The margin for this invoice only: offers are priced again, the margin of the workshop stays (owner 25.12.2026).
+      const before = await page.evaluate(() => partsMarkup());
+      if (lang === 'ar') await say('خلي الربح 10');
+      else await say('Marge zehn', { answer: 'ok', commands: ['Marge: 10'] });
+      await page.waitForFunction(() => document.querySelector('#modalRoot #invRows .c-price').value === '17.08');
+      await idle();
+      assert.deepEqual([(await billRows()).map((r) => r[4]), await page.evaluate(() => partsMarkup())], [['17.08', '8.77', '16'], before]);
+      // A misheard plate: the similar one is named, nothing is opened for a guess. Results of commands reach Maxi.
+      await say(lang === 'ar' ? 'افتح سيارة' : 'Fahrzeug suchen', { answer: 'ok', commands: ['Fahrzeug HH-AD 123'] });
+      await page.waitForFunction(() => /HH-AB 123 · VW · Golf/.test(document.querySelector('.wai-log').innerText));
+      await idle();
+      assert.match(await page.evaluate(() => globalThis.history_.at(-1).answer), /HH-AB 123/);
+      // A line is taken out of the form without a card: nothing saved is touched.
+      const gone = await page.evaluate(async () => {
+        const c = WP.MaxiControl.controls().filter((x) => x.el.matches('.c-del'));
+        const r = await WP.MaxiControl.step({ do: 'press', target: c[0].label, row: 'Motoröl', value: '' }, { leave() {}, ask: () => Promise.resolve(false) });
+        return [r.ok, document.querySelectorAll('#modalRoot #invRows tr').length];
+      });
+      assert.deepEqual(gone, [true, 2]);
       assert.equal(await page.evaluate(() => db.invoices.length), bills, 'nothing is saved before the user does it');
       await page.evaluate(() => { document.querySelector('#modalRoot #invRows').innerHTML = ''; closeModal(); });
       // The button for a new invoice stands twice on an empty list. For the user it is one button.

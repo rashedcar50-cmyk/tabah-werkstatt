@@ -908,7 +908,7 @@
       const past = turns.slice(-4).map((t) => ({ q: t.q.slice(0, 900), a: t.a.slice(0, 900) }));
       const ran = new Set();
       // The steps that follow belong to the first request, or to the conversation that asked for them.
-      let wish = silent ? phone.id() : null;
+      let wish = silent ? phone.id() : null, why = '', asked = '';
       let early = '';
       for (let round = 0; round < 10 && !problem && !halted; round++) {
         data = null;
@@ -949,7 +949,11 @@
           const r = await control.step(s, { leave, ask: askStep }).catch(() => ({ ok: false, text: 'failed' }));
           if (!current()) return null;
           done.push([s.do, s.target, s.row, s.do === 'fill' || s.do === 'choose' ? '= ' + s.value.slice(0, 80) : '', '->', r.ok ? 'ok' : 'FAILED:', r.text].filter(Boolean).join(' '));
-          if (r.stop) cancelled = halted = true;
+          if (r.stop) {
+            cancelled = halted = true;
+            why = /practice/.test(r.text) ? 'practice' : /keeps the open invoice/.test(r.text) ? 'invoice' : 'no';
+            asked = [s.target, s.row].filter(Boolean).join(' · ');
+          }
           if (!r.ok) {
             failed = true;
             break;
@@ -967,7 +971,11 @@
         note(T(problem));
         entry(T(problem));
         if (!silent && !cancelled && !input.value) input.value = message;
-        return cancelled ? 'The user did not confirm. Nothing more was done.' : null;
+        if (!cancelled) return null;
+        // Maxi must tell the user what is waiting, not only that it stopped.
+        return why === 'practice' ? 'NOT DONE: the practice mode (button 🧪 above the conversation) is on, so "' + asked + '" was not carried out and nothing was changed. Tell the user to switch the practice mode off with that button and to say it again.'
+          : why === 'invoice' ? 'NOT DONE: an invoice that is not saved is open. The user must save or close it first.'
+          : 'NOT DONE: a card on the screen asked the user to confirm "' + asked + '" and it was not confirmed. Nothing was changed. Ask the user whether to do it; if yes, run the same command again and tell the user to tap "' + T('confirm') + '" on the card.';
       }
       readPack();
       const text = data.answer || T('stepDone');
@@ -1011,7 +1019,17 @@
       if (!paper || typeof open !== 'function') return false;
       if (call('canEdit') !== true || roleCan(section) !== true) note(T('denied'));
       else if (setting('maxiPractice') !== false) note(T('scheinPractice'));
-      else open(paper);
+      else if (WP.ScanClean && /^image\//.test(paper.type)) {
+        // Cut out, straightened, shadows out (js/scan-clean.js). The form shows the result before anything is saved.
+        const wait = add(log, 'div', T('scanCleaning'), 'wai-a');
+        return WP.ScanClean.clean(paper).then((r) => {
+          wait.remove();
+          if (!current()) return true;
+          note(T(r.cut ? 'scanCut' : 'scanBright'));
+          open(r.blob);
+          return true;
+        });
+      } else open(paper);
       return true;
     }
     buttons();
@@ -1229,12 +1247,18 @@
       if (isLive && !fixed && WP.MaxiLog && (result.type === 'ask' || acts.empty(result, lang))) return false;
       // "My car has a fault" is no search. Without a hit the assistant answers, a number plate stays on the device.
       if (isLive && intent.tool === 'vehicle_find' && acts.empty(result, lang) && !/\p{L}{1,3}[- ]\p{L}{1,2}[- ]?\d{1,4}/u.test(message)) return false;
+      if (intent.tool === 'vehicle_find' && acts.empty(result, lang) && shop?.similar(message, live('vehicles')).length) {
+        flush();
+        if (!relayed) add(log, 'div', message, 'wai-q');
+        input.value = '';
+        return nearNote(message);
+      }
       flush();
       const mark = log.children.length;
       if (!relayed) add(log, 'div', message, 'wai-q');
       input.value = '';
       aloud(present(result));
-      for (const el of [...log.children].slice(mark)) el.dataset.local = '1';
+      if (!(isLive && WP.MaxiLog)) for (const el of [...log.children].slice(mark)) el.dataset.local = '1';
       // The built-in table answers at once, then the assistant looks the same fault up on the web.
       if (isLive && !phone.active() && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
       return true;
@@ -1481,7 +1505,13 @@
       const want = shop?.bill(message);
       if (!want) return false;
       const vehicle = shop.vehicleIn(want.car, live('vehicles'));
-      if (!vehicle) return false;
+      if (!vehicle) {
+        if (!shop.similar(want.car, live('vehicles')).length) return false;
+        flush();
+        if (!relayed) add(log, 'div', message, 'wai-q');
+        input.value = '';
+        return nearNote(want.car);
+      }
       if (!want.lines.length) {
         // An open repair order becomes the invoice, with its parts and work (js/maxi-actions.js).
         const ctx = actionCtx(), intent = acts.parse('Rechnung erstellen für ' + vehicle.plate, { vehicles: ctx.store.rows('vehicles'), customers: ctx.store.rows('customers') }, ctx.today);
@@ -1502,9 +1532,24 @@
     // Works in the open form only. Nothing is saved, so no card is needed.
     function editBill(edit) {
       if (call('canEdit') !== true || roleCan('invoices') !== true) return note(T('denied'));
-      const rows = billRows();
+      const rows = billRows(), pct = (n) => ltr(String(n).replace('.', ',') + ' %');
+      // The margin of the workshop itself is a setting: asked first like everything that is saved.
+      if (edit.do === 'marginAll') {
+        return askStep(T('marginAll') + ' ' + pct(edit.value), () => (W.setPartsMarkup(edit.value), true)).then((yes) => {
+          if (!current()) return;
+          if (yes === true && document.querySelector('#fmk')) document.querySelector('#fmk').value = String(edit.value).replace('.', ',');
+          note(yes === true ? T('marginNow') + ' ' + pct(W.partsMarkup()) : yes === null ? '' : T('cancelled'));
+        });
+      }
+      if (edit.do === 'margin' && !rows.length) return note(T('marginNow') + ' ' + pct(W.partsMarkup()) + '\n' + T('billNone'));
       if (!rows.length) return note(T('billNone'));
-      if (edit.do === 'delete') {
+      if (edit.do === 'margin') {
+        for (const tr of rows) {
+          if (tr.dataset.buy == null || tr.dataset.buy === '') continue;
+          const el = tr.querySelector('.c-price');
+          el.value = String(W.applyMarkup(tr.dataset.buy, edit.value));
+        }
+      } else if (edit.do === 'delete') {
         const low = (x) => String(x || '').toLowerCase(), hits = new Set();
         for (const w of edit.which) {
           if (/^\d{1,2}$/.test(w)) hits.add(rows[Number(w) - 1]);
@@ -1525,7 +1570,7 @@
         }
       }
       W.refreshInvoiceSums();
-      note([T('billOpen'), billNow()].filter(Boolean).join('\n'));
+      note([edit.do === 'margin' ? T('marginBill') + ' ' + ltr(String(edit.value).replace('.', ',') + ' %') + ' · ' + T('marginNow') + ' ' + ltr(String(W.partsMarkup()).replace('.', ',') + ' %') : '', T('billOpen'), billNow()].filter(Boolean).join('\n'));
     }
     async function writeBill(vehicle, wanted) {
       if (call('canEdit') !== true || roleCan('invoices') !== true || typeof W.invoiceDesigner !== 'function') return note(T('denied'));
@@ -1565,6 +1610,14 @@
       leave();
 note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(', ') : ''].filter(Boolean).join('\n'));
     }
+    // A plate that fits no car, often misheard ("HL CR 425" for "HL CA 425"): the cars with a similar plate are named,
+    // nothing is done for a guess.
+    function nearNote(message) {
+      const close = shop?.similar(message, live('vehicles')) || [];
+      if (!close.length) return false;
+      note(T('plateNear') + '\n' + close.map((v) => '• ' + [v.plate, v.make, v.model].filter(Boolean).join(' · ')).join('\n'));
+      return true;
+    }
     // A wish for a part: the vehicle comes from the plate in the message, else from the paper just scanned.
     function partsFlow(message) {
       if (!shop || !WP.Katalog || roleCan('ttKatalog') !== true) return false;
@@ -1587,6 +1640,7 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       input.value = '';
       if (!vehicle) {
         wanted = want;
+        if (nearNote(message)) return true;
         note(T('partsWhich'));
         aloud(T('partsWhich'));
         return true;
