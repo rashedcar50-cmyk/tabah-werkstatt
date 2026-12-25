@@ -462,6 +462,8 @@
       const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
       bubbles = {};
       try {
+        const out = siteFlow(!photo ? text : /bedienen/i.test(photo[1]) ? photo[2] : '');
+        if (out) return out;
         if (photo) {
           const again = /foto/i.test(photo[1]);
           // "Take the B906" chooses from the list of cars that is open, no other page is needed for it.
@@ -824,11 +826,13 @@
     // Maxi beside any page of the program: the same conversation, small, at the bottom of the screen.
     let beside = null;
     const dockBar = add(page, 'div', '', 'wai-dockbar');
-    const dockName = add(dockBar, 'strong', 'Maxi'), dockFold = add(dockBar, 'button', '▾'), dockBig = add(dockBar, 'button', '⤢'), dockEnd = add(dockBar, 'button', '✕');
+    const dockName = add(dockBar, 'strong', 'Maxi'), dockMode = add(dockBar, 'button', '🧪'), dockFold = add(dockBar, 'button', '▾'), dockBig = add(dockBar, 'button', '⤢'), dockEnd = add(dockBar, 'button', '✕');
     dockName.dir = 'ltr';
     dockFold.setAttribute('aria-label', T('fold'));
     dockBig.setAttribute('aria-label', T('bigView'));
     dockEnd.setAttribute('aria-label', T('endDock'));
+    // The switch between practice and real work is also in the small window: there Maxi says "switch practice off" (owner 25.12.2026).
+    dockMode.onclick = () => practice.click();
     dockFold.onclick = () => {
       dockFold.textContent = beside?.classList.toggle('maxi-folded') ? '▴' : '▾';
       fitDock();
@@ -1010,7 +1014,7 @@
         if (!silent && !cancelled && !input.value) input.value = message;
         if (!cancelled) return null;
         // Maxi must tell the user what is waiting, not only that it stopped.
-        return why === 'practice' ? 'NOT DONE: the practice mode (button 🧪 above the conversation) is on, so "' + asked + '" was not carried out and nothing was changed. Tell the user to switch the practice mode off with that button and to say it again.'
+        return why === 'practice' ? 'NOT DONE: the practice mode (button 🧪 at the top of the conversation window) is on, so "' + asked + '" was not carried out and nothing was changed. Tell the user to switch the practice mode off with that button and to say it again.'
           : why === 'invoice' ? 'NOT DONE: an invoice that is not saved is open. The user must save or close it first.'
           : 'NOT DONE: a card on the screen asked the user to confirm "' + asked + '" and it was not confirmed. Nothing was changed. Ask the user whether to do it; if yes, run the same command again and tell the user to tap "' + T('confirm') + '" on the card.';
       }
@@ -1030,6 +1034,23 @@
     }
     // One command in a fixed form, from the photo or from the conversation.
     let relayed = false;
+    // A catalogue of a vehicle maker: a button for the user, Maxi itself stays out of it (owner 25.12.2026).
+    function siteFlow(asked) {
+      const out = asked && shop?.site(asked);
+      if (!out) return '';
+      const car = shop.vehicleIn(asked, live('vehicles')), vin = String(car?.vin || '');
+      note(T('siteOpen'));
+      const a = add(log, 'a', '🔗 ' + out[0], 'wai-doc');
+      a.href = out[2];
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      if (vin) {
+        const copy = add(log, 'button', T('copyVin') + ' ' + vin, 'btn ghost');
+        copy.onclick = () => navigator.clipboard?.writeText(vin).then(() => (copy.textContent = '✓ ' + vin), () => {});
+      }
+      keepEntry({ channel: 'work', question: '⚙️ ' + asked, answer: T('siteOpen') + ' ' + out[0] });
+      return 'A button "' + out[0] + '" is in the conversation now. Only the user can open the site: he taps the button, it opens in a new tab and he signs in there himself. You cannot see or operate that site, its terms forbid any program to do so. Say in one short sentence: tap the button, search there with the FIN' + (vin ? ' ' + vin + ' (a button copies it)' : '') + ', and tell me the OE number of the part. With that number use "Ich brauche TEIL OE NUMMER für KENNZEICHEN".';
+    }
     function carryOut(text) {
       relayed = true;
       try {
@@ -1039,6 +1060,7 @@
       }
     }
     function perform(text) {
+      if (siteFlow(text.replace(/^\s*bedienen\s*:\s*/i, ''))) return true;
       const pick = text.match(/^\s*bestellen\s*:\s*(.+)/i);
       if (pick) {
         const hit = shop.named(pick[1], offered);
@@ -1194,6 +1216,9 @@
       const test = setting('maxiPractice') !== false;
       practice.textContent = T(test ? 'practiceOn' : 'practiceOff');
       practice.setAttribute('aria-pressed', String(!test));
+      dockMode.textContent = test ? '🧪' : '✍';
+      dockMode.title = T(test ? 'practiceOn' : 'practiceOff');
+      dockMode.setAttribute('aria-label', dockMode.title);
     }
     // A card belongs to the mode in which it was made. After a change nothing old can be confirmed any more.
     function expire() {
@@ -1519,7 +1544,7 @@
       for (const item of r.items) {
         const row = add(log, 'div', '', 'wai-part');
         add(row, 'strong', item.brand + ' ' + item.no);
-        add(row, 'span', [item.category, item.side, ...item.size, item.qty > 1 ? item.qty + ' ' + T('pieces') : ''].filter(Boolean).join(' · '));
+        add(row, 'span', [item.category, item.side, ...item.size, ...(item.fit || []), item.qty > 1 ? item.qty + ' ' + T('pieces') : ''].filter(Boolean).join(' · '));
         add(row, 'span', money(item.net) + ' ' + T('net') + (item.qty > 1 ? ' / 1' : '') + ' · ' + (K.statusText ? K.statusText(item.status).text : ''));
         add(row, 'button', T('choose'), 'btn ghost').onclick = () => {
           if (current()) orderCard(item, vehicle, token);
@@ -1611,10 +1636,10 @@
     }
     async function writeBill(vehicle, wanted) {
       if (call('canEdit') !== true || roleCan('invoices') !== true || typeof W.invoiceDesigner !== 'function') return note(T('denied'));
-      const lines = [], bare = [], searched = {}, K = WP.Katalog || {};
+      const lines = [], bare = [], unsure = [], searched = {}, K = WP.Katalog || {};
       const wait = add(log, 'div', T('stepWork'), 'wai-a');
       for (const l of wanted) {
-        let hit = l.labor ? null : shop.lineOffer(l.text, known.filter((o) => o.vehicle.id === vehicle.id));
+        let pool = known.filter((o) => o.vehicle.id === vehicle.id), hit = l.labor ? null : shop.lineOffer(l.text, pool);
         const part = !hit && !l.labor && l.price === null && shop.wish('brauche ' + l.text);
         if (part && WP.Katalog && roleCan('ttKatalog') === true) {
           const key = JSON.stringify(part);
@@ -1624,13 +1649,22 @@
             searched[key] = r.state === 'ok' ? r.items.map((item) => ({ item, vehicle, token })) : [];
             known = known.concat(searched[key]).slice(-300);
           }
-          hit = shop.lineOffer(l.text, searched[key]);
+          pool = searched[key];
+          hit = shop.lineOffer(l.text, pool);
+        }
+        // Several versions of this brand fit the car: none is written until the user names one.
+        const twins = hit && !shop.named(l.text, pool) ? shop.versions(hit, pool) : [];
+        if (twins.length) {
+          unsure.push(...twins.map((o) => '• ' + [o.item.brand + ' ' + o.item.no, ...o.item.size, ...(o.item.fit || []), money(o.item.net) + ' ' + T('net')].join(' · ')));
+          continue;
         }
         const buy = hit ? hit.item.net : null, price = l.price ?? (hit ? W.applyMarkup(buy, W.partsMarkup()) : l.time ? Number(W.workshop?.().hourlyRate || db.settings.hourlyRate) || 0 : 0);
         lines.push({ sku: hit ? hit.item.no : '', name: hit ? [hit.item.brand, hit.item.name].join(' ') : l.text, qty: l.qty || hit?.item.qty || 1, tax: 19, kind: l.labor ? 'labor' : 'parts', price, ...(hit ? { buy, autoPrice: l.price === null } : {}) });
         if (!price) bare.push(l.text);
       }
       wait.remove();
+      const which = unsure.length ? T('billVersions') + '\n' + unsure.join('\n') : '';
+      if (!lines.length && which) return note(which);
       const open = () => document.querySelector('#modalRoot .modal #invRows');
       const here = open(), same = here && (!document.querySelector('#fv')?.value || String(document.querySelector('#fv').value) === String(vehicle.id));
       if (same) {
@@ -1645,9 +1679,9 @@
         W.invoiceDesigner('invoice', vehicle.customerId || '', null, vehicle.id, lines.length ? { lines, tax: 19, discount: 0 } : null);
       }
       leave();
-note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(', ') : ''].filter(Boolean).join('\n'));
+note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(', ') : '', which].filter(Boolean).join('\n'));
     }
-    // A plate that fits no car, often misheard ("HL CR 425" for "HL CA 425"): the cars with a similar plate are named,
+    // A plate that fits no car, often misheard ("HH XR 425" for "HH XA 425"): the cars with a similar plate are named,
     // nothing is done for a guess.
     function nearNote(message) {
       const close = shop?.similar(message, live('vehicles')) || [];

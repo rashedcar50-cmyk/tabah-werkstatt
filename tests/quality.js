@@ -157,11 +157,11 @@ module.exports=async function(assert, root){
     const same=(v)=>T.sameCar(v,vans)?.vehicleId, picked=(t)=>T.pickCar(t,vans)?.vehicleId;
     assert(same({vin:'WDB9066331P000000'})==='1' && same({vin:'WDB9106331P000000'})==='3' && same({model:'Sprinter 3,5t Kasten (B906) 314 CDI (906.631, 906.633, 906.635, 906.637)'})==='1', 'the identification number or the saved catalogue name decides the car');
     assert(!same({}) && !same({model:'Sprinter'}) && !same({vin:'WVWZZZ1KZAW000000',model:'Sprinter 314 CDI'}) && !same({vin:'WDB9999991P000000'}), 'no guess when the car is not known exactly');
-    assert(picked('Für HL CA 425 die Variante SPRINTER 3,5-t Kasten B906 314 CDI 906.633 105 kW auswählen')==='1' && picked('اختار 906')==='1' && picked('nimm den 214 CDI')==='2', 'a car of the list can be chosen by words');
-    assert(!picked('Sprinter') && !picked('Ich brauche Ölfilter für HL CA 425') && !picked('B907'), 'words that fit several cars choose none');
-    const own=[{id:'v1',plate:'HL CA425'}];
-    assert(T.forCar('Beim geöffneten Mercedes Sprinter der Firma CASA, HL CA 425, die gespeicherten HSN und TSN prüfen und damit die Teiltool-Ölfiltersuche fortsetzen; nichts bestellen.',own) && T.forCar('Die aktuelle Ölfiltersuche für HL CA 425 fortsetzen und Bosch-Ölfilterangebote anzeigen',own), 'a part of a named car goes to the offers, however it is worded');
-    assert(!T.forCar('Rechnung für HL CA 425 mit Ölfilter suchen',own) && !T.forCar('Fahrzeug HL CA 425 suchen und öffnen',own) && !T.forCar('Ölfilter suchen',own), 'everything else stays an order to the program');
+    assert(picked('Für HH XA 425 die Variante SPRINTER 3,5-t Kasten B906 314 CDI 906.633 105 kW auswählen')==='1' && picked('اختار 906')==='1' && picked('nimm den 214 CDI')==='2', 'a car of the list can be chosen by words');
+    assert(!picked('Sprinter') && !picked('Ich brauche Ölfilter für HH XA 425') && !picked('B907'), 'words that fit several cars choose none');
+    const own=[{id:'v1',plate:'HH XA425'}];
+    assert(T.forCar('Beim geöffneten Mercedes Sprinter der Firma Beispiel, HH XA 425, die gespeicherten HSN und TSN prüfen und damit die Teiltool-Ölfiltersuche fortsetzen; nichts bestellen.',own) && T.forCar('Die aktuelle Ölfiltersuche für HH XA 425 fortsetzen und Bosch-Ölfilterangebote anzeigen',own), 'a part of a named car goes to the offers, however it is worded');
+    assert(!T.forCar('Rechnung für HH XA 425 mit Ölfilter suchen',own) && !T.forCar('Fahrzeug HH XA 425 suchen und öffnen',own) && !T.forCar('Ölfilter suchen',own), 'everything else stays an order to the program');
     // The shop button opens on the exact car, else on the list as before.
     {
       const app=read('js/app.js'), code=app.slice(app.indexOf('const TT_EXACT'),app.indexOf('function openPartsShop'));
@@ -192,15 +192,15 @@ module.exports=async function(assert, root){
       assert(flat && flat[0]===20 && flat[(79)*4]>=98 && flat.length===80*70*4, 'the sheet is cut out as a rectangle');
     }
     // Lines of an invoice in words.
-    const bill=T.bill('Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE 24.0125; Dichtring à 1,50 €; Arbeit Ölwechsel 45,50');
-    assert(JSON.stringify(bill.lines.map(l=>[l.text,l.qty,l.price,l.labor]))==='[["Bosch Ölfilter",0,null,false],["Bremsscheibe ATE 24.0125",2,null,false],["Dichtring",0,1.5,false],["Arbeit Ölwechsel",0,45.5,true]]' && bill.car==='HL CA 425', 'the lines of an invoice: '+JSON.stringify(bill));
-    assert(T.bill('Rechnung erstellen für HL CA 425').lines.length===0 && !T.bill('Offene Rechnungen') && !T.bill('Rechnung bezahlt für HL CA 425: ja'), 'only a new invoice is one');
-    const oil=T.bill('Rechnung für HL CA 425: 9 Liter Motoröl 5W-30, 15 Euro je Liter; Arbeit 30 Minuten, Stundensatz 100 Euro').lines;
+    const bill=T.bill('Rechnung für HH XA 425: Bosch Ölfilter; 2x Bremsscheibe ATE 24.0125; Dichtring à 1,50 €; Arbeit Ölwechsel 45,50');
+    assert(JSON.stringify(bill.lines.map(l=>[l.text,l.qty,l.price,l.labor]))==='[["Bosch Ölfilter",0,null,false],["Bremsscheibe ATE 24.0125",2,null,false],["Dichtring",0,1.5,false],["Arbeit Ölwechsel",0,45.5,true]]' && bill.car==='HH XA 425', 'the lines of an invoice: '+JSON.stringify(bill));
+    assert(T.bill('Rechnung erstellen für HH XA 425').lines.length===0 && !T.bill('Offene Rechnungen') && !T.bill('Rechnung bezahlt für HH XA 425: ja'), 'only a new invoice is one');
+    const oil=T.bill('Rechnung für HH XA 425: 9 Liter Motoröl 5W-30, 15 Euro je Liter; Arbeit 30 Minuten, Stundensatz 100 Euro').lines;
     assert(oil.length===2 && oil[0].text==='Motoröl 5W-30 (Liter)' && oil[0].qty===9 && oil[0].price===15 && oil[1].qty===0.5 && oil[1].price===100 && oil[1].labor, 'quantity and price of one are no part of the description: '+JSON.stringify(oil));
-    const cars=[{plate:'HL CA425'},{plate:'LG VL 108'},{plate:'HH-AB 123'}];
-    assert(T.similar('Ich brauche Ölfilter für HL CR 425',cars)[0]?.plate==='HL CA425' && T.similar('Fahrzeug LG VL 180',cars)[0]?.plate==='LG VL 108' && !T.similar('Fahrzeug HL CA 425',cars).length && !T.similar('Fahrzeug B XY 999',cars).length, 'a misheard plate names the similar car, an exact or a far one names none');
+    const cars=[{plate:'HH XA425'},{plate:'HH VL 108'},{plate:'HH-AB 123'}];
+    assert(T.similar('Ich brauche Ölfilter für HH XR 425',cars)[0]?.plate==='HH XA425' && T.similar('Fahrzeug HH VL 180',cars)[0]?.plate==='HH VL 108' && !T.similar('Fahrzeug HH XA 425',cars).length && !T.similar('Fahrzeug B XY 999',cars).length, 'a misheard plate names the similar car, an exact or a far one names none');
     assert(T.billEdit('خلي الربح 25').value===25 && T.billEdit('Marge: 25').do==='margin' && T.billEdit('Marge dauerhaft: 30').do==='marginAll' && !T.billEdit('تقرير الربح') && !T.billEdit('Gewinn Monat') && !T.billEdit('الربح 2026'), 'the margin by words, a report is no margin');
-    assert(T.billEdit('Rechnung Positionen löschen: 3, 4 und 5').which.join()==='3,4,5' && T.billEdit('Rechnung Position 3: Menge 9, Preis 15,50').price===15.5 && !T.billEdit('Rechnung für HL CA 425: x') && !T.billEdit('Rechnung löschen'), 'lines of the open invoice are changed and removed by number');
+    assert(T.billEdit('Rechnung Positionen löschen: 3, 4 und 5').which.join()==='3,4,5' && T.billEdit('Rechnung Position 3: Menge 9, Preis 15,50').price===15.5 && !T.billEdit('Rechnung für HH XA 425: x') && !T.billEdit('Rechnung löschen'), 'lines of the open invoice are changed and removed by number');
     const of=(brand,no,name,net)=>({item:{brand,no,name,net,side:''}}), offers=[of('PURRO','PO1','Ölfilter',2.93),of('BOSCH','F 026','Ölfilter',6.29),of('MAXGEAR','27','Deckel, Ölfiltergehäuse',1),of('FEBI BILSTEIN','34870','Luftfilter',8.39)];
     const line=(t)=>T.lineOffer(t,offers)?.item.no;
     assert(line('Bosch Ölfilter')==='F 026' && line('Ölfilter')==='PO1' && line('Febi Luftfilter')==='34870' && line('34870')==='34870' && !line('Mann Ölfilter') && !line('Bosch Luftfilter'), 'the offer of the named brand, never another brand in its place');

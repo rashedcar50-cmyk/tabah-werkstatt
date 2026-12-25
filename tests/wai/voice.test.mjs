@@ -112,7 +112,7 @@ test('dictation: one recording becomes text, charged by its length', async () =>
   for (const bad of [form('text/html'), form('audio/mp4', '500'), form('audio/mp4', '10', 0), form('audio/mp4', 'x')]) assert.equal((await fixture().send(bad)).status, 400);
   assert.ok(Math.ceil(dictation.seconds * dictation.minute / 60) <= dictation.amount && live.seconds * live.minute / 60 <= live.amount);
 });
-test('voice: every command form that the model may use is understood by the program', () => {
+test('voice: every command form that the model may use is understood by the program', async () => {
   globalThis.window = globalThis;
   globalThis.WP = {};
   const load = createRequire(import.meta.url);
@@ -123,12 +123,34 @@ test('voice: every command form that the model may use is understood by the prog
     f.replace(/ \((?:order|only|leave|reads|operates|offers|opens|reads|the margin|changes|vehicle|one|looks|searches|when)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
       .replace('JJJJ-MM-TT', '2026-12-28').replace('HH:MM', '10:30').replace(/GRUND|BESCHWERDE/, 'Ölwechsel').replace('TEIL', 'Ölfilter').replace('MAIL', 'erika@example.org').replace('ADRESSE', 'Musterweg 1, 21493 Schwarzenbek')
   );
-  assert.equal(forms.length, 31);
+  assert.equal(forms.length, 33);
   const got = forms.map((f) => /^(?:Beleg|Lief|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.billEdit(f) ? 'bill ' + P.billEdit(f).do : P.bill(f)?.lines.length ? 'bill' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
   assert.deepEqual(got, [
     'customer_find', 'customer_create', 'vehicle_find', 'appointment_list', 'appointment_list', 'appointment_create', 'repair_list', 'repair_create',
-    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'bill', 'bill show', 'bill set', 'bill delete', 'bill margin', 'bill marginAll', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo',
+    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'bill', 'bill show', 'bill set', 'bill delete', 'bill margin', 'bill marginAll', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'parts', 'photo', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo',
   ]);
+  // Owner 25.12.2026: three Bosch fuel filters fit one Sprinter. What the catalogue demands of the car tells them apart,
+  // a brand alone names none of them, and the OE number of the maker names exactly one.
+  assert.equal(P.wish('Ich brauche Kraftstofffilter OE A 651 090 08 52 für HH-AB 123').oe, '6510900852');
+  assert.equal(P.wish('Ich brauche Ölfilter für HH-AB 123').oe, undefined);
+  assert.equal(P.site('Öffne Partslink24, damit der Nutzer sich anmeldet')[2], 'https://www.partslink24.com/');
+  assert.equal(P.site('Öffne den Teiltool-Katalog'), null);
+  const filter = (productId, articleNo, fit, oe, brand = 'BOSCH') => ({ productId, brand, articleNo, name: 'Kraftstofffilter', side: [], criteria: [{ name: 'Höhe', value: '100 mm' }],
+    fit: fit.map((value) => ({ name: 'Filterausführung', value })), oe: oe.map((no) => ({ make: 'MERCEDES-BENZ', no })) });
+  const found = [filter('1000001', 'F 026 402 838', ['ohne Wasserabscheider', 'mit Filterheizung'], ['A 651 090 08 52']), filter('1000002', 'F 026 402 840', ['mit Wasserabscheider'], ['651 090 15 52']),
+    filter('1000003', 'B3M027PR', [], ['A6420920201'], 'JC PREMIUM')];
+  const io = { token: 't', oneSide: () => false, status: () => ({ code: 'morgen' }), call: async (path) => path.startsWith('/fz/search') ? { ok: true, data: { totalPages: 1, matches: found } }
+    : { ok: true, data: { artikel: found.map((m, i) => ({ produkt: m.productId, variante: '200000' + i, preis: { netto: 10 + i, brutto: 12 + i }, verfuegbar: 5 })) } } };
+  const car = { id: 'v9', catalogVehicleId: '119897' };
+  const all = await P.offer(car, P.wish('brauche Kraftstofffilter'), io);
+  assert.deepEqual(all.items.map((i) => i.no), ['F 026 402 838', 'F 026 402 840', 'B3M027PR']);
+  assert.deepEqual(all.items[0].fit, ['Filterausführung ohne Wasserabscheider', 'Filterausführung mit Filterheizung']);
+  const pool = all.items.map((item) => ({ item, vehicle: car }));
+  assert.equal(P.versions(P.lineOffer('Bosch Kraftstofffilter', pool), pool).length, 2);
+  assert.equal(P.versions(P.lineOffer('JC Premium Kraftstofffilter', pool), pool).length, 0);
+  assert.equal(P.named('BOSCH Kraftstofffilter F 026 402 840', pool).item.no, 'F 026 402 840');
+  assert.deepEqual((await P.offer(car, P.wish('brauche Kraftstofffilter OE 651 090 15 52'), io)).items.map((i) => i.no), ['F 026 402 840']);
+  assert.equal((await P.offer(car, P.wish('brauche Kraftstofffilter OE 111 222 33 44'), io)).state, 'none');
   assert.equal(A.parse('Neuer Kunde: Erika Beispiel, Tel. 0160 1112223', rows, '2026-12-23').args.name, 'Erika Beispiel');
   assert.deepEqual(A.parse(forms[1], rows, '2026-12-23').args, { name: 'Erika Beispiel', phone: '0160 1112223', email: 'erika@example.org', address: 'Musterweg 1, 21493 Schwarzenbek' });
   assert.equal(A.parse('Kunde: Erika Beispiel', rows, '2026-12-23').args.query, 'Erika Beispiel');
