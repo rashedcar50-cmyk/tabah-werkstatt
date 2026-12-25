@@ -202,7 +202,7 @@ async function completeLogin(user){
   // Login button and session restore can both arrive here; only one runs.
   if(window._wpLoginBusy || session) return;
   window._wpLoginBusy=true; setTimeout(()=>{ window._wpLoginBusy=false; },8000);
-  const startPage=(location.search.match(/[?&]page=([a-z]+)/)||[])[1]||'dashboard';
+  const startPage=(location.search.match(/[?&]page=([a-z]+)/)||[])[1]||(WP.Fenster&&WP.Fenster.lastPage(user.id))||'dashboard';   // where this person stopped (owner 25.12.2026 20:15)
   const profile=resolveCloudProfile(user.email);
   // Which workshops does this login belong to? (see applyCloudMemberships)
   // Only a membership the server confirmed opens a workshop (settleMemberships in core.js).
@@ -1020,7 +1020,9 @@ function appointments(){
     ((normStatus(a.status)==='converted')?'—':`<button class="btn small primary" onclick="appointmentToRepair('${a.id}')">${t('convertJob')}</button>`)+rowDeleteButton('appointments',a)
   ]),'appointments')+
   `<div class="bottom-action"><button class="btn primary" id="add">${t('newApptBtn')}</button></div>`;
-  $('#add').onclick=()=>{
+  $('#add').onclick=()=>appointmentModal();
+}
+function appointmentModal(){
     modal(t('newAppt'),`<div class="form-grid">
       <div class="field"><label>${t('vehicle')}</label><select id="av">${companyRows('vehicles').map(v=>`<option value="${v.id}">${esc(v.plate||v.vin)}</option>`).join('')}</select></div>
       <div class="field"><label>${t('date')}</label><input id="ad" class="latnum" lang="de" value="${todayISO()}" placeholder="2026-09-01"></div>
@@ -1035,7 +1037,6 @@ function appointments(){
       db.appointments.push({id:id('ap'),companyId:session.company.id,vehicleId:vid,customerId:v?.customerId||'',date:$('#ad').value,time:$('#at').value,tech:$('#atech').value,note:$('#an').value,status:'confirmed'});
       upsertAppointmentCloud(db.appointments[db.appointments.length-1]); save(); audit('appointment.create',$('#ad').value+' '+$('#at').value); closeModal(); render();
     });
-  };
 }
 
 function appointmentToRepair(aid){
@@ -1262,8 +1263,9 @@ function inventory(){
    const lowFlag=isLowStock(x);
    return [esc(x.sku),esc(dLabel(x.name)),x.qty,minStock(x),money(x.buy),money(x.sell), lowFlag?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,rowDeleteButton('inventory',x)];
  }), 'inventory');
- $('#add').onclick=()=>simpleModal(t('newPart'),[['sku',t('skuCol')],['name',t('colDesc')||'Bezeichnung'],['qty',t('qty'),'number'],['minQty',t('minQty'),'number'],['buy',t('buy'),'number'],['sell',t('sell'),'number']],o=>{o.companyId=session.company.id;o.id=id('i');o.qty=Number(o.qty||0);o.minQty=o.minQty===''?3:Math.max(0,Number(o.minQty)||0);o.buy=Number(o.buy||0);o.sell=Number(o.sell||0);db.inventory.push(o);save();upsertInventoryCloud(o);audit('inventory.create',o.name);render()});
+ $('#add').onclick=()=>partModal();
 }
+function partModal(){ simpleModal(t('newPart'),[['sku',t('skuCol')],['name',t('colDesc')||'Bezeichnung'],['qty',t('qty'),'number'],['minQty',t('minQty'),'number'],['buy',t('buy'),'number'],['sell',t('sell'),'number']],o=>{o.companyId=session.company.id;o.id=id('i');o.qty=Number(o.qty||0);o.minQty=o.minQty===''?3:Math.max(0,Number(o.minQty)||0);o.buy=Number(o.buy||0);o.sell=Number(o.sell||0);db.inventory.push(o);save();upsertInventoryCloud(o);audit('inventory.create',o.name);render()}); }
 function employees(){
  if(window.WP&&WP.Team) return WP.Team.page();   // cloud list and working hours (js/team.js)
  const rows=companyRows('employees');
@@ -1276,8 +1278,9 @@ function journal(){
  const rows=companyRows('journal');
  $('#content').innerHTML=head(t('journalTitle'),`<button class="btn primary" id="add">${t('newEntry')}</button>`)+
  table([t('date'),t('account'),t('debit'),t('credit'),t('statement')],rows.map(x=>[esc(x.date),esc(x.account),money(x.debit),money(x.credit),esc(x.note)]));
- $('#add').onclick=()=>simpleModal(t('newEntry'),[['date',t('date'),'date'],['account',t('account')],['debit',t('debit'),'number'],['credit',t('credit'),'number'],['note',t('statement')]],o=>{o.companyId=session.company.id;o.id=id('j');db.journal.push(o);save();audit('journal.create',o.account);render()});
+ $('#add').onclick=()=>journalModal();
 }
+function journalModal(){ simpleModal(t('newEntry'),[['date',t('date'),'date'],['account',t('account')],['debit',t('debit'),'number'],['credit',t('credit'),'number'],['note',t('statement')]],o=>{o.companyId=session.company.id;o.id=id('j');db.journal.push(o);save();audit('journal.create',o.account);render()}); }
 function reports(){
  const inv=issuedInvoices(),exp=companyRows('expenses'),pur=companyRows('purchases').filter(purchaseBooked);
  const sales=inv.reduce((a,x)=>a+Number(x.total||0),0);

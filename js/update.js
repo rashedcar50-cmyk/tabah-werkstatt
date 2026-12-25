@@ -14,12 +14,13 @@
   };
   const here = () => typeof session !== 'undefined' && session ? session.page : '';
   function busy() {
-    if (W.WP?.Fenster?.any()) return true; // folded windows live in this page only
+    if (W.WP?.Fenster?.any()) return true; // the user decides when to interrupt this work
     if (D.querySelector('#modalRoot .modal, .ask-overlay, .maxi-dock, .wai-confirm button:not([hidden])')) return true;
     if (W.WP?.maxiBusy?.()) return true;
     return [...D.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio])')].some((el) => !el.closest('.wai-log') && el.value && el.value !== el.defaultValue);
   }
-  function load(version) {
+  async function load(version) {
+    await W.WP?.FensterMerk?.flush(); // open windows come back after the reload
     kept('updatedTo', version);
     if (here()) kept('updatePage', here());
     W.location.reload();

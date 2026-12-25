@@ -239,7 +239,10 @@
         ${rawPanelHtml(ai)}
       `, ()=>goToMatch(), tr('continueToMatch','Weiter: Kunde zuordnen'));
       wireCancel();
+      remember();
     }
+    // What was read is kept with the window: after a restart it opens at the check again, without a second reading.
+    function remember(fixed){ if(WP.Fenster) WP.Fenster.how('openScheinWizard', [{resume:state.ai||{}, contextCustomerId:opts.contextCustomerId||null}], fixed); }
 
     function collectForm(){
       const v=sel=>{ const el=$(sel); return el?el.value.trim():''; };
@@ -266,6 +269,7 @@
 
     function goToMatch(){
       const form=collectForm();
+      state.checked=WP.Fenster?WP.Fenster.fields():null;
       const vehicles=companyRows('vehicles');
       const customers=companyRows('customers');
       const {strong, weak}=WP.ScheinEngine.findVehicleMatch(form.vin, form.license_plate, vehicles);
@@ -290,6 +294,7 @@
         </div>
       `, null, tr('cancelBtn','Abbrechen'));
       wireCancel();
+      remember(state.checked);
       if($('#keepOrig')) $('#keepOrig').onclick=()=>renderUpdateExisting(form, existingVehicle, linkedCustomer);
       if($('#moveAnyway')) $('#moveAnyway').onclick=()=>renderUpdateExisting(form, existingVehicle, linkedCustomer, {forceCustomerId:opts.contextCustomerId});
     }
@@ -311,6 +316,7 @@
         finally{ state.busy=false; }
       }, tr('saveBtn','Speichern'));
       wireCancel();
+      remember(state.checked);
     }
 
     function renderCustomerMatch(form, weakVehicleMatch){
@@ -360,6 +366,7 @@
         finally{ state.busy=false; }
       }, tr('saveBtn','Speichern'));
       wireCancel();
+      remember(state.checked);
 
       document.querySelectorAll('#custCands .custcand').forEach(btn=>{
         btn.addEventListener('click', ()=>{
@@ -373,7 +380,8 @@
       if($('#chooseOther')) $('#chooseOther').onclick=()=>{ renderCustomerMatch(Object.assign({}, form), weakVehicleMatch); opts=Object.assign({}, opts, {contextCustomerId:null}); };
     }
 
-    if(opts.file) renderPreloaded(opts.file);
+    if(opts.resume){ state.ai=opts.resume; if(typeof opts.onDone!=='function') opts.onDone=(c,v)=>{ render(); toast((c.name||'')+' · '+(v.plate||v.vin||'')); }; renderReview(); }
+    else if(opts.file) renderPreloaded(opts.file);
     else renderPick();
   }
 

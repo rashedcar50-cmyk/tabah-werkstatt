@@ -127,17 +127,17 @@
 
   function bind(el){
     var g = function(id){ return document.getElementById(id); };
-    if(g('tmAdd')) g('tmAdd').onclick = function(){ empModal(null); };
+    if(g('tmAdd')) g('tmAdd').onclick = function(){ W.teamModal('emp', null); };
     if(g('tmMonth')) g('tmMonth').onchange = function(){ st.month = g('tmMonth').value || ymNow(); loadAll(); };
     if(g('tmCsv')) g('tmCsv').onclick = function(){
       var blob = new Blob(['﻿' + csv(st.emps, st.entries)], { type: 'text/csv;charset=utf-8' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Arbeitszeiten-' + st.month + '.csv'; document.body.appendChild(a); a.click(); a.remove();
       if(typeof audit === 'function') audit('time.export', st.month);
     };
-    if(g('tmAddTime')) g('tmAddTime').onclick = function(){ timeModal(null); };
-    el.querySelectorAll('[data-edit]').forEach(function(b){ b.onclick = function(){ empModal(st.emps.find(function(x){ return x.id === b.dataset.edit; })); }; });
+    if(g('tmAddTime')) g('tmAddTime').onclick = function(){ W.teamModal('time', { employee_id: st.sel, work_date: todayLocal(), break_min: 0 }); };
+    el.querySelectorAll('[data-edit]').forEach(function(b){ b.onclick = function(){ W.teamModal('emp', st.emps.find(function(x){ return x.id === b.dataset.edit; })); }; });
     el.querySelectorAll('[data-sel]').forEach(function(b){ b.onclick = function(){ st.sel = st.sel === b.dataset.sel ? '' : b.dataset.sel; draw(); }; });
-    el.querySelectorAll('[data-tedit]').forEach(function(b){ b.onclick = function(){ timeModal(st.entries.find(function(x){ return x.id === b.dataset.tedit; })); }; });
+    el.querySelectorAll('[data-tedit]').forEach(function(b){ b.onclick = function(){ W.teamModal('time', st.entries.find(function(x){ return x.id === b.dataset.tedit; })); }; });
     el.querySelectorAll('[data-tdel]').forEach(function(b){ b.onclick = function(){
       var x = st.entries.find(function(e){ return e.id === b.dataset.tdel; }); if(!x) return;
       askConfirm(T('Eintrag löschen?', 'حذف هذا السجل؟'), x.work_date + ' ' + hm(x.start_at) + '–' + hm(x.end_at), async function(){
@@ -147,6 +147,8 @@
     }; });
   }
 
+  // One entry for both windows, by name, so that they come back after a restart (js/fenster-merk.js).
+  W.teamModal = function(kind, x){ return kind === 'time' ? timeModal(x) : empModal(x); };
   function field(id, label, value, type, extra){ return '<div class="field"><label>' + label + '</label><input id="' + id + '" type="' + (type || 'text') + '" value="' + esc(value == null ? '' : value) + '" ' + (extra || '') + '></div>'; }
   function empModal(x){
     x = x || {};

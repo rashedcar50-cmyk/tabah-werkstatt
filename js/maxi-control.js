@@ -115,6 +115,7 @@
     const title = root?.querySelector('h1,h2')?.textContent.trim() || '';
     if (box) lines.push('Offenes Fenster: ' + title.slice(0, 80) + '. Alles andere geht trotzdem: der Schritt page klappt es zu einem Symbol ein, nichts geht verloren.');
     for (const w of WP.Fenster?.list() || []) lines.push('Eingeklapptes Fenster: "' + w.title + '"' + (w.sub ? ' (' + w.sub + ')' : '') + ', wieder öffnen mit unfold');
+    if (box?._back || WP.Fenster?.returned?.()) lines.push('Fenster sind nach einem Neustart zurückgekommen und noch nicht gespeichert. Der Nutzer entscheidet: weiterarbeiten, Entwurf, speichern oder schließen. Sagt er es dir, führst du es aus (eingeklappte erst mit unfold öffnen).');
     const all = controls(), rows = new Map(), counted = new Set();
     for (const c of all) {
       if (c.line) {
