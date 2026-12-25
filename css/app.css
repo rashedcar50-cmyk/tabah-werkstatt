@@ -634,3 +634,16 @@ html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!
 .row-acts{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
 .row-acts .btn{flex:none;white-space:nowrap;margin:0}
 .nw{white-space:nowrap}
+/* A question of the program stands above the small window of Maxi: it lay under it and could not be answered (25.12.2026). */
+.ask-overlay:not(.inv-preview-overlay){z-index:135}
+/* Folded windows (js/fenster.js, owner 25.12.2026): an icon that opens the window again and can be moved anywhere. */
+.modal-tools{display:inline-flex;gap:6px;flex:none}
+.win-chip{position:fixed;z-index:125;display:flex;align-items:center;gap:8px;max-width:min(240px,70vw);min-height:52px;padding:6px 12px 6px 8px;border:1px solid #c4b8a8;border-radius:16px;background:#fff;color:#1a2330;box-shadow:0 6px 20px #0004;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;text-align:start;font:inherit}
+.win-chip:active{cursor:grabbing}
+.win-chip:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+.win-pic{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:#efebe3;font-size:20px}
+.win-text{display:grid;min-width:0;line-height:1.25}
+.win-text b,.win-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.win-text b{font-size:.86rem}.win-text small{font-size:.76rem;opacity:.75}
+@media(min-width:901px){#modalRoot .modal-head{cursor:move;touch-action:none}}
+@media print{.win-chip{display:none!important}}

@@ -507,6 +507,9 @@
 #maxiDock.maxi-folded .wai > :not(.wai-dockbar) { display: none !important; }
 body.maxi-beside #content,
 body.maxi-beside .modal-back { padding-bottom: 55vh; }
+/* On a large screen the small window of Maxi can be moved, so the window of the program keeps its place: pushed up, its
+   head with close and fold stood above the screen (25.12.2026). */
+@media (min-width: 901px) { body.maxi-beside .modal-back { padding-bottom: 18px; } }
 
 :is(#content, #maxiDock) .wai .wai-confirm input {
   width: 100%;

@@ -473,7 +473,8 @@ function bindShellEvents(){
  if($('#shopBtnTop')) $('#shopBtnTop').onclick=()=>{ closeMobileMenus(); openPartsShop(); };
  if($('#backBtn')) $('#backBtn').onclick=()=>{ closeMobileMenus(); goBack(); };
  const lo=$('#logout');
- if(lo) lo.onclick=async ()=>{audit('logout'); try{ if(WP.Team&&WP.Team.autoClockOut) await WP.Team.autoClockOut(); }catch(e){} try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login()};
+ if(lo) lo.onclick=()=>WP.Fenster?WP.Fenster.leaving(signOut):signOut();
+ async function signOut(){audit('logout'); try{ if(WP.Team&&WP.Team.autoClockOut) await WP.Team.autoClockOut(); }catch(e){} try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
  if($('#company')) $('#company').onchange=e=>{
    const next=visibleCompanies().find(c=>c.id===e.target.value);
    if(!next) return;
@@ -792,6 +793,7 @@ function page(){
  fn();
  if(typeof scrubUiLang==='function'){ scrubUiLang($('#app')); scrubUiLang($('#modalRoot')); }
  WP.run('afterRender', session);
+ WP.Fenster?.draw();                                        // icons of this workshop only
 }
 function head(title,action=''){return `<div class="page-title"><h1>${title}</h1>${action}</div>`}
 function archiveBeleg(inv){
@@ -849,6 +851,7 @@ function table(headers, rows, pageKey){
 function modal(title,body,onSave,saveText){
  saveText=saveText||t('save');
  const preview=/معاينة|Vorschau|preview|design/i.test(title);
+ WP.Fenster?.before();                                       // an invoice that is not saved is folded under, never overwritten
  $('#modalRoot').innerHTML=`<div class="modal-back"><div class="modal wide">
  <div class="modal-head"><h2>${title}</h2><button class="btn ghost small" id="xmod">✕</button></div>
  ${body}${onSave?`<div class="toolbar" style="margin-top:14px"><button class="btn primary" id="msave">${saveText}</button><button class="btn ghost" id="mcancel">${t('cancelBtn')}</button></div>`:`<div class="toolbar" style="margin-top:14px"><button class="btn ghost" id="mcancel">${t('cancelBtn')}</button></div>`}
@@ -864,8 +867,9 @@ function modal(title,body,onSave,saveText){
      if(r && typeof r.then==='function'){ const b=$('#msave'); if(b){ b.dataset.busy='1'; b.disabled=true; } r.catch(fail).finally(()=>{ if(b && b.isConnected){ delete b.dataset.busy; b.disabled=false; } }); }   // only the button of this modal: a newer modal keeps its own state (review 14.12.2026, H02)
    }catch(e){ fail(e); }
  };
+ WP.Fenster?.opened();
 }
-function closeModal(){$('#modalRoot').innerHTML=''}
+function closeModal(){$('#modalRoot').innerHTML=''; WP.Fenster?.closed();}
 window.goPage=function(p){
   if(!p) return;
   closeMobileMenus();

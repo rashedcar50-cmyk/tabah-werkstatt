@@ -23,7 +23,7 @@
 <title>Tabah Werkstatt – Werkstattsoftware für Kfz-Werkstätten</title>
 <script>
 (function(){
-  var CUR='1.78.84';
+  var CUR='1.79.0';
   var m=location.search.match(/[?&]v=([^&]*)/);
   // Once a minute at most: an old page stored under the new address would send the browser back and forth for ever.
   var last=0; try{ last=Number(sessionStorage.getItem('versionJump'))||0; }catch(e){}
@@ -44,8 +44,8 @@
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://asakehfbffmoxnvqceet.supabase.co" crossorigin>
 <link rel="dns-prefetch" href="https://asakehfbffmoxnvqceet.supabase.co">
-<link rel="stylesheet" href="css/werkstatt-ai.css?v=1.78.84">
-<link rel="stylesheet" href="css/app.css?v=1.78.84">
+<link rel="stylesheet" href="css/werkstatt-ai.css?v=1.79.0">
+<link rel="stylesheet" href="css/app.css?v=1.79.0">
 <style>html,body{background:#F4F1EA;margin:0;min-height:100%}</style>
 </head>
 <body>
@@ -55,78 +55,79 @@
 <div id="modalRoot"></div>
 <script src="js/vendor/supabase-2.120.0.js" defer></script>
 <script src="supabase-config.js" defer></script>
-<script src="js/config.js?v=1.78.84" defer></script>
-<script src="js/diagnostics.js?v=1.78.84" defer></script>
-<script src="i18n.js?v=1.78.84" defer></script>
-<script src="js/engine.js?v=1.78.84" defer></script>
-<script src="js/payments.js?v=1.78.84" defer></script>
-<script src="js/core.js?v=1.78.84" defer></script>
-<script src="js/cloud.js?v=1.78.84" defer></script>
-<script src="js/doc-sync.js?v=1.78.84" defer></script>
-<script src="js/auth.js?v=1.78.84" defer></script>
-<script src="js/autosiastik.js?v=1.78.84" defer></script>
-<script src="js/ocr.js?v=1.78.84" defer></script>
-<script src="js/lookup.js?v=1.78.84" defer></script>
-<script src="js/workshop-features.js?v=1.78.84" defer></script>
-<script src="js/quality.js?v=1.78.84" defer></script>
-<script src="js/schein-engine.js?v=1.78.84" defer></script>
-<script src="js/schein-wizard.js?v=1.78.84" defer></script>
-<script src="js/logo-invoice-data.js?v=1.78.84" defer></script>
-<script src="js/invoice-print.js?v=1.78.84" defer></script>
-<script src="js/print.js?v=1.78.84" defer></script>
-<script src="js/camera.js?v=1.78.84" defer></script>
-<script src="js/customers.js?v=1.78.84" defer></script>
-<script src="js/repairs.js?v=1.78.84" defer></script>
-<script src="js/invoice-edit.js?v=1.78.84" defer></script>
-<script src="js/backup.js?v=1.78.84" defer></script>
-<script src="js/numbering.js?v=1.78.84" defer></script>
-<script src="js/invoice-lifecycle.js?v=1.78.84" defer></script>
-<script src="js/invoice-drafts.js?v=1.78.84" defer></script>
-<script src="js/e-invoice.js?v=1.78.84" defer></script>
-<script src="js/invoice-receive.js?v=1.78.84" defer></script>
-<script src="js/cash.js?v=1.78.84" defer></script>
+<script src="js/config.js?v=1.79.0" defer></script>
+<script src="js/diagnostics.js?v=1.79.0" defer></script>
+<script src="i18n.js?v=1.79.0" defer></script>
+<script src="js/engine.js?v=1.79.0" defer></script>
+<script src="js/payments.js?v=1.79.0" defer></script>
+<script src="js/core.js?v=1.79.0" defer></script>
+<script src="js/cloud.js?v=1.79.0" defer></script>
+<script src="js/doc-sync.js?v=1.79.0" defer></script>
+<script src="js/auth.js?v=1.79.0" defer></script>
+<script src="js/autosiastik.js?v=1.79.0" defer></script>
+<script src="js/ocr.js?v=1.79.0" defer></script>
+<script src="js/lookup.js?v=1.79.0" defer></script>
+<script src="js/workshop-features.js?v=1.79.0" defer></script>
+<script src="js/quality.js?v=1.79.0" defer></script>
+<script src="js/schein-engine.js?v=1.79.0" defer></script>
+<script src="js/schein-wizard.js?v=1.79.0" defer></script>
+<script src="js/logo-invoice-data.js?v=1.79.0" defer></script>
+<script src="js/invoice-print.js?v=1.79.0" defer></script>
+<script src="js/print.js?v=1.79.0" defer></script>
+<script src="js/camera.js?v=1.79.0" defer></script>
+<script src="js/customers.js?v=1.79.0" defer></script>
+<script src="js/repairs.js?v=1.79.0" defer></script>
+<script src="js/invoice-edit.js?v=1.79.0" defer></script>
+<script src="js/backup.js?v=1.79.0" defer></script>
+<script src="js/numbering.js?v=1.79.0" defer></script>
+<script src="js/invoice-lifecycle.js?v=1.79.0" defer></script>
+<script src="js/invoice-drafts.js?v=1.79.0" defer></script>
+<script src="js/e-invoice.js?v=1.79.0" defer></script>
+<script src="js/invoice-receive.js?v=1.79.0" defer></script>
+<script src="js/cash.js?v=1.79.0" defer></script>
 <script src="js/vendor/qrcode-1.4.4.js" defer></script>
-<script src="js/fiscal.js?v=1.78.84" defer></script>
-<script src="js/teiltool-import.js?v=1.78.84" defer></script>
-<script src="js/teiltool-bridge.js?v=1.78.84" defer></script>
-<script src="js/supplier-orders.js?v=1.78.84" defer></script>
-<script src="js/teile-katalog.js?v=1.78.84" defer></script>
-<script src="js/shop-docs.js?v=1.78.84" defer></script>
-<script src="js/teiltool-belege.js?v=1.78.84" defer></script>
-<script src="js/important-info.js?v=1.78.84" defer></script>
-<script src="js/advisor-pack.js?v=1.78.84" defer></script>
-<script src="js/shop-admin.js?v=1.78.84" defer></script>
-<script src="js/teiltool-konto.js?v=1.78.84" defer></script>
-<script src="js/workshops-admin.js?v=1.78.84" defer></script>
-<script src="js/company-check.js?v=1.78.84" defer></script>
-<script src="js/staff.js?v=1.78.84" defer></script>
-<script src="js/team.js?v=1.78.84" defer></script>
-<script src="js/activity.js?v=1.78.84" defer></script>
-<script src="js/pl24-import.js?v=1.78.84" defer></script>
-<script src="js/tax-book.js?v=1.78.84" defer></script>
-<script src="js/tax-export.js?v=1.78.84" defer></script>
-<script src="js/purchases.js?v=1.78.84" defer></script>
-<script src="js/expenses.js?v=1.78.84" defer></script>
-<script src="js/workshop-settings.js?v=1.78.84" defer></script>
-<script src="js/update.js?v=1.78.84" defer></script>
-<script src="js/maxi-text.js?v=1.78.84" defer></script>
-<script src="js/maxi-voice.js?v=1.78.84" defer></script>
-<script src="js/maxi-live.js?v=1.78.84" defer></script>
-<script src="js/maxi-control.js?v=1.78.84" defer></script>
-<script src="js/maxi-log.js?v=1.78.84" defer></script>
-<script src="js/maxi-plans.js?v=1.78.84" defer></script>
-<script src="js/maxi-teile.js?v=1.78.84" defer></script>
-<script src="js/scan-clean.js?v=1.78.84" defer></script>
-<script src="js/maxi-schein.js?v=1.78.84" defer></script>
-<script src="js/maxi-quellen.js?v=1.78.84" defer></script>
-<script src="js/maxi-diagnose.js?v=1.78.84" defer></script>
-<script src="js/maxi-actions.js?v=1.78.84" defer></script>
-<script src="js/werkstatt-ai.js?v=1.78.84" defer></script>
-<script src="js/app.js?v=1.78.84" defer></script>
+<script src="js/fiscal.js?v=1.79.0" defer></script>
+<script src="js/teiltool-import.js?v=1.79.0" defer></script>
+<script src="js/teiltool-bridge.js?v=1.79.0" defer></script>
+<script src="js/supplier-orders.js?v=1.79.0" defer></script>
+<script src="js/teile-katalog.js?v=1.79.0" defer></script>
+<script src="js/shop-docs.js?v=1.79.0" defer></script>
+<script src="js/teiltool-belege.js?v=1.79.0" defer></script>
+<script src="js/important-info.js?v=1.79.0" defer></script>
+<script src="js/advisor-pack.js?v=1.79.0" defer></script>
+<script src="js/shop-admin.js?v=1.79.0" defer></script>
+<script src="js/teiltool-konto.js?v=1.79.0" defer></script>
+<script src="js/workshops-admin.js?v=1.79.0" defer></script>
+<script src="js/company-check.js?v=1.79.0" defer></script>
+<script src="js/staff.js?v=1.79.0" defer></script>
+<script src="js/team.js?v=1.79.0" defer></script>
+<script src="js/activity.js?v=1.79.0" defer></script>
+<script src="js/pl24-import.js?v=1.79.0" defer></script>
+<script src="js/tax-book.js?v=1.79.0" defer></script>
+<script src="js/tax-export.js?v=1.79.0" defer></script>
+<script src="js/purchases.js?v=1.79.0" defer></script>
+<script src="js/expenses.js?v=1.79.0" defer></script>
+<script src="js/workshop-settings.js?v=1.79.0" defer></script>
+<script src="js/update.js?v=1.79.0" defer></script>
+<script src="js/maxi-text.js?v=1.79.0" defer></script>
+<script src="js/maxi-voice.js?v=1.79.0" defer></script>
+<script src="js/maxi-live.js?v=1.79.0" defer></script>
+<script src="js/maxi-control.js?v=1.79.0" defer></script>
+<script src="js/maxi-log.js?v=1.79.0" defer></script>
+<script src="js/maxi-plans.js?v=1.79.0" defer></script>
+<script src="js/maxi-teile.js?v=1.79.0" defer></script>
+<script src="js/scan-clean.js?v=1.79.0" defer></script>
+<script src="js/maxi-schein.js?v=1.79.0" defer></script>
+<script src="js/maxi-quellen.js?v=1.79.0" defer></script>
+<script src="js/maxi-diagnose.js?v=1.79.0" defer></script>
+<script src="js/maxi-actions.js?v=1.79.0" defer></script>
+<script src="js/werkstatt-ai.js?v=1.79.0" defer></script>
+<script src="js/fenster.js?v=1.79.0" defer></script>
+<script src="js/app.js?v=1.79.0" defer></script>
 <script>
 if('serviceWorker' in navigator){
   window.addEventListener('load', function(){
-    navigator.serviceWorker.register('./sw.js?v=1.78.84').catch(function(){});
+    navigator.serviceWorker.register('./sw.js?v=1.79.0').catch(function(){});
   });
 }
 </script>

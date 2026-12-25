@@ -91,6 +91,7 @@ window.editExpense=editExpense; window.deleteExpense=deleteExpense;
 // One expense with everything the bookkeeping needs: date, who was paid, receipt number, text, category,
 // gross amount with VAT rate (net and VAT are calculated) and how it was paid.
 function expenseModal(existing){
+  if(existing&&existing.id&&WP.Fenster&&WP.Fenster.again('expense:'+existing.id)) return;
   const x=existing||{}, ar=db.settings.uiLang==='ar', T=(de,a)=>ar?a:de;
   const newId=existing?existing.id:id('x');   // the same id on every save attempt: a retry never books a second withdrawal
   const rate=x.taxRate===undefined?19:Number(x.taxRate), tot=existing?expenseAmounts(x).total:'';

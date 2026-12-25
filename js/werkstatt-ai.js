@@ -399,6 +399,14 @@
       readPack();
     }
     let noted = 0, lostAt = 0, retried = 0;
+    // Owner 25.12.2026 19:54: the conversation must begin at once. What does not need the tap is done before it: a
+    // conversation left open is ended when Maxi opens, and the server is woken when the finger comes down.
+    let tidy = Promise.resolve(), woken = 0;
+    function wake() {
+      if (!isLive || Date.now() - woken < 60000 || phone.active()) return;
+      woken = Date.now();
+      voiceCall({ action: 'warm', company_id: company, request_id: crypto.randomUUID() }).catch(() => {});
+    }
     const occupied = WP.maxiBusy = () => phone.active() || looking || !!recorder;
     // Memory (owner 23.12.2026): everything of this conversation, before it what was said in earlier ones.
     let earlier = [], lastPaper = null;
@@ -502,16 +510,17 @@
     }
     const phone = WP.MaxiLive.create({
       async open(sdp) {
+        await tidy;
         const old = setting('maxiCall');
         if (old?.id && old.company === company) await endCall(old.id, old.seconds, old.lookups, old.live);
         await remembering;
         const request_id = crypto.randomUUID();
-        keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0 });
+        keep('maxiCall', { id: request_id, company, seconds: 60, lookups: 0, at: Date.now() });
         // Within half an hour, or after a lost connection, Maxi goes on where the conversation stopped.
         const begin = lostAt && Date.now() - lostAt < 18e5 ? 'dropped' : memo.length || Date.now() - lastTalk < 18e5 ? 'back' : 'new';
         lostAt = 0;
         const answer = await voiceCall({ action: 'start', company_id: company, request_id, lang, face: WP.maxiFace(), begin, sdp, memory: memory(7000) }).catch(() => null);
-        if (answer?.sdp) keep('maxiCall', { id: request_id, live: answer.live, company, seconds: 60, lookups: 0 });
+        if (answer?.sdp) keep('maxiCall', { id: request_id, live: answer.live, company, seconds: 60, lookups: 0, at: Date.now() });
         else keep('maxiCall', null);
         return answer?.sdp ? { ...answer, id: request_id } : answer;
       },
@@ -535,7 +544,7 @@
         bubbles[role].append(delta);
         if (Date.now() - noted > 5000 && phone.id()) {
           noted = Date.now();
-          keep('maxiCall', { ...setting('maxiCall'), id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups() });
+          keep('maxiCall', { ...setting('maxiCall'), id: phone.id(), company, seconds: Math.round(phone.used()), lookups: phone.lookups(), at: Date.now() });
         }
       },
       onSources(list) {
@@ -581,6 +590,13 @@
       },
     });
     phone.mute(muted);
+    if (isLive) {
+      const left = setting('maxiCall');
+      // A minute without a word: no other tab is still talking in it.
+      if (left?.id && left.company === company && Date.now() - (left.at || 0) > 90000) tidy = endCall(left.id, left.seconds, left.lookups, left.live).catch(() => {});
+      wake();
+      talk.addEventListener('pointerdown', wake);
+    }
     async function dictated(blob, seconds) {
       const body = new FormData();
       for (const [k, v] of Object.entries({ action: 'dictate', company_id: company, request_id: crypto.randomUUID(), lang, seconds: String(Math.max(1, Math.round(seconds))) })) body.set(k, v);
@@ -1330,7 +1346,13 @@
       if (!(isLive && WP.MaxiLog)) for (const el of [...log.children].slice(mark)) el.dataset.local = '1';
       // The built-in table answers at once, then the assistant looks the same fault up on the web.
       if (isLive && !phone.active() && intent.tool === 'diagnose' && result.type === 'answer' && intent.args.codes.length) ask(webQuestion(message, intent.args, ctx));
+      if (intent.tool === 'vehicle_find' && intent.args.vehicleId && shop?.engine) return engineNote(intent.args.vehicleId).then(() => true);
       return true;
+    }
+    // Under a car of the workshop: its engine codes from the catalogue.
+    async function engineNote(id) {
+      const codes = await shop.engine(live('vehicles').find((v) => v.id === id), shopCall).catch(() => '');
+      if (codes && current()) note(T('engineCodes') + '\n' + codes);
     }
     // Codes, vehicle type and the described symptoms. Plate, VIN and owner stay on this device.
     function webQuestion(message, args, ctx) {
@@ -1568,8 +1590,7 @@
         flush();
         if (!relayed) add(log, 'div', message, 'wai-q');
         input.value = '';
-        editBill(edit);
-        return true;
+        return editBill(edit).then(() => true);
       }
       const want = shop?.bill(message);
       if (!want) return false;
@@ -1593,14 +1614,21 @@
     }
     // The lines of the open invoice as they stand there, numbered, so that they can be named, changed and removed.
     const billRows = () => [...document.querySelectorAll('#modalRoot .modal #invRows tr')];
+    // The invoice may be folded to an icon: the one of this car, or the only one, is opened again.
+    async function billBack(vehicleId) {
+      if (billRows().length || !WP.Fenster) return;
+      const all = WP.Fenster.list().filter((w) => w.invoice), mine = vehicleId ? all.filter((w) => w.vehicle === String(vehicleId)) : all;
+      if (mine.length === 1) await WP.Fenster.open(mine[0].id);
+    }
     const rowText = (tr, i) => {
       const v = (q) => String(tr.querySelector(q)?.value || '').trim(), price = W.latNum(v('.c-price')) || 0;
       return (i + 1) + ') ' + [v('.c-qty') + ' ×', v('.c-name'), v('.c-sku'), money(price) + ' ' + T('net')].filter(Boolean).join(' ');
     };
     const billNow = () => billRows().filter((tr) => tr.querySelector('.c-name')?.value || tr.querySelector('.c-sku')?.value).map((tr) => rowText(tr, billRows().indexOf(tr))).join('\n');
     // Works in the open form only. Nothing is saved, so no card is needed.
-    function editBill(edit) {
+    async function editBill(edit) {
       if (call('canEdit') !== true || roleCan('invoices') !== true) return note(T('denied'));
+      await billBack();
       const rows = billRows(), pct = (n) => ltr(String(n).replace('.', ',') + ' %');
       // The margin of the workshop itself is a setting: asked first like everything that is saved.
       if (edit.do === 'marginAll') {
@@ -1673,13 +1701,14 @@
       const which = unsure.length ? T('billVersions') + '\n' + unsure.join('\n') : '';
       if (!lines.length && which) return note(which);
       const open = () => document.querySelector('#modalRoot .modal #invRows');
+      if (!open() || String(document.querySelector('#fv')?.value || vehicle.id) !== String(vehicle.id)) await billBack(vehicle.id);
       const here = open(), same = here && (!document.querySelector('#fv')?.value || String(document.querySelector('#fv').value) === String(vehicle.id));
       if (same) {
         for (const tr of [...here.children]) if (!tr.querySelector('.c-sku')?.value && !tr.querySelector('.c-name')?.value) tr.remove();
         for (const l of lines) W.addInvoiceRow(l);
         W.refreshInvoiceSums();
       } else {
-        // Another window is left the way the user does, an invoice that is not saved asks first.
+        // Another window is folded to an icon, also an invoice that is not saved (owner 25.12.2026).
         const gone = await control.step({ do: 'page', target: 'invoices', row: '', value: '' }, { leave, ask: askStep });
         if (!current()) return;
         if (!gone.ok || open()) return note(T('billBusy'));

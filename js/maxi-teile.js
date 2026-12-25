@@ -110,6 +110,17 @@
     }
     return fit.length === 1 ? fit[0] : null;
   }
+  // The engine codes of a car as the catalogue knows them (owner 25.12.2026: Maxi must be able to check the engine for a
+  // filter). Several codes can stand there: then the plate on the engine or the paper decides, not the program.
+  async function engine(vehicle, call) {
+    const hsn = String(vehicle?.hsn || '').trim(), tsn = String(vehicle?.tsn || '').trim().toUpperCase().slice(0, 3);
+    if (!/^\d{4}$/.test(hsn) || !/^[A-Z0-9]{3}$/.test(tsn)) return '';
+    const r = await call('/fz/kba?hsn=' + hsn + '&tsn=' + tsn);
+    const hits = ((r.ok && r.data && r.data.vehicles) || []).filter((v) => v && v.engineCodes);
+    const own = hits.find((v) => String(v.vehicleId) === String(vehicle.catalogVehicleId || '')) || (hits.length === 1 ? hits[0] : sameCar(vehicle, hits));
+    const list = own ? [own] : hits.slice(0, 6);
+    return list.map((v) => [v.engineCodes, !own && nameOf(v), v.ccm && Math.round(v.ccm) + ' cm³', v.kw && Math.round(v.kw) + ' kW', v.fuel].filter(Boolean).join(' · ')).join('\n');
+  }
   // Which car of the list "take the B906" means. The words that tell the cars apart decide, a tie is no choice.
   function pickCar(raw, hits) {
     // "B906" is also understood as "906".
@@ -328,6 +339,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { similar, bill, billEdit, lineOffer, versions, site, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { similar, bill, billEdit, lineOffer, versions, site, sameCar, engine, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -429,7 +429,7 @@ async function scanPurchaseDocument(ready){
   }, t('save'));
 
   // تعطيل زر الحفظ في البداية
-  setTimeout(()=>{
+  {   // wired at once: a window can be folded the moment it opens
     const saveBtn = $('#msave');
     if(saveBtn) saveBtn.disabled = true;
 
@@ -500,7 +500,8 @@ async function scanPurchaseDocument(ready){
     if(ready instanceof Blob){ setPreviewFromFile(ready); setTimeout(()=>{ if(btnRead.isConnected) btnRead.click(); },0); }
 
     // قراءة سريعة: OCR فقط بدون رفع
-    btnRead.onclick = async ()=>{
+    btnRead.onclick = ()=>{ const done=readNow(); if(window.WP&&WP.Fenster) WP.Fenster.during(done); return done; };   // not folded while it reads
+    const readNow = async ()=>{
       const f = pendingFile || fileInput.files[0];
       if(!f) return toast(t('pickPhoto'));
 
@@ -575,5 +576,5 @@ async function scanPurchaseDocument(ready){
         btnRead.disabled = false;
       }
     };
-  }, 30);
+  }
 }

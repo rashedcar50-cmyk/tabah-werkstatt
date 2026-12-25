@@ -286,3 +286,59 @@ test('voice: who supplies the shop stays a secret in every way Maxi answers', as
   assert.ok(JSON.stringify(question({ lang: 'de', message: 'Wer liefert?', history: [], screen: 'x' })).includes(source.slice(0, 60)));
   assert.ok(/Never name, confirm, deny, guess or hint/.test(source) && !/Inter ?Cars|Auto ?Partner/i.test(source));
 });
+test('voice: waking the server costs nothing and opens nothing, the browser asks its question once', async () => {
+  const f = fixture(), r = await f.send({ action: 'warm', company_id: 'abc', request_id: id });
+  assert.deepEqual([r.status, await r.json(), f.events, f.sent], [200, { state: 'warm' }, [], []]);
+  assert.equal(r.headers.get('access-control-max-age'), '7200');
+  assert.equal((await fixture({ deps: { enabled: false } }).send({ action: 'warm' })).status, 503);
+});
+test('look: an open window never stops Maxi, she folds and opens it again', async () => {
+  const f = fixture({ answer: () => Response.json({ output: [{ type: 'message', content: [{ text: JSON.stringify({ answer: 'ok', facts: '', commands: [], steps: [{ do: 'fold', target: '', row: '', value: '' }, { do: 'unfold', target: 'Neue Rechnung', row: '', value: '' }, { do: 'burn', target: '', row: '', value: '' }], more: false, sources: [] }) }] }], usage: { input_tokens: 1, output_tokens: 1 } }) });
+  const body = new FormData();
+  for (const [k, v] of Object.entries({ action: 'look', company_id: 'abc', request_id: id, lang: 'ar', message: 'x', screen: 'Offenes Fenster: Neue Rechnung' })) body.set(k, v);
+  assert.deepEqual((await (await f.send(body)).json()).steps.map((s) => s.do), ['fold', 'unfold']);
+  const asked = JSON.parse(f.sent[0][1]);
+  assert.match(asked.instructions, /never say that you cannot look something up because of it/);
+  assert.deepEqual(asked.text.format.schema.properties.steps.items.properties.do.enum.slice(-2), ['fold', 'unfold']);
+  assert.match(command.description, /never ask the user to save or close one first/);
+});
+test('parts: the engine codes of a car come from the catalogue, the chassis number decides between cars', async () => {
+  const P = createRequire(import.meta.url)('../../js/maxi-teile.js');
+  const vehicles = [
+    { vehicleId: 1, make: 'MERCEDES-BENZ', model: 'SPRINTER (B906)', engine: '314 CDI (906.631, 906.633)', ccm: 2143, kw: 105, fuel: 'Diesel', engineCodes: 'OM 651.955, OM 651.956' },
+    { vehicleId: 2, make: 'MERCEDES-BENZ', model: 'SPRINTER (B910)', engine: '214 CDI (910.621)', ccm: 2143, kw: 105, fuel: 'Diesel', engineCodes: 'OM 651.950' },
+  ];
+  const paths = [], call = (path) => (paths.push(path), Promise.resolve({ ok: true, data: { vehicles } }));
+  const car = { hsn: '1313', tsn: 'GMQ00', vin: 'WDB9066331S123456' };
+  assert.equal(await P.engine(car, call), 'OM 651.955, OM 651.956 · 2143 cm³ · 105 kW · Diesel');
+  assert.equal(await P.engine({ ...car, vin: '', catalogVehicleId: '2' }, call), 'OM 651.950 · 2143 cm³ · 105 kW · Diesel');
+  assert.equal((await P.engine({ ...car, vin: '' }, call)).split('\n').length, 2, 'both are named when nothing decides');
+  assert.equal(paths[0], '/fz/kba?hsn=1313&tsn=GMQ');
+  assert.equal(await P.engine({ plate: 'HH-AB 123' }, call), '');
+  assert.equal(await P.engine(car, () => Promise.resolve({ ok: false })), '');
+});
+test('live: the offer leaves at once, it does not wait for a search of addresses that never ends', async () => {
+  const L = createRequire(import.meta.url)('../../js/maxi-live.js'), old = { pc: globalThis.RTCPeerConnection, audio: globalThis.Audio, nav: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
+  const track = { enabled: true, stop() {} }, mic = { getTracks: () => [track], getAudioTracks: () => [track] };
+  globalThis.Audio = class { setAttribute() {} };
+  globalThis.RTCPeerConnection = class {
+    iceGatheringState = 'gathering';
+    addTrack() {}
+    createDataChannel() { return { readyState: 'connecting' }; }
+    createOffer() { return Promise.resolve({}); }
+    setLocalDescription() { this.localDescription = { sdp: 'v=0' }; return Promise.resolve(); }
+    close() {}
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: () => Promise.resolve(mic) } } });
+  try {
+    const from = Date.now();
+    let after = 0;
+    const phone = L.create({ open: () => (after = Date.now() - from, Promise.resolve({ problem: 'limit' })), end() {}, onState() {}, onEnd() {}, onProblem() {}, onText() {}, onSources() {} });
+    await phone.start();
+    assert.ok(after > 0 && after < 600, 'ms until the server is asked: ' + after);
+  } finally {
+    globalThis.RTCPeerConnection = old.pc;
+    globalThis.Audio = old.audio;
+    if (old.nav) Object.defineProperty(globalThis, 'navigator', old.nav);
+  }
+});

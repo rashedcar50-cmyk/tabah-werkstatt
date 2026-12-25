@@ -14,6 +14,7 @@
   };
   const here = () => typeof session !== 'undefined' && session ? session.page : '';
   function busy() {
+    if (W.WP?.Fenster?.any()) return true; // folded windows live in this page only
     if (D.querySelector('#modalRoot .modal, .ask-overlay, .maxi-dock, .wai-confirm button:not([hidden])')) return true;
     if (W.WP?.maxiBusy?.()) return true;
     return [...D.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio])')].some((el) => !el.closest('.wai-log') && el.value && el.value !== el.defaultValue);

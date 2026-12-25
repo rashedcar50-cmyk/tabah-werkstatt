@@ -353,7 +353,7 @@
       }
       case 'vehicle_find': {
         const q = plateKey(a.query), hits = vehicle ? [vehicle] : rows('vehicles').filter((v) => q.length >= 2 && (plateKey(v.plate).includes(q) || plateKey(v.make + v.model).includes(q)));
-        return say(hits.length ? list(p, p.vehicle + ':', hits, (v) => '• ' + [label(v), owner(v), v.km ? v.km + ' km' : '', v.vin ? 'FIN ' + v.vin : '', v.hsn && v.tsn ? 'HSN/TSN ' + v.hsn + '/' + v.tsn : ''].filter(Boolean).join(' · ')) : p.none);
+        return say(hits.length ? list(p, p.vehicle + ':', hits, (v) => '• ' + [label(v), owner(v), v.km ? v.km + ' km' : '', v.vin ? 'FIN ' + v.vin : '', v.hsn && v.tsn ? 'HSN/TSN ' + v.hsn + '/' + v.tsn : '', v.engine, v.engine_displacement_cm3 ? v.engine_displacement_cm3 + ' cm³' : '', v.engine_power_kw ? v.engine_power_kw + ' kW' : '', v.fuel_type].filter(Boolean).join(' · ')) : p.none);
       }
       case 'appointment_list': {
         if (a.badDate) return ask(p.badDate);

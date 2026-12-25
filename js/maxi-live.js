@@ -9,7 +9,7 @@
   //    onCommand(text) -> string, onSources(list), onProblem(code), onEnd()
   function create(o) {
     let pc, channel, stream, sound, id = null, live = null, pulse, begun = 0, seconds = 0, lookups = 0, timer, quiet, idle, muted = false, holding = false, pressed = false;
-    let closed = false, calls = 0, limit = 600;
+    let closed = false, calls = 0, limit = 600, spoke = null;
     const active = () => !!pc;
     const send = (message) => {
       if (channel?.readyState === 'open') channel.send(JSON.stringify({ event_id: 'c' + (++calls), ...message }));
@@ -63,6 +63,7 @@
           break;
         case 'session.output_transcript.delta':
           alive();
+          spoke?.();
           speaking();
           o.onText('maxi', String(e.delta || ''));
           break;
@@ -124,6 +125,13 @@
       if (closed || pc) return;
       const mine = pc = new W.RTCPeerConnection();
       const still = () => pc === mine && !closed;
+      const t0 = Date.now(), times = {}, mark = (name) => (times[name] ??= Date.now() - t0);
+      spoke = () => {
+        spoke = null;
+        mark('speaks');
+        W.WP.MaxiLive.times = times; // how long each part of the start took, for looking up a slow start
+        W.console?.info?.('maxi start ms', JSON.stringify(times));
+      };
       o.onState('thinking');
       try {
         sound = new W.Audio();
@@ -150,6 +158,7 @@
           }
           return;
         }
+        mark('microphone');
         if (!still()) {
           for (const track of mic.getTracks()) track.stop();
           return;
@@ -163,7 +172,8 @@
         await mine.setLocalDescription(await mine.createOffer());
         await new Promise((done) => {
           if (mine.iceGatheringState === 'complete') return done();
-          const wait = setTimeout(done, 2000);
+          // The provider finds the way to this device by itself, a long search for addresses only delays the first word.
+          const wait = setTimeout(done, 200);
           mine.onicegatheringstatechange = () => {
             if (mine.iceGatheringState !== 'complete') return;
             clearTimeout(wait);
@@ -171,7 +181,9 @@
           };
         });
         if (!still()) return;
+        mark('offer');
         const answer = await o.open(mine.localDescription.sdp);
+        mark('server');
         if (!still()) {
           if (answer?.id) o.end(answer.id, 15, 0, answer.live);
           return;
