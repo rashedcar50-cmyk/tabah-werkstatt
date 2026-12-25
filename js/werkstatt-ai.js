@@ -1204,7 +1204,12 @@
       }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
-      if (/^\s*datei einlesen\b/i.test(text)) return paper || lastPaper ? readFiles('', [paper || lastPaper], true) : false;
+      if (/^\s*datei einlesen\b/i.test(text)) {
+        // The file that waits beside the text, else the one read last: "fill it in from the file" said to Maxi.
+        const all = waitingFiles.length ? waitingFiles.splice(0) : lastFiles.length ? lastFiles : paper || lastPaper ? [paper || lastPaper] : [];
+        drawTray();
+        return all.length ? readFiles('', all, true) : false;
+      }
       const billed = billFlow(text);
       if (billed) return billed;
       if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text, true);
@@ -1596,7 +1601,9 @@
       }
       return got;
     }
+    let lastFiles = [];
     async function readFiles(message, all, silent) {
+      lastFiles = all;
       looking = true;
       halted = false;
       if (!pending) flush();
@@ -1619,8 +1626,15 @@
         let c = null, got = null, problem = '';
         try {
           c = await sheets.open(f);
+          // A page of a maker's catalogue: its long equipment list is read here, every value of the page by the service,
+          // which knows the pages of all makers. Without the service what was read here counts.
           const maker = sheets.pl24(c);
-          if (maker) got = { kind: 'vehicle', answer: '', ...maker };
+          if (maker) {
+            const read = await understand(c, f, message, () => {});
+            if (!current()) return true;
+            got = { kind: 'vehicle', answer: '', extra: read?.kind === 'vehicle' ? read.extra : [], data: maker.data, vehicle: { ...maker.vehicle, ...(read?.kind === 'vehicle' ? read.vehicle : {}) } };
+            for (const [k, v] of Object.entries(maker.vehicle)) got.vehicle[k] ||= v;
+          }
           // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
           const maps = c.sheets?.map((x) => sheets.columns(x.rows));
           if (maps?.length && maps.every((m) => m?.sure) && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
@@ -1681,7 +1695,7 @@
         keepEntry({ channel: 'work', question: '📄 ' + all.map((f) => f.name).join(', ') + (message ? ' · ' + message : ''), answer: (text + hidden).slice(0, 6000) });
         turns.push({ q: (message || all[0].name).slice(0, 900), a: text.slice(0, 900) });
       }
-      phone.tell('The user has sent a file, the program has read it. On the screen: ' + text.slice(0, 2500));
+      phone.tell('The user has sent a file. The program has read it and entered what belongs into the records by itself, the result stands on the screen. Do not read values or lists aloud. Say in one short sentence what was done, and name only what needs his decision (a difference, a card to confirm, a vehicle that was not found). On the screen: ' + text.slice(0, 2500));
       log.scrollTop = log.scrollHeight;
       return true;
     }
@@ -2214,6 +2228,7 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       document.removeEventListener('dragleave', undrop);
       document.removeEventListener('drop', drop);
       waitingFiles.length = 0;
+      lastFiles = [];
       W.removeEventListener('resize', refit);
       W.removeEventListener('maxi-mode', modeChanged);
       W.removeEventListener('offline', dropped);

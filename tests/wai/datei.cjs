@@ -62,6 +62,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         };
       }, lang);
       await page.waitForFunction(() => document.querySelector('.wai')?.textContent.includes('OpenAI'));
+      await page.waitForTimeout(400); // the first drawing after the start may come twice
+      await page.waitForFunction(() => document.querySelector('.wai'));
       const tray = page.locator('.wai-file'), input = page.locator('.wai textarea'), last = () => page.locator('.wai-log .wai-a').last().innerText();
       const send = () => page.locator('.wai footer button[type=submit]').click();
       const vehicle = (id = 'v1') => page.evaluate((id) => JSON.parse(JSON.stringify(db.vehicles.find((v) => v.id === id))), id);
@@ -124,6 +126,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => document.querySelector('#modalRoot #vphoto')); // the program asks for a photo of a new car
       await page.evaluate(() => { closeModal(); goPage('werkstattai'); });
 
+      // 3b. A page of a maker's catalogue with labels of its own: the service reads every value, the page fills the card by
+      // itself. Said to Maxi in a conversation ("fill it in from the file") the same file is read again, nothing is read aloud.
+      const maker = ['Opel WVWZZZ1KZ6W000001: G09 - INSIGNIA-A [2009-2017] - partslink24', 'Fahrzeugidentifikation', 'Fahrgestellnummer WVWZZZ1KZ6W000001', 'Modell-Code 0JM68', 'Erstzulassung 17.08.2015', 'Motor-Code LHV', 'Motor-Typ BKC', 'Motor-Seriennummer 17E00001', 'Getriebe-Code MYJ', 'Farb-Code GEK (20Z)'].join('\n');
+      await page.evaluate((maker) => { const v = db.vehicles.find((x) => x.id === 'v1'); Object.assign(v, { gearboxCode: '', paint: '', firstRegistration: '' }); asked.length = 0; script.push({ kind: 'vehicle', vehicle: { vin: 'WVWZZZ1KZ6W000001', engine: 'BKC', gearbox: 'MYJ', hu: '03.2027' }, extra: [{ label: 'Motor-Seriennummer', value: '17E00001' }] }); pull([['opel.txt', maker, 'text/plain']]); }, maker);
+      await send();
+      await page.waitForFunction(() => document.querySelector('#modalRoot .modal #vgear')?.value === 'MYJ');
+      v = await vehicle();
+      assert.deepEqual([v.gearboxCode, v.paint, v.firstRegistration, v.nextHu, v.model, v.factoryData.extra.at(-1).value, await page.evaluate(() => asked.length)], ['MYJ', 'GEK (20Z)', '17.08.2015', '03.2027', 'Golf V', '17E00001', 1]);
+      await page.evaluate(() => { closeModal(); goPage('werkstattai'); });
       // 4. Customers with their vehicles. Plain headings need no service. One tap, then everything goes to the account.
       const count = () => page.evaluate(() => [db.customers.length, db.vehicles.length, asked.length]);
       const before = await count();
