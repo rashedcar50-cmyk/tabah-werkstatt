@@ -1049,7 +1049,7 @@
         copy.onclick = () => navigator.clipboard?.writeText(vin).then(() => (copy.textContent = '✓ ' + vin), () => {});
       }
       keepEntry({ channel: 'work', question: '⚙️ ' + asked, answer: T('siteOpen') + ' ' + out[0] });
-      return 'A button "' + out[0] + '" is in the conversation now. Only the user can open the site: he taps the button, it opens in a new tab and he signs in there himself. You cannot see or operate that site, its terms forbid any program to do so. Say in one short sentence: tap the button, search there with the FIN' + (vin ? ' ' + vin + ' (a button copies it)' : '') + ', and tell me the OE number of the part. With that number use "Ich brauche TEIL OE NUMMER für KENNZEICHEN".';
+      return 'A button "' + out[0] + '" is in the conversation now. Only the user can open the site: he taps the button, it opens in a new tab and he signs in there himself. You cannot see or operate that site, its terms forbid any program to do so. Say in one short sentence: tap the button, search there with the FIN' + (vin ? ' ' + vin + ' (a button copies it)' : '') + ', and tell me the OE number of the part. With that number use "Ich brauche OE NUMMER für KENNZEICHEN", the name of the part is not needed.';
     }
     function carryOut(text) {
       relayed = true;

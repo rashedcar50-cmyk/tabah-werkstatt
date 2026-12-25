@@ -51,7 +51,8 @@
       if (left !== rest && !(names === BRAKES && found.some((n) => /^brems/.test(n)))) found.push(...names);
       rest = left;
     }
-    const words = found.length ? [...new Set(found)] : other(text);
+    // The number of the maker alone is enough: its name for the part often differs from the one of the catalogue (owner 25.12.2026).
+    const words = found.length ? [...new Set(found)] : other(text) || (oe ? [] : null);
     if (!words) return null;
     const left = LEFT.test(text), right = RIGHT.test(text), side = BOTH.test(text) || (left && right) ? 'both' : left ? 'left' : right ? 'right' : '';
     return { words, axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '', ...(side ? { side } : {}), ...(oe ? { oe: oeKey(oe[1]) } : {}) };
@@ -150,7 +151,8 @@
   async function offer(vehicle, want, io) {
     if (!vehicle) return { state: 'noVehicle' };
     let id = /^\d{1,9}$/.test(String(vehicle.catalogVehicleId || '')) ? String(vehicle.catalogVehicleId) : '';
-    if (!id) {
+    const byNo = !(want.words || []).length && !!want.oe;
+    if (!id && !byNo) {
       const hsn = String(vehicle.hsn || '').trim(), tsn = String(vehicle.tsn || '').trim().toUpperCase().slice(0, 3);
       if (!/^\d{4}$/.test(hsn) || !/^[A-Z0-9]{3}$/.test(tsn)) return { state: 'noKey' };
       const r = await io.call('/fz/kba?hsn=' + hsn + '&tsn=' + tsn);
@@ -164,19 +166,25 @@
       id = String(own.vehicleId);
     }
     const rows = [];
-    for (const word of want.words) {
+    for (const word of byNo ? [''] : want.words) {
       let found = [];
-      for (let page = 1, last = 1; page <= last && page <= 4 && found.length < 30; page++) {
-        const parts = await io.call('/fz/search?vehicle=' + id + '&q=' + encodeURIComponent(word) + '&page=' + page);
-        if (!parts.ok || !parts.data) return { state: 'error', status: parts.status };
-        last = Number(parts.data.totalPages) || 1;
-        found = found.concat((parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId))));
+      if (byNo) {
+        const r = await io.call('/fz/oe?no=' + encodeURIComponent(want.oe)), seen = new Set();
+        if (!r.ok || !r.data) return { state: 'error', status: r.status };
+        found = (r.data.matches || []).filter((m) => m && !m.original && /^\d{6,20}$/.test(String(m.productId)) && !seen.has(String(m.productId)) && seen.add(String(m.productId))).slice(0, 30);
+      } else {
+        for (let page = 1, last = 1; page <= last && page <= 4 && found.length < 30; page++) {
+          const parts = await io.call('/fz/search?vehicle=' + id + '&q=' + encodeURIComponent(word) + '&page=' + page);
+          if (!parts.ok || !parts.data) return { state: 'error', status: parts.status };
+          last = Number(parts.data.totalPages) || 1;
+          found = found.concat((parts.data.matches || []).filter((m) => m && /^\d{6,20}$/.test(String(m.productId))));
+        }
+        // A category can hold more than the part itself: the exact name wins when there is one.
+        // "Ölfilter" is the filter, not the lid of its housing.
+        const same = found.filter((m) => plain(m.name) === plain(word)), exact = same.length ? same : found.filter((m) => plain(m.name).includes(plain(word)));
+        found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side))
+          .filter((m) => !want.oe || (m.oe || []).some((x) => x && oeKey(x.no) === want.oe)).slice(0, 30);
       }
-      // A category can hold more than the part itself: the exact name wins when there is one.
-      // "Ölfilter" is the filter, not the lid of its housing.
-      const same = found.filter((m) => plain(m.name) === plain(word)), exact = same.length ? same : found.filter((m) => plain(m.name).includes(plain(word)));
-      found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side))
-        .filter((m) => !want.oe || (m.oe || []).some((x) => x && oeKey(x.no) === want.oe)).slice(0, 30);
       if (!found.length) continue;
       const av = await io.call('/wp/katalog/verfuegbarkeit', {
         method: 'POST',
