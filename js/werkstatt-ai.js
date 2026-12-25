@@ -831,8 +831,44 @@
     dockEnd.setAttribute('aria-label', T('endDock'));
     dockFold.onclick = () => {
       dockFold.textContent = beside?.classList.toggle('maxi-folded') ? '▴' : '▾';
+      fitDock();
     };
-    dockBig.onclick = () => W.goPage('werkstattai');
+    // With a window of the program open the full page of Maxi would open behind it: the small window grows instead.
+    dockBig.onclick = () => {
+      if (document.querySelector('#modalRoot .modal')) {
+        beside?.classList.remove('maxi-folded');
+        dockFold.textContent = '▾';
+        beside?.classList.toggle('maxi-tall');
+        fitDock();
+      } else W.goPage('werkstattai');
+    };
+    // Moved by its bar with finger or mouse (owner 25.12.2026). The place is kept until the program is closed.
+    function fitDock() {
+      const at = WP.maxiDockAt;
+      if (!beside || !at) return;
+      const r = beside.getBoundingClientRect();
+      beside.style.inset = 'auto';
+      beside.style.margin = '0';
+      beside.style.left = Math.max(0, Math.min(at.x, W.innerWidth - Math.min(r.width, W.innerWidth))) + 'px';
+      beside.style.top = Math.max(0, Math.min(at.y, W.innerHeight - 48)) + 'px';
+      beside.style.maxHeight = 'calc(100dvh - ' + Math.round(beside.getBoundingClientRect().top) + 'px - .5rem)';
+    }
+    dockBar.onpointerdown = (e) => {
+      if (!beside || e.target.closest('button') || (e.button !== undefined && e.button > 0)) return;
+      const r = beside.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      beside.style.width = r.width + 'px';
+      dockBar.setPointerCapture?.(e.pointerId);
+      dockBar.onpointermove = (m) => {
+        WP.maxiDockAt = { x: m.clientX - dx, y: m.clientY - dy };
+        fitDock();
+      };
+      dockBar.onpointerup = dockBar.onpointercancel = () => {
+        dockBar.onpointermove = dockBar.onpointerup = dockBar.onpointercancel = null;
+      };
+      e.preventDefault();
+    };
+    const refit = () => fitDock();
+    W.addEventListener('resize', refit);
     dockEnd.onclick = () => close();
     function leave() {
       if (beside) return;
@@ -842,6 +878,7 @@
       document.body.append(beside);
       beside.append(page);
       document.body.classList.add('maxi-beside');
+      fitDock();
       log.scrollTop = log.scrollHeight;
     }
     function comeBack() {
@@ -1737,6 +1774,7 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       endSeen.disconnect();
       growth.disconnect();
       added.disconnect();
+      W.removeEventListener('resize', refit);
       W.removeEventListener('maxi-mode', modeChanged);
       W.removeEventListener('offline', dropped);
       W.removeEventListener('online', online);

@@ -327,10 +327,10 @@ module.exports=async function(assert, root){
 {
   const fs = require('fs');
   const c = fs.readFileSync('js/maxi-control.js', 'utf8'), a = fs.readFileSync('supabase/functions/maxi-voice/act.mjs', 'utf8'), p = fs.readFileSync('privacy.html', 'utf8');
-  const ok = /LOOK = new Set\(\['settings', 'company'\]\)/.test(c) && /if \(LOOK\.has\(here\(\)\)\) return lines\.concat/.test(c)
+  const ok = /CLOSED = new Set\(\['studio', 'integrations', 'workshops', 'shopAdmin', 'supplierOrders', 'werkstattai'\]\), LOOK = new Set\(\)/.test(c) && /const SECRET = \/api\|token\|passwor\|kennwort\|zugang\|schlüssel/.test(c) && /wiederherstell\|restore\|konto löschen\|werkstatt löschen/.test(c)
     && /querySelectorAll\('\.wai, \.maxi-dock, script, style, input, select, textarea, \[type=password\], \.pw-wrap, \[hidden\]'\)/.test(c)
     && /const secret = \/key\|schl\[üu\]ssel\|token\|passwor\|secret\|kennwort/.test(c) && /\^\(\?:hidden\|file\|password\)\$/.test(c)
     && /under "Inhalt der Seite" everything the user reads/.test(a) && /Passwörter und Schlüssel werden nie gesendet/.test(p) && !/lässt das Programm weg/.test(p);
   if (!ok) { console.error('FAIL Maxi reads the page: guards or privacy text'); process.exit(1); }
-  console.log('OK   Maxi reads the open page; passwords, keys and the user-only pages stay out; privacy text says so');
+  console.log('OK   Maxi reads and operates every page a workshop reaches; passwords, keys, connections and platform tools stay out; privacy text says so');
 }

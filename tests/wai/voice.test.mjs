@@ -179,7 +179,7 @@ test('act: the screen instead of a photo, steps are checked, no picture is sent'
   assert.deepEqual(await (await f.send(b)).json(), { request_id: id, answer: '', facts: 'VIN X', commands: [], steps: [steps[0]], more: true, sources: [] });
   const body = JSON.parse(f.sent[0][1]);
   assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'افتح الزبائن\n\nSCREEN\nSeite: dashboard\n\nDONE\npage customers: ok' }]);
-  assert.match(body.instructions, /Never touch the design[^]*passwords[^]*MEMORY\nUser: Getz\nMaxi: HSN 8252\nEND OF MEMORY/);
+  assert.match(body.instructions, /Never touch keys, passwords[^]*deleting the account[^]*MEMORY\nUser: Getz\nMaxi: HSN 8252\nEND OF MEMORY/);
   assert.doesNotMatch(body.instructions, /You have no access|Do not ask for names/);
   for (const bad of [{ ...b, screen: undefined }, { ...b, screen: 'x'.repeat(16001) }, { ...b, done: 'x'.repeat(6001) }, { ...b, memory: 'x'.repeat(12001) }, { ...b, file: 'x' }]) assert.equal((await fixture().send(bad)).status, 400);
 });

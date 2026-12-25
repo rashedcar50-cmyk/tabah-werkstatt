@@ -133,14 +133,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.locator('.wai-confirm button').last().click();
       await idle();
       assert.deepEqual(await page.evaluate(() => [db.customers.length, asked.length]), [2, 1]);
-      // Two lines fit, unknown buttons, closed pages, settings and secrets: refused, and the model hears why.
+      // Two lines fit, unknown buttons, closed pages and secrets: refused, and the model hears why. Settings are operated like every page (owner 25.12.2026).
       await say(word.open, { steps: [step('press', word.edit)], more: true }, { steps: [step('page', 'studio')], more: true }, { steps: [step('press', 'API-Schlüssel anzeigen')], more: true },
         { steps: [step('press', 'gibt es nicht')], more: true }, { steps: [step('page', 'settings')], more: true }, { steps: [step('fill', 'IBAN', '', 'x')], more: true }, { answer: 'Das geht nicht.' });
-      await page.waitForFunction(() => asked.length === 7);
+      // The settings are operated like every page (owner 25.12.2026), but what is typed there counts at once: a card asks.
+      const iban = page.locator('.wai-confirm', { hasText: 'IBAN' }).last();
+      await iban.locator('button').nth(1).click();
       await idle();
-      const done = await page.evaluate(() => asked[6].done.split('\n'));
-      for (const [i, why] of [/2 lines/, /not available/, /not allowed/, /not on the screen/, /-> ok/, /user only/].entries()) assert.match(done[i], why);
-      assert.equal(await last(), 'Das geht nicht.');
+      assert.equal(await page.evaluate(() => asked.length), 6);
+      const done = await page.evaluate(() => asked[5].done.split('\n'));
+      for (const [i, why] of [/2 lines/, /not available/, /not allowed/, /not on the screen/, /page settings -> ok/].entries()) assert.match(done[i], why);
+      assert.ok(!JSON.stringify(await page.evaluate(() => workshop())).includes('"iban":"x"'));
       // Practice mode stops before the button. A form opens without a question.
       await page.evaluate(() => { db.settings.maxiPractice = true; });
       const count = await page.locator('.wai-confirm').count();
@@ -156,13 +159,33 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await idle();
       assert.ok(await page.evaluate(() => asked.length) < 9);
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + lang + '.png' });
+      // The small window is moved by its bar, folded to a strip and opened again, and stays above a window of the
+      // program (owner 25.12.2026).
+      const bar = page.locator('.maxi-dock .wai-dockbar strong'), from = await page.locator('.maxi-dock').boundingBox(), grab = await bar.boundingBox();
+      await page.mouse.move(grab.x + 20, grab.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(grab.x + 20 - 60, grab.y + 8 - 150, { steps: 4 });
+      await page.mouse.up();
+      const moved = await page.locator('.maxi-dock').boundingBox();
+      assert.ok(Math.abs(moved.y - (from.y - 150)) < 3 && moved.x >= 0 && moved.x + moved.width <= width, JSON.stringify([from, moved]));
+      await page.locator('.wai-dockbar button').first().click();
+      const strip = await page.locator('.maxi-dock').boundingBox();
+      assert.ok(strip.height < 80 && strip.width < 260 && await page.locator('.maxi-dock .wai-dockbar').isVisible() && !await page.locator('.maxi-dock textarea').isVisible(), JSON.stringify(strip));
+      await page.evaluate(() => invoiceDesigner('invoice'));
+      const top = await page.evaluate(() => { const r = document.querySelector('.maxi-dock .wai-dockbar button').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.maxi-dock') ? 'dock' : 'hidden'; });
+      assert.equal(top, 'dock', 'the strip stays above an open window');
+      // With a window open the third button makes Maxi larger instead of opening its page behind the window.
+      await page.locator('.wai-dockbar button').nth(1).click();
+      assert.ok(await page.locator('.maxi-dock.maxi-tall textarea').isVisible() && await page.locator('#modalRoot .modal').isVisible());
+      await page.locator('.wai-dockbar button').nth(1).click();
+      await page.evaluate(() => { document.querySelector('#modalRoot #invRows').innerHTML = ''; closeModal(); delete WP.maxiDockAt; const d = document.querySelector('.maxi-dock'); d.removeAttribute('style'); });
       // The large picture was open before: its room does not push the small form out of the screen.
       await page.evaluate(() => document.querySelector('.maxi-dock .wai').classList.add('wai-open'));
       const box = await page.locator('.maxi-dock').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width && box.y > 250, JSON.stringify(box));
       await page.locator('.wai-dockbar button').nth(1).click();
       await page.waitForFunction(() => document.querySelector('#content > .wai') && !document.querySelector('.maxi-dock'));
-      assert.ok((await page.locator('.wai-log').innerText()).includes('Das geht nicht.'), 'the conversation is still there');
+      assert.ok((await page.locator('.wai-log').innerText()).includes(word.open), 'the conversation is still there');
       // History: own entries with question, answer, sources, photo only after a tap. Of the staff the owner sees how
       // often they used Maxi, no list to choose a person from (owner 24.12.2026).
       await page.evaluate(() => {
@@ -328,7 +351,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       // that opens there without a question, is changed: whatever stores something must be in the list of the module.
       const direct = await page.evaluate(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms)), C = WP.MaxiControl, bad = new Set(), keep = globalThis.save;
-        let stored = 0, seen = 0;
+        let stored = 0, seen = 0, atOnce = 0;
         const windows = [];
         globalThis.save = (...a) => (stored++, keep(...a));
         const fields = async (where) => {
@@ -348,11 +371,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
           }
         };
         for (const [key] of C.pages()) {
-          if (['settings', 'company'].includes(key)) continue;
           closeModal();
           goPage(key);
           await wait(120);
-          await fields(key);
+          // Settings and company data count as soon as they are typed: every field there is asked first.
+          if (['settings', 'company'].includes(key)) {
+            const open = C.controls().filter((c) => c.field && !C.asksFirst(c.el)).map((c) => key + ': ' + c.label);
+            for (const x of open) bad.add(x);
+            atOnce += C.controls().filter((c) => c.field).length;
+          } else await fields(key);
           for (const label of new Set(C.controls().filter((c) => !c.field && !c.line && !C.needsYes(c.label, c.el)).map((c) => c.label))) {
             closeModal();
             goPage(key);
@@ -371,7 +398,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         document.querySelectorAll('.ask-overlay').forEach((n) => n.remove());
         globalThis.save = keep;
         goPage('werkstattai');
-        return { bad: [...bad], seen, windows: windows.length };
+        return { bad: [...bad], seen, windows: windows.length, atOnce };
       });
       const markup = await page.evaluate(async () => {
         const C = WP.MaxiControl, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -407,6 +434,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       });
       assert.deepEqual(markup, { asked: 3, practice: false, refused: false, same: true, done: true, now: 55, left: [[true, true], false, [true, true], false, [true, true], false], dropped: true, open: false });
       assert.deepEqual(direct.bad, []);
+      assert.ok(direct.atOnce > 10, 'fields of settings and company data: ' + direct.atOnce);
       assert.ok(direct.seen > 100 && direct.windows > 15, 'fields and windows checked: ' + direct.seen + ' ' + direct.windows);
       // A card from before a change of the mode can no longer be confirmed (review A13).
       await page.waitForFunction(() => document.querySelector('.wai')?.textContent.includes('OpenAI'));
