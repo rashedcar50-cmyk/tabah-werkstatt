@@ -357,7 +357,7 @@
     // Identity of the car beyond the usual fields (owner 25.12.2026 22:13): only what is still empty is taken.
     const ident = { ...Object.fromEntries(IDENT.map((k) => [k, s(v[k])]).filter(([, x]) => x)), ...Object.fromEntries(Object.entries(old?.ident || {}).filter(([, x]) => s(x))) };
     if (Object.keys(ident).length) out.ident = ident;
-    if (!s(out.productionDate) && s(v.productionDate)) out.productionDate = s(v.productionDate);
+    for (const [k, from] of [['productionDate', 'productionDate'], ['engine', 'engineText'], ['gearbox', 'gearboxText'], ['version', 'version']]) if (!s(out[k]) && s(v[from])) out[k] = s(v[from]);
     const extra = [...(old?.extra || [])];
     for (const x of got.extra || []) if (!extra.some((y) => plain(y.label) === plain(x.label) && plain(y.value) === plain(x.value))) extra.push({ label: x.label, value: x.value });
     if (extra.length) out.extra = extra.slice(0, 120);

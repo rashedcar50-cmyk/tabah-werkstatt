@@ -4,6 +4,7 @@
   const WP = W.WP = W.WP || {};
   WP.MaxiText = {
     "de": {
+      "fileMissing": "Steht nicht in der Datei und bleibt leer:",
       "fileDrop": "Datei hier loslassen",
       "fileOld": "Altes Excel-Format (.xls). Bitte in Excel als .xlsx oder CSV speichern und noch einmal schicken.",
       "fileReading": "Ich lese die Datei …",
@@ -211,6 +212,7 @@
       "mutedNow": "Das Mikrofon ist stummgeschaltet. Erst die Stummschaltung aufheben, dann diktieren."
     },
     "ar": {
+      "fileMissing": "مو موجود بالملف وبيضل فاضي:",
       "fileDrop": "اترك الملف هون",
       "fileOld": "هاد إكسل قديم (.xls). افتحه بإكسل واحفظه .xlsx أو CSV وابعته من جديد.",
       "fileReading": "عم أقرأ الملف …",
@@ -418,6 +420,7 @@
       "mutedNow": "المايك مكتوم. فكّ الكتم أول، بعدين احكي."
     },
     "en": {
+      "fileMissing": "Not in the file, stays empty:",
       "fileDrop": "Drop the file here",
       "fileOld": "Old Excel format (.xls). Please save it as .xlsx or CSV in Excel and send it again.",
       "fileReading": "Reading the file …",
@@ -625,6 +628,7 @@
       "mutedNow": "The microphone is muted. Unmute first, then dictate."
     },
     "tr": {
+      "fileMissing": "Dosyada yok, boş kalıyor:",
       "fileDrop": "Dosyayı buraya bırakın",
       "fileOld": "Eski Excel biçimi (.xls). Excel’de .xlsx veya CSV olarak kaydedip yeniden gönderin.",
       "fileReading": "Dosyayı okuyorum …",
@@ -832,6 +836,7 @@
       "mutedNow": "Mikrofon kapalı. Önce sesi açın, sonra dikte edin."
     },
     "sr": {
+      "fileMissing": "Nema u datoteci, ostaje prazno:",
       "fileDrop": "Pustite datoteku ovde",
       "fileOld": "Stari Excel format (.xls). Sačuvajte ga kao .xlsx ili CSV i pošaljite ponovo.",
       "fileReading": "Čitam datoteku …",
@@ -1039,6 +1044,7 @@
       "mutedNow": "Mikrofon je isključen. Prvo ga uključite, pa diktirajte."
     },
     "ru": {
+      "fileMissing": "В файле нет, остаётся пустым:",
       "fileDrop": "Отпустите файл здесь",
       "fileOld": "Старый формат Excel (.xls). Сохраните как .xlsx или CSV и отправьте снова.",
       "fileReading": "Читаю файл …",
@@ -1246,6 +1252,7 @@
       "mutedNow": "Микрофон выключен. Сначала включите его, потом диктуйте."
     },
     "pl": {
+      "fileMissing": "Brak w pliku, pozostaje puste:",
       "fileDrop": "Upuść plik tutaj",
       "fileOld": "Stary format Excel (.xls). Zapisz jako .xlsx lub CSV i wyślij ponownie.",
       "fileReading": "Czytam plik …",
@@ -1453,6 +1460,7 @@
       "mutedNow": "Mikrofon jest wyciszony. Najpierw go włącz, potem dyktuj."
     },
     "es": {
+      "fileMissing": "No está en el archivo, queda vacío:",
       "fileDrop": "Suelte el archivo aquí",
       "fileOld": "Formato antiguo de Excel (.xls). Guárdelo como .xlsx o CSV y envíelo otra vez.",
       "fileReading": "Leyendo el archivo …",

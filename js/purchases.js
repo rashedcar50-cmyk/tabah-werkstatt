@@ -278,10 +278,31 @@ function deletePurchase(pid){
 async function viewReceipt(ref){
   if(!ref) return toast(t('noReceipt'));
   if(/^teiltool:/.test(String(ref))) return (window.WP&&WP.TeiltoolBelege&&WP.TeiltoolBelege.open)?WP.TeiltoolBelege.open(ref):toast(t('noReceipt'));
-  const w = window.open('', '_blank');
-  const url = await receiptLink(ref);
-  if(!url){ if(w) w.close(); return toast(t('noReceipt')); }
-  if(w) w.location.href = url; else window.location.href = url;
+  // The file opens inside the program, over the page. The program never leaves its own page for it (owner 25.12.2026
+  // 22:31: Maxi opened a file, the browser allowed no new tab, and the program was replaced by the file).
+  const ar=db.settings.uiLang==='ar', name=String(ref).split('/').pop().replace(/^\d+-[a-z0-9]+-/,'');
+  document.querySelectorAll('.file-view').forEach(n=>n.remove());
+  const box=document.createElement('div'); box.className='file-view';
+  box.innerHTML=`<div class="file-box" role="dialog"><div class="file-head"><b dir="ltr">${esc(name)}</b><span><a class="btn small" target="_blank" rel="noopener" hidden>↗ ${ar?'بتبويب جديد':'In neuem Tab'}</a> <button type="button" class="btn small" id="fvClose" aria-label="${t('closeBtn')}">✕</button></span></div><div class="file-body"><p class="muted">${ar?'جارٍ الفتح …':'Wird geöffnet …'}</p></div></div>`;
+  document.body.appendChild(box);
+  let url='';
+  const body=box.querySelector('.file-body'), link=box.querySelector('a');
+  const close=()=>{ if(url) URL.revokeObjectURL(url); document.removeEventListener('keydown',key); box.remove(); };
+  const key=e=>{ if(e.key==='Escape') close(); };
+  document.addEventListener('keydown',key);
+  box.querySelector('#fvClose').onclick=close;
+  box.addEventListener('click',e=>{ if(e.target===box) close(); });
+  const [blob,signed]=await Promise.all([receiptFile(ref).catch(()=>null), receiptLink(ref).catch(()=>'')]);
+  if(!box.isConnected) return;
+  if(signed){ link.href=signed; link.hidden=false; }     // the user's own tap may open a tab
+  if(!blob){ if(!signed){ close(); return toast(t('noReceipt')); } body.innerHTML=`<p>${ar?'ما قدرت أعرضه هون. افتحه بتبويب جديد من الزر فوق.':'Hier nicht darstellbar. Bitte oben in neuem Tab öffnen.'}</p>`; return; }
+  url=URL.createObjectURL(blob);
+  const type=blob.type||'';
+  body.textContent='';
+  if(/^image\//.test(type)){ const img=document.createElement('img'); img.src=url; img.alt=name; body.appendChild(img); }
+  else if(type==='application/pdf'){ const f=document.createElement('iframe'); f.src=url; f.title=name; body.appendChild(f); }
+  else if(/^text\/|json|xml/.test(type)){ const pre=document.createElement('pre'); pre.dir='auto'; pre.textContent=(await blob.text()).slice(0,300000); body.appendChild(pre); }
+  else { const a=document.createElement('a'); a.className='btn primary'; a.href=url; a.download=name; a.textContent='⬇ '+name; body.appendChild(a); }
 }
 window.viewReceipt=viewReceipt;
 // A small "Beleg" picker for forms: file or camera; returns the chosen file.
