@@ -484,6 +484,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         return [same.length, same.every((c) => c.label === same[0].label), r.ok, open];
       });
       assert.deepEqual(twice, [2, true, true, true]);
+      // A photo of a receipt reaches the expense form as a cleaned scan (js/scan-clean.js).
+      await page.evaluate(() => { goPage('werkstattai'); globalThis.scanned = null; globalThis.keptScan = scanExpenseDocument; scanExpenseDocument = (f) => { globalThis.scanned = [f.name, f.type, f.size > 100]; }; });
+      await page.waitForFunction(() => document.querySelector('#content > .wai')?.textContent.includes('OpenAI'));
+      const shot = await page.screenshot({ type: 'jpeg', quality: 60 });
+      await page.locator('.wai input[capture]').setInputFiles({ name: 'beleg.jpg', mimeType: 'image/jpeg', buffer: shot });
+      await say(lang === 'ar' ? 'سجلها مصروف' : 'Als Ausgabe buchen', { answer: 'Tankbeleg.', commands: ['Beleg als Ausgabe erfassen'] });
+      await page.waitForFunction(() => globalThis.scanned);
+      assert.deepEqual(await page.evaluate(() => { scanExpenseDocument = keptScan; return scanned; }), ['beleg.jpg', 'image/jpeg', true]);
+      await idle();
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));
