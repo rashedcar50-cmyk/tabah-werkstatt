@@ -159,6 +159,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await send();
       const card = page.locator('.wai-confirm').last();
       await card.locator('.wai-list').waitFor();
+      assert.ok((await card.innerText()).includes(await page.evaluate(() => session.company.name)), 'the card names the workshop');
       assert.deepEqual(await count(), before, 'nothing before the tap');
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + lang + '-list.png' });
       await card.locator('button').first().click();

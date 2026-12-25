@@ -1819,6 +1819,8 @@
       if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length) return note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k))].join('\n'));
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', T('fileList'));
+      // Into which workshop: a list for a test workshop must never land in the real one unnoticed.
+      add(card, 'div', '🏠 ' + (lang === 'ar' ? 'بتنزل على ورشة: ' : 'Wird eingetragen in Werkstatt: ') + String(owner.company?.name || company));
       add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
       for (const [x, k] of warn) add(card, 'div', (/Bad|Odd|Loose/.test(k) ? '⚠ ' : '✓ ') + n(x) + ' ' + T(k));
       const box = add(card, 'div', '', 'wai-list');
@@ -2243,6 +2245,9 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
     });
     observer.observe(document.getElementById('app') || root, { childList: true, subtree: true });
     function close() {
+      // A conversation belongs to its workshop and ends when another one is opened (also a new one that Maxi just saved).
+      // Said at once, so that nobody takes it for a lost connection (owner 26.12.2026 00:03).
+      if (active && phone.active() && typeof session !== 'undefined' && session?.company && session.company.id !== company) call('toast', lang === 'ar' ? 'تغيّرت الورشة. محادثة ماكسي تابعة للورشة السابقة فانتهت. افتح ماكسي من جديد بهالورشة.' : 'Die Werkstatt wurde gewechselt. Das Gespräch mit Maxi gehörte zur vorigen Werkstatt und ist beendet. Bitte Maxi in dieser Werkstatt neu öffnen.');
       if (active) keepTalk();
       if (WP.maxiBusy === occupied) WP.maxiBusy = null;
       active = false;
