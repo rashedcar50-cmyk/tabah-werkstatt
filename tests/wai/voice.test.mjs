@@ -135,6 +135,8 @@ test('voice: every command form that the model may use is understood by the prog
   assert.equal(P.wish('Ich brauche Ölfilter für HH-AB 123').oe, undefined);
   assert.equal(P.site('Öffne Partslink24, damit der Nutzer sich anmeldet')[2], 'https://www.partslink24.com/');
   assert.equal(P.site('Öffne den Teiltool-Katalog'), null);
+  assert.equal(P.site('Öffne den Inter Cars e-Cat für HH-AB 123')[0], 'Inter Cars e-Cat');
+  assert.equal(P.site('Öffne Intercars')[2], 'https://de.e-cat.intercars.eu/de/');
   const filter = (productId, articleNo, fit, oe, brand = 'BOSCH') => ({ productId, brand, articleNo, name: 'Kraftstofffilter', side: [], criteria: [{ name: 'Höhe', value: '100 mm' }],
     fit: fit.map((value) => ({ name: 'Filterausführung', value })), oe: oe.map((no) => ({ make: 'MERCEDES-BENZ', no })) });
   const found = [filter('1000001', 'F 026 402 838', ['ohne Wasserabscheider', 'mit Filterheizung'], ['A 651 090 08 52']), filter('1000002', 'F 026 402 840', ['mit Wasserabscheider'], ['651 090 15 52']),
