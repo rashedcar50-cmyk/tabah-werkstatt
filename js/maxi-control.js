@@ -254,6 +254,8 @@
           el.click();
           return true;
         });
+        // In a voice conversation the card waits and Maxi asks aloud (owner 25.12.2026 21:51).
+        if (yes === 'later' || yes === 'tap') return { ok: false, stop: true, text: 'waits: ' + yes };
         if (yes !== true) return { ok: false, stop: true, text: yes === false ? 'the user said no' : 'practice mode, nothing was done' };
       } else {
         if (el.tagName === 'A' && !/^(?:#|javascript:)/.test(el.getAttribute('href') || '#')) return { ok: false, text: 'a link to the outside, the user opens it' };
