@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
   // Never customers, vehicles, orders or invoices; no bank data, no logo -- only what a
   // workshop prints on its letterhead, its login e-mail and when it last signed in.
   if (action === 'list') {
-    const [mem, profs, baks, users, feats, names, saved] = await Promise.all([
+    const [mem, profs, baks, users, feats, names, saved, maxi] = await Promise.all([
       admin.from('company_memberships').select('company_id,user_id,role,active'),
       admin.from('workshop_profiles').select('company_id,profile,updated_at'),
       admin.from('workshop_backups').select('company_id,day,taken_at,counts').order('day', { ascending: false }).limit(3000),
@@ -124,6 +124,7 @@ Deno.serve(async (req) => {
       admin.from('workshop_features').select('company_id,features'),
       admin.from('login_names').select('user_id,name'),
       admin.from('workshop_saved_logins').select('company_id'),
+      admin.rpc('maxi_owner', { p_by: who.user.id, p_action: 'state' }),
     ]);
     const nameOf = new Map(((names as any).data || []).map((n: any) => [String(n.user_id), String(n.name)]));
     if (mem.error || users.error) return reply(502, { error: 'list' });
@@ -157,6 +158,9 @@ Deno.serve(async (req) => {
       const w = ws[String(f.company_id)]; if (w) w.features = features(f.features);
     }
     for (const r of ((saved as any).data || [])) { const w = ws[String(r.company_id)]; if (w) w.savedLogin = true; }
+    // Maxi package of each workshop (owner 26.12.2026). Function missing (before migration 0050): no package shown.
+    const packs = ((maxi as any).error ? null : (maxi as any).data) as Record<string, unknown> | null;
+    for (const w of Object.values(ws)) w.maxi = packs ? (packs[String(w.id)] || null) : undefined;
     return reply(200, { workshops: Object.values(ws) });
   }
 
@@ -173,6 +177,26 @@ Deno.serve(async (req) => {
     if (res.error) return reply(500, { error: 'features' });
     console.log('workshop_features', cid, list === null ? 'all' : list.length);
     return reply(200, { companyId: cid, features: list });
+  }
+
+  // ---- Maxi package of one workshop (owner 26.12.2026: "I switch Maxi on and set the package the customer chose"). ----
+  // open: a new package, or the running one changed at once and prolonged; stop: ends it now. The database function
+  // maxi_owner (migration 0050) checks the owner again, keeps permission and budgets complete and never bills.
+  if (action === 'maxi') {
+    const cid = clean(body.companyId, 80), op = String(body.op || '');
+    if (!cid || !/^[A-Za-z0-9_-]{1,64}$/.test(cid) || (op !== 'open' && op !== 'stop')) return reply(400, { error: 'input' });
+    const plan = ['text', 'pro', 'live'].includes(String(body.plan)) ? String(body.plan) : null;
+    const months = Number.isInteger(body.months) ? Number(body.months) : 0;
+    const dollars = body.testDollars === null || body.testDollars === undefined ? null : Number(body.testDollars);
+    if (months < 0 || months > 12 || (dollars !== null && !(dollars === 0 || (Number.isInteger(dollars) && dollars >= 1 && dollars <= 100)))) return reply(400, { error: 'input' });
+    const { data, error } = await admin.rpc('maxi_owner', { p_by: who.user.id, p_action: op, p_company: cid, p_plan: plan,
+      p_months: months, p_staff: typeof body.staff === 'boolean' ? body.staff : null, p_cap: dollars === null ? null : dollars * 1000000 });
+    if (error) {
+      console.log('workshop_maxi_failed', cid, op, error.code || '');
+      return reply(error.code === '22023' ? 400 : error.code === 'P0002' ? 404 : error.code === '23P01' ? 409 : 500, { error: 'maxi', code: error.code || '' });
+    }
+    console.log('workshop_maxi', cid, op, plan || '', months);
+    return reply(200, { companyId: cid, maxi: (data as any)?.state || null, budgetMissing: (data as any)?.platform_budget_missing || [] });
   }
 
   // ---- User name and short password of a workshop's login, set by the owner (owner 20.12.2026). No mail. ----

@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 49);
+  assert.equal(files.length, 50);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -267,6 +267,7 @@ try {
   await setup.unsafe(await migration('0046_review_a3'));
   await setup.unsafe(await migration('0047_ocr_workshop'));
   await setup.unsafe(await migration('0048_review_a4'));
+  await setup.unsafe(await migration('0050_maxi_owner'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -278,7 +279,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0048 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0050 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');
@@ -956,6 +957,55 @@ try {
       await tx`set local role authenticated`;
       await tx.unsafe('select * from ' + work + '.package');
     }), /permission denied/);
+    // 0050: the owner's switch on the page Werkstätten. Workshop b, put back as it was afterwards.
+    {
+      const own = async (action, company = null, plan = null, months = 0, staff = null, cap = null) =>
+        (await sql`select public.maxi_owner(${actor}::uuid,${action}::text,${company}::text,${plan}::text,${months}::integer,${staff}::boolean,${cap}::bigint) as r`)[0].r;
+      const rows = async () => await sql`select plan, cap::float8 as cap, test, staff from werkstatt_ai_private.package where company_id='b' order by starts`;
+      const ent = async () => (await sql`select active, reason from werkstatt_ai_private.entitlement where company_id='b'`)[0];
+      const keptE = await sql`select * from werkstatt_ai_private.entitlement where company_id='b'`;
+      const keptB = await sql`select scope, period::text as period, cap::text as cap, turn_cap, enabled from werkstatt_ai_private.budget where scope='b'`;
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        const [r] = await sql`select has_function_privilege(${role},'public.maxi_owner(uuid,text,text,text,integer,boolean,bigint)','execute') as f`;
+        assert.equal(r.f, role === 'service_role', 'maxi_owner: ' + role);
+      }
+      await assert.rejects(own('state'), /platform owner only/);
+      await sql`insert into public.company_memberships(company_id,user_id,role) values('de',${actor},'developer')`;
+      await sql`truncate werkstatt_ai_private.package`;
+      await sql`delete from werkstatt_ai_private.entitlement where company_id='b'`;
+      await sql`delete from werkstatt_ai_private.budget where scope='b'`;
+      assert.deepEqual(await own('state'), {});
+      // A package row written by hand has no permission and no budget: saving it once completes it, the limit stays.
+      await sql`insert into werkstatt_ai_private.package ${sql({ company_id: 'b', plan: 'live', starts: new Date(Date.now() - 1000), ends: new Date(Date.now() + 7 * 864e5), cap: 5000000, test: true })}`;
+      const fixed = await own('open', 'b');
+      assert.deepEqual([fixed.state.plan, fixed.state.cap, fixed.state.open, (await ent()).active], ['live', 5000000, true, true]);
+      const month = await sql`select cap::float8 as cap, enabled from werkstatt_ai_private.budget where scope='b'`;
+      assert.ok(month.length >= 1 && month.every((m) => m.enabled && m.cap >= 10000000), 'budget of the month');
+      // Another package at once, with the staff, back to the limit of the package.
+      const pro = await own('open', 'b', 'pro', 0, true, 0);
+      assert.deepEqual([pro.state.plan, pro.state.cap, pro.state.staff], ['pro', 22000000, true]);
+      // Two more months follow the running one; a test limit holds for all of them.
+      await own('open', 'b', null, 2);
+      assert.deepEqual([(await rows()).length, (await own('state')).b.months, (await own('state')).b.test], [3, 3, false]);
+      await own('open', 'b', 'live', 0, null, 3000000);
+      assert.deepEqual((await rows()).map((x) => [x.plan, x.cap, x.test, x.staff]), Array(3).fill(['live', 3000000, true, true]));
+      // Stop: the running month ends now, the coming ones go, the permission rests.
+      const off = await own('stop', 'b');
+      assert.deepEqual([off.stopped, off.state.open, (await rows()).length, { ...(await ent()) }], [true, false, 1, { active: false, reason: 'suspend' }]);
+      await assert.rejects(own('open', 'b'), /needs a plan/);
+      const again = await own('open', 'b', 'text', 1);
+      assert.deepEqual([again.state.plan, again.state.open, again.state.cap, (await ent()).active], ['text', true, 13000000, true]);
+      await assert.rejects(own('open', 'zz', 'text', 1), /no such workshop/);
+      await assert.rejects(own('open', 'b', 'gold', 1), /plan text/);
+      await assert.rejects(own('open', 'b', null, 0, null, 5), /test limit/);
+      await assert.rejects(own('erase', 'b'), /action open or stop/);
+      await sql`delete from public.company_memberships where company_id='de' and user_id=${actor}`;
+      await sql`delete from werkstatt_ai_private.entitlement where company_id='b'`;
+      await sql`delete from werkstatt_ai_private.budget where scope='b'`;
+      if (keptE.length) await sql`insert into werkstatt_ai_private.entitlement ${sql(keptE)}`;
+      if (keptB.length) await sql`insert into werkstatt_ai_private.budget ${sql(keptB)}`;
+      console.log('0050 owner switch: repair of a hand-written row, change, further months, test limit, stop, new start, owner only OK');
+    }
     await sql`truncate werkstatt_ai_private.package`;
     await sql`truncate werkstatt_ai_private.request`;
     await sql`update werkstatt_ai_private.budget set turn_cap=${caps.n}`;

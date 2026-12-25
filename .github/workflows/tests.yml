@@ -91,4 +91,5 @@ jobs:
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/merk.cjs
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/datei.cjs
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/ja.cjs
+          CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/paket.cjs
           CHROME_BIN="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/wai/node_modules" node tests/wai/stage-a/browser.cjs

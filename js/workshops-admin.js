@@ -12,7 +12,7 @@
     wsaNewMailLbl:'بريد الدخول الجديد',wsaBadMail:'البريد غير صحيح.',wsaUsed:'هذا البريد مستخدم لحساب آخر.',wsaFail:'تعذّر التنفيذ. حاول مرة أخرى.',wsaForbidden:'هذه الصفحة لمالك المنصة فقط.',
     wsaWaBtn:'دعوة عبر واتساب',wsaWaTitle:'دعوة ورشة جديدة عبر واتساب',wsaWaNum:'رقم واتساب الورشة',wsaWaOwn:'رقمك (يظهر في الرسالة)',wsaWaName:'اسم الشخص (اختياري)',wsaWaOpen:'فتح واتساب',wsaWaBad:'رقم الواتساب غير صحيح.',wsaWaHint:'يفتح واتساب والرسالة جاهزة. لا شيء يُرسل حتى تضغط أنت «إرسال» في واتساب.',wsaPend:'ورشة بانتظار التحقق',wsaPendNd:'بدون بيانات شركة',wsaPendOpen:'فتح',
     wsaEmpty:'لم تُدخل الورشة تفاصيلها بعد.',wsaSend:'إرسال',wsaNoPass:'لا أحد غير الورشة يعرف كلمة سرها أو يضعها.',
-    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة',wsaTeiltool:'حساب Teiltool',wsaNoMailbox:'هالورشة بتدخل باسم مستخدم بدون إيميل. استعمل «اسم المستخدم / كلمة السر».',wsaUser:'اسم المستخدم',wsaCred:'بيانات الدخول وإرسالها',wsaSaved:'بيانات الدخول',wsaSavedYes:'محفوظة عندك ✓',wsaSavedNo:'غير محفوظة',wsaPinNew:'كلمة سر جديدة (4 على الأقل، فاضي = بتضل متل ما هي)',wsaCredHint:'ما بينبعت أي إيميل. بتعطي الورشة البيانات بنفسك.',wsaCredNone:'اكتب اسم مستخدم أو كلمة سر جديدة.',wsaPinShort:'كلمة السر لازم تكون 4 على الأقل.',wsaUserTaken:'اسم المستخدم هاد لحساب تاني.',wsaShared:'هالحساب لأكتر من ورشة وما بيتغير من هون.',wsaNoPass2:'كلمة السر اللي بتعطيها بتعرفها انت والورشة بس؛ ما بتنعرض ولا بتنحفظ بأي مكان.'};
+    wsaSections:'الأقسام',wsaSectionsEdit:'اختيار الأقسام',wsaSectionsAll:'كل الأقسام',wsaSectionsNone:'الرئيسية والمساعدة والإعدادات فقط',wsaSectionsFree:'بدون اختيار: كل الأقسام، وحتى الجديدة',wsaTeiltool:'حساب Teiltool',wsaNoMailbox:'هالورشة بتدخل باسم مستخدم بدون إيميل. استعمل «اسم المستخدم / كلمة السر».',wsaUser:'اسم المستخدم',wsaCred:'بيانات الدخول وإرسالها',wsaSaved:'بيانات الدخول',wsaSavedYes:'محفوظة عندك ✓',wsaSavedNo:'غير محفوظة',wsaPinNew:'كلمة سر جديدة (4 على الأقل، فاضي = بتضل متل ما هي)',wsaCredHint:'ما بينبعت أي إيميل. بتعطي الورشة البيانات بنفسك.',wsaCredNone:'اكتب اسم مستخدم أو كلمة سر جديدة.',wsaPinShort:'كلمة السر لازم تكون 4 على الأقل.',wsaUserTaken:'اسم المستخدم هاد لحساب تاني.',wsaShared:'هالحساب لأكتر من ورشة وما بيتغير من هون.',wsaMaxi:'ماكسي',wsaMaxiOff:'غير مفعّلة',wsaMaxiEnded:'انتهت',wsaMaxiTill:'حتى',wsaMaxiReq:'طلب',wsaMaxiMin:'دقيقة صوت',wsaMaxiCost:'المصروف',wsaMaxiOf:'من',wsaMaxiTest:'تجريبية',wsaMaxiStaff:'مع الموظفين',wsaMaxiBtn:'باقة ماكسي',wsaMaxiPlan:'الباقة يلي اختارها الزبون',wsaMaxiMonths:'المدة (أشهر)',wsaMaxiMore:'تمديد بأشهر إضافية (0 = بدون تمديد)',wsaMaxiStaffLbl:'الموظفين كمان بيستعملوا ماكسي (مو بس المدير)',wsaMaxiTestLbl:'ورشة تجريبية بسقف مصروف خاص',wsaMaxiCap:'السقف بالدولار (1 – 100)',wsaMaxiStop:'إيقاف ماكسي لهالورشة',wsaMaxiStopAsk:'إيقاف ماكسي لهالورشة هلأ؟ الشهر الجاري بينتهي فوراً والأشهر الجاية بتنشال. يلي انصرف بيضل محسوب.',wsaMaxiOn:'تفعيل',wsaMaxiNote:'التغيير بيمشي فوراً. هون ما في فوترة: الفاتورة للزبون بتعملها إنت.',wsaMaxiBudget:'انتبه: حد المصروف العام للمنصة مو محدد لهالأشهر، وماكسي ما بتشتغل فيها:',wsaMaxiBad:'السقف لازم يكون رقم صحيح بين 1 و 100.',wsaMaxiP1:'Text · 14,99 € · 300 طلب',wsaMaxiP2:'Pro · 24,99 € · 600 طلب مع الصور',wsaMaxiP3:'Live · 54,99 € · 600 طلب + 300 دقيقة صوت',wsaNoPass2:'كلمة السر اللي بتعطيها بتعرفها انت والورشة بس؛ ما بتنعرض ولا بتنحفظ بأي مكان.'};
   const L=(k,de)=>{ try{ const v=t(k); if(v&&v!==k) return v; if(((db.settings||{}).uiLang)==='ar'&&AR[k]) return AR[k]; }catch(e){} return de; };
   const state={list:null,loading:false,error:'',open:{},ver:null,noData:[]};
   const dt=s=>{ if(!s) return ''; try{ return new Date(s).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(s); } };
@@ -108,6 +108,7 @@
         <tr><td class="muted">${L('wsaCreated','Angelegt')}</td><td>${esc(dt(l.createdAt))}</td></tr>
         <tr><td class="muted">${L('wsaLast','Letzte Anmeldung')}</td><td>${l.lastSignInAt?esc(dt(l.lastSignInAt)):L('wsaNever','noch nie')}</td></tr>`).join('')}
         ${w.own?'':`<tr><td class="muted">${L('wsaSections','Bereiche')}</td><td>${featText(w.features)}</td></tr>`}
+        ${w.maxi===undefined?'':`<tr><td class="muted">${L('wsaMaxi','Maxi')}</td><td>${maxiText(w.maxi)} <button type="button" class="btn small" data-wsa-maxi="${esc(w.id)}">${L('wsaMaxiBtn','Maxi-Paket')}</button></td></tr>`}
         <tr><td class="muted">${L('wsaBackup','Letzte Cloud-Sicherung')}</td><td>${w.backup?esc(dt(w.backup.takenAt))+' · '+total(w.backup.counts)+' '+L('wsaRows','Datensätze'):L('wsaNoBackup','noch keine')}</td></tr>
       </table>
       ${open?`<div class="wsa-more">${details}
@@ -142,8 +143,57 @@
     c.querySelectorAll('[data-wsa-reset]').forEach(b=>b.onclick=()=>resetMail(b.dataset.wsaReset));
     c.querySelectorAll('[data-wsa-mail]').forEach(b=>b.onclick=()=>newMail(b.dataset.wsaMail));
     c.querySelectorAll('[data-wsa-feat]').forEach(b=>b.onclick=()=>editFeatures(b.dataset.wsaFeat));
+    c.querySelectorAll('[data-wsa-maxi]').forEach(b=>b.onclick=()=>maxiModal(b.dataset.wsaMaxi));
     c.querySelectorAll('[data-wsa-cred]').forEach(b=>b.onclick=()=>credentials(b.dataset.wsaCred));
     c.querySelectorAll('[data-wsa-tt]').forEach(b=>b.onclick=()=>{ const w=(state.list||[]).find(x=>x.id===b.dataset.wsaTt); if(w&&WP.TTKonto) WP.TTKonto.accountModal(w); });
+  }
+  // ---- Maxi package of a workshop (owner 26.12.2026: "I switch Maxi on and set the package the customer chose"). ----
+  // Money comes in millionths of a dollar. Nothing here bills the workshop.
+  const usd=n=>(Number(n||0)/1e6).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' $';
+  const day=s=>{ try{ return new Date(s).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'}); }catch(e){ return ''; } };
+  function maxiText(m){
+    if(!m) return `<span class="badge bad">${L('wsaMaxiOff','nicht aktiv')}</span>`;
+    if(!m.open) return `<span class="badge bad">${L('wsaMaxiEnded','beendet')} ${esc(day(m.to))}</span>`;
+    const name={text:'Text',pro:'Pro',live:'Live'}[m.plan]||esc(m.plan);
+    return `<span class="badge ok">${name}</span> ${L('wsaMaxiTill','bis')} ${esc(day(m.to))}${Number(m.months)>1?' (+'+(Number(m.months)-1)+')':''}`
+      +` · ${Number(m.requests||0)}/${Number(m.request_limit||0)} ${L('wsaMaxiReq','Anfragen')}`
+      +(Number(m.second_limit)>0?` · ${Math.round(Number(m.seconds||0)/60)}/${Math.round(Number(m.second_limit)/60)} ${L('wsaMaxiMin','Sprechminuten')}`:'')
+      +` · ${L('wsaMaxiCost','Kosten')} ${usd(m.cost)} ${L('wsaMaxiOf','von')} ${usd(m.cap)}`
+      +(m.test?` · ${L('wsaMaxiTest','Test')}`:'')+(m.staff?` · ${L('wsaMaxiStaff','mit Mitarbeitern')}`:'');
+  }
+  function maxiModal(cid){
+    const w=(state.list||[]).find(x=>x.id===cid); if(!w) return;
+    const m=w.maxi&&w.maxi.open?w.maxi:null, plan=(m||w.maxi||{}).plan||'pro';
+    const chk='style="width:auto;min-height:0;margin:0"', row='style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"';
+    const done=r=>{
+      if(r.error) return toast(L('wsaFail','Das hat nicht geklappt. Bitte erneut versuchen.'));
+      closeModal(); toast((r.budgetMissing||[]).length?L('wsaMaxiBudget','Achtung: Für diese Monate fehlt das Gesamtlimit der Plattform, Maxi läuft dort nicht:')+' '+r.budgetMissing.join(', '):'✓'); load();
+    };
+    modal(L('wsaMaxiBtn','Maxi-Paket'),`<p><b>${esc(w.name||cid)}</b><br><span class="muted">${maxiText(w.maxi)}</span></p>
+      <label>${L('wsaMaxiPlan','Paket, das der Kunde gewählt hat')}</label>
+      <select id="wsmPlan">${[['text',L('wsaMaxiP1','Text · 14,99 € · 300 Anfragen')],['pro',L('wsaMaxiP2','Pro · 24,99 € · 600 Anfragen mit Fotos')],['live',L('wsaMaxiP3','Live · 54,99 € · 600 Anfragen + 300 Sprechminuten')]].map(o=>`<option value="${o[0]}"${o[0]===plan?' selected':''}>${esc(o[1])}</option>`).join('')}</select>
+      <label>${m?L('wsaMaxiMore','Um weitere Monate verlängern (0 = nicht verlängern)'):L('wsaMaxiMonths','Laufzeit (Monate)')}</label>
+      <input id="wsmMonths" type="number" min="${m?0:1}" max="12" step="1" value="${m?0:1}">
+      <label ${row}><input type="checkbox" id="wsmStaff" ${chk}${(m||{}).staff?' checked':''}> ${L('wsaMaxiStaffLbl','Auch die Mitarbeiter nutzen Maxi (nicht nur der Leiter)')}</label>
+      <label ${row}><input type="checkbox" id="wsmTest" ${chk}${(m||{}).test?' checked':''}> ${L('wsaMaxiTestLbl','Test-Werkstatt mit eigenem Kostenlimit')}</label>
+      <label>${L('wsaMaxiCap','Limit in Dollar (1 – 100)')}</label>
+      <input id="wsmCap" type="number" min="1" max="100" step="1" value="${(m||{}).test?Math.round(Number(m.cap)/1e6):5}">
+      <div class="hint">${L('wsaMaxiNote','Die Änderung gilt sofort. Hier wird nichts berechnet: die Rechnung an den Kunden stellen Sie.')}</div>
+      ${m?`<div class="toolbar" style="margin-top:12px"><button type="button" class="btn small bad" id="wsmStop">${L('wsaMaxiStop','Maxi für diese Werkstatt beenden')}</button></div>`:''}`,async()=>{
+      const months=Number($('#wsmMonths').value), test=$('#wsmTest').checked, cap=Number($('#wsmCap').value);
+      if(!Number.isInteger(months)||months<(m?0:1)||months>12) return toast(L('wsaFail','Das hat nicht geklappt. Bitte erneut versuchen.'));
+      if(test&&(!Number.isInteger(cap)||cap<1||cap>100)) return toast(L('wsaMaxiBad','Das Limit muss eine ganze Zahl zwischen 1 und 100 sein.'));
+      const body={action:'maxi',op:'open',companyId:cid,plan:$('#wsmPlan').value,months,staff:$('#wsmStaff').checked,testDollars:test?cap:0};
+      const r=await call(body);
+      if(!r.error) audit('workshop.maxi',(w.name||cid)+': '+body.plan+(months?' +'+months:'')+(test?' test '+cap+'$':'')+(body.staff?' staff':''));
+      done(r);
+    },m?t('save'):L('wsaMaxiOn','Aktivieren'));
+    if($('#wsmStop')) $('#wsmStop').onclick=async()=>{
+      if(!confirm(L('wsaMaxiStopAsk','Maxi für diese Werkstatt jetzt beenden? Der laufende Monat endet sofort, kommende Monate entfallen. Verbrauchtes bleibt gezählt.'))) return;
+      const r=await call({action:'maxi',op:'stop',companyId:cid});
+      if(!r.error) audit('workshop.maxi',(w.name||cid)+': stop');
+      done(r);
+    };
   }
   // ---- Sections of a workshop (owner 20.12.2026, js/workshop-features.js). null = every section. ----
   function featText(list){
