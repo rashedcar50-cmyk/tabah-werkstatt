@@ -420,6 +420,8 @@
       for (const x of day) {
         if (x.question && !x.question.startsWith('⚙️')) add(old, 'div', (x.has_photo ? '📷 ' : '') + x.question, 'wai-q');
         if (x.answer) fill(add(old, 'div', '', 'wai-a'), x.answer.slice(0, 1200));
+        const out = x.question?.startsWith('⚙️') && x.answer?.startsWith(T('siteOpen')) && shop?.site(x.question);
+        if (out) siteButton(old, out, String(shop.vehicleIn(x.question, live('vehicles'))?.vin || ''));
       }
       add(old, 'small', '— ' + T('newTalk') + ' —', 'wai-earlier');
       for (const el of old.children) el.dataset.local = '1';
@@ -1034,20 +1036,25 @@
     }
     // One command in a fixed form, from the photo or from the conversation.
     let relayed = false;
+    // The button to a catalogue outside, and one that copies the FIN. Also under the same turn of an earlier conversation:
+    // after the program was opened again only the sentence stood there (owner 25.12.2026).
+    function siteButton(box, out, vin) {
+      const a = add(box, 'a', '🔗 ' + out[0], 'wai-doc');
+      a.href = out[2];
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      if (vin) {
+        const copy = add(box, 'button', T('copyVin') + ' ' + vin, 'btn ghost');
+        copy.onclick = () => navigator.clipboard?.writeText(vin).then(() => (copy.textContent = '✓ ' + vin), () => {});
+      }
+    }
     // A catalogue of a vehicle maker: a button for the user, Maxi itself stays out of it (owner 25.12.2026).
     function siteFlow(asked) {
       const out = asked && shop?.site(asked);
       if (!out) return '';
       const car = shop.vehicleIn(asked, live('vehicles')), vin = String(car?.vin || '');
       note(T('siteOpen'));
-      const a = add(log, 'a', '🔗 ' + out[0], 'wai-doc');
-      a.href = out[2];
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      if (vin) {
-        const copy = add(log, 'button', T('copyVin') + ' ' + vin, 'btn ghost');
-        copy.onclick = () => navigator.clipboard?.writeText(vin).then(() => (copy.textContent = '✓ ' + vin), () => {});
-      }
+      siteButton(log, out, vin);
       keepEntry({ channel: 'work', question: '⚙️ ' + asked, answer: T('siteOpen') + ' ' + out[0] });
       return 'A button "' + out[0] + '" is in the conversation now. Only the user can open the site: he taps the button, it opens in a new tab and he signs in there himself. You cannot see or operate that site, its terms forbid any program to do so. Say in one short sentence: tap the button, search there with the FIN' + (vin ? ' ' + vin + ' (a button copies it)' : '') + ', and tell me the OE number of the part. With that number use "Ich brauche OE NUMMER für KENNZEICHEN", the name of the part is not needed.';
     }

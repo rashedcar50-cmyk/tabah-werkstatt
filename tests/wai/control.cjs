@@ -544,6 +544,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => globalThis.scanned);
       assert.deepEqual(await page.evaluate(() => { scanExpenseDocument = keptScan; return scanned; }), ['beleg.jpg', 'image/jpeg', true]);
       await idle();
+      // Opened again later: the turn of the earlier conversation still has its button (owner 25.12.2026).
+      await page.evaluate(() => { document.querySelector('.maxi-dock .wai-dockbar button:last-child')?.click(); goPage('dashboard'); });
+      await page.evaluate(() => goPage('werkstattai'));
+      await page.locator('.wai-log .wai-earlier').first().waitFor();
+      assert.equal(await page.locator('.wai-log a[data-local][href="https://www.partslink24.com/"]').count(), 1);
       // Leaving the workshop ends Maxi beside a page.
       await say(word.open, { steps: [step('page', 'expenses')], more: false, answer: 'ok' });
       await page.waitForFunction(() => document.querySelector('.maxi-dock'));
