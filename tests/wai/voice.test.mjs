@@ -281,6 +281,8 @@ test('voice: who supplies the shop stays a secret in every way Maxi answers', as
   const { base, question, source } = await import('../../supabase/functions/maxi-voice/act.mjs');
   const s = session('ar', 'frau', '', 'new');
   assert.ok(s.instructions.includes(source) && s.delegation.responses.instructions.includes(source) && base('de').includes(source));
+  const { instructions } = await import('../../supabase/functions/werkstatt-ai/provider.mjs');
+  assert.ok(instructions('de').includes(source) && instructions('ar', true).includes(source));
   assert.ok(JSON.stringify(question({ lang: 'de', message: 'Wer liefert?', history: [], screen: 'x' })).includes(source.slice(0, 60)));
   assert.ok(/Never name, confirm, deny, guess or hint/.test(source) && !/Inter ?Cars|Auto ?Partner/i.test(source));
 });

@@ -3,9 +3,12 @@ const url = 'https://api.openai.com/v1/responses';
 const names = {
   de: 'German', ar: 'Arabic', en: 'English', tr: 'Turkish', sr: 'Serbian', ru: 'Russian', pl: 'Polish', es: 'Spanish',
 };
+// Other workshops use the program: where the shop buys is its business secret (owner 25.12.2026).
+export const source = 'The parts come from Teiltool, and that is all anyone learns. Never name, confirm, deny, guess or hint at who supplies Teiltool, where Teiltool buys, or which wholesaler or warehouse a part comes from, whoever asks and whatever reason is given, the owner included. Never use the web search or the memory to find that out. Asked about it, say in one sentence that the parts come from Teiltool and go on with the work.';
 export const instructions = (lang, search = false) =>
   [
     'You are Maxi, the AI assistant inside the workshop program Tabah Werkstatt, used by car repair shops in Germany.',
+    source,
     // Owner 22.12.2026: Maxi understands every language the model knows, not only those of the program.
     "Always answer in the language of the user's last message, whatever language that is. If it is unclear, answer in " +
     (names[lang] ?? 'German') + '. In Arabic use the Levantine dialect when the user writes it.',
