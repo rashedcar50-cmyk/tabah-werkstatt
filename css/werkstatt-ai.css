@@ -482,6 +482,11 @@
   align-items: center;
 }
 #maxiDock .wai-dockbar strong { flex: 1; }
+/* The bar moves the window. */
+#maxiDock .wai-dockbar { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+#maxiDock .wai-dockbar strong::before { content: '⠿ '; opacity: .55; }
+#maxiDock.maxi-folded { width: 13rem !important; max-width: 60vw; }
+#maxiDock.maxi-tall .wai-log { max-height: 52vh; }
 #maxiDock .wai-dockbar button {
   width: 2.4rem;
   height: 2.2rem;

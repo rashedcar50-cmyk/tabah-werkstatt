@@ -5,9 +5,12 @@
 // searching or filling in is asked first (o.ask), so nothing is saved, deleted, sent or paid without a tap.
 (function (W) {
   const WP = W.WP = W.WP || {}, D = W.document;
-  // Basics of the program and the owner's own tools. Settings may be looked at, not operated.
-  const CLOSED = new Set(['studio', 'integrations', 'workshops', 'shopAdmin', 'supplierOrders', 'werkstattai']), LOOK = new Set(['settings', 'company']);
-  const SECRET = /api|token|passwor|kennwort|zugang|schlüssel|\bkey\b|\bsql\b|\bpin\b|backup|wiederherstell|restore|design|layout|logo|theme|konto löschen|werkstatt löschen|abmelden|logout|كلمة|سر\b|مفتاح|نسخة احتياطية|تصميم|شعار|تسجيل الخروج/i;
+  // Owner 25.12.2026: Maxi operates the whole program, everything a workshop itself can reach, settings and company
+  // data included. Closed stay the secrets (keys, passwords, access data, connections) and the tools of the platform
+  // that no workshop can enter. Two things that cannot be taken back stay with the user: restoring a backup over the
+  // data and deleting the account or the workshop.
+  const CLOSED = new Set(['studio', 'integrations', 'workshops', 'shopAdmin', 'supplierOrders', 'werkstattai']), LOOK = new Set();
+  const SECRET = /api|token|passwor|kennwort|zugang|schlüssel|\bkey\b|\bsql\b|\bpin\b|wiederherstell|restore|konto löschen|werkstatt löschen|كلمة|سر\b|مفتاح|استرجاع|استعادة|حذف الحساب|حذف الورشة/i;
   const SAFE = /^(?:[+＋]|neue?[rs]?\b|new\b|öffnen|open|bearbeiten|edit|vorschau|preview|details|suche|search|anzeigen|show|weiter|zurück|next|back|جديد|فتح|افتح|تعديل|معاينة|تفاصيل|بحث|عرض$|التالي|السابق)/i;
   // On a page these open a form, a list or the camera. In a form the same words may already save.
   const OPENS = /\bneue?[rs]?\b|\bnew\b|جديد|anlegen|hinzufügen|manuell|scannen|erstellen|katalog|teiltool|rechnungen$|aufträge|suchen|aktualisieren|neu laden|add|create|scan|refresh|إضافة|إنشاء|يدوي|تصوير|ابحث|تحديث|كل ال|فواتير|طلب قطع/i;
@@ -159,12 +162,18 @@
     if (label === 'Zeile öffnen') return false;
     // Taking a line out of a form that is not saved changes no record.
     if (el.matches('.c-del') && el.closest('#invRows')) return false;
+    // Inside the invoice and estimate form: adding a line, the quick entry, the web search. Nothing of it saves; the
+    // shop button does (it keeps a draft first), and so does everything in the row of buttons below the form.
+    if (el.closest('.hy-main') && !el.matches('#teiltoolOpen') && !RISK.test(label)) return false;
     if (RISK.test(label)) return true;
     return !SAFE.test(label) && !(!el.closest('#modalRoot') && (OPENS.test(label) || here() === 'dashboard'));
   };
   // Fields that save as soon as they change, without a button: they are asked first like a button that saves.
   // tests/wai/control.cjs fills every field of every page and fails when one is missing here.
   const DIRECT = '#fmk, #cashRegister, #tbForm, #tbVa, #tbMethod, #tbMail, .st-role, [onchange], [onclick], [data-direct]';
+  // The settings and the company data have no save button: what is typed there counts at once, so it is asked first.
+  const AT_ONCE = new Set(['settings', 'company']);
+  const asksFirst = (el) => el.matches(DIRECT) || (AT_ONCE.has(here()) && !el.closest('#modalRoot'));
   // Leaves a window the way the user does: an invoice that is not saved asks first. False: it stays open.
   async function shut() {
     const box = dialog();
@@ -229,7 +238,7 @@
       return { ok: true, text: 'pressed' + await answered() };
     }
     if (el.readOnly) return { ok: false, text: 'this field only shows something' };
-    if (el.matches(DIRECT)) {
+    if (asksFirst(el)) {
       const yes = await o.ask(hit.label + (s.row ? ' · ' + s.row : '') + ': ' + s.value, () => el.isConnected);
       if (yes !== true) return { ok: false, stop: true, text: yes === false ? 'the user said no' : 'practice mode, nothing was done' };
     }
@@ -253,5 +262,5 @@
     await settled();
     return { ok: true, text: 'filled' };
   }
-  WP.MaxiControl = { screen, step, first: (t) => FIRST.test(t), later: (t) => LATER.test(t), needsYes, controls, DIRECT, pages };
+  WP.MaxiControl = { asksFirst, screen, step, first: (t) => FIRST.test(t), later: (t) => LATER.test(t), needsYes, controls, DIRECT, pages };
 })(window);

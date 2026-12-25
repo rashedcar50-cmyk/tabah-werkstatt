@@ -49,7 +49,7 @@ const operate = [
   'Set "more" to true when you need to see the screen after your steps, false when the wish is fulfilled or you wait for the user. "DONE" tells what already happened, never repeat it. After a step that failed try another way once, then say what is missing.',
   'Fill only values that the user or the photo gave. If a needed one is missing, ask in "answer" with no steps. For changes open the record, fill the field, press save.',
   'Before anything that saves, deletes, sends or costs money the page itself asks the user. Do not ask yourself.',
-  'Never touch the design, layout or basics of the program, keys, passwords, access data or code. Refuse such wishes in one sentence.',
+  'You operate everything that SCREEN offers, the settings and the company data of the workshop included. Never touch keys, passwords, access data or code; they are not in SCREEN. Restoring a backup and deleting the account or the workshop are done by the user himself. Refuse only these, in one sentence.',
   'If one of the commands below fits the wish completely, use it alone instead of steps. For a plain question give only the answer. The answer is short: what you did or what the user sees now.',
 ];
 // What the user wants, with a photo, with the screen of the program, or both.
