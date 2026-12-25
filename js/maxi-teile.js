@@ -38,8 +38,11 @@
   const FRONT = /vorn|vorder|front|[اأ]مامي|قدام|[اأ]مام/i, REAR = /hinten|hinter|rear|خلفي|ورا|خلف/i;
   const LEFT = /links|left|يسار|شمال/i, RIGHT = /rechts|right|يمين/i, BOTH = /beid|both|جهتين|طرفين/i;
   const WANT = /brauch|bestell|such|find|order|need|want|search|بدي|اطلب|أطلب|دور|ابحث|أريد|اريد|لازمني/i;
+  // "OE A 651 090 08 52": the number of the vehicle maker, read by the user from the maker's own catalogue.
+  const OE = /(?<![\p{L}\p{N}])(?:oem?|original(?:teil)?)(?:[\s-]*(?:nummer|nr\.?|number|no\.?))?\s*:?\s*([a-z]{0,2}[\s.-]?\d[\d\s.-]{5,22}\d)/iu;
+  const oeKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^[a-z]+(?=\d)/, '');
   function wish(raw) {
-    const text = String(raw || '');
+    const all = String(raw || ''), oe = all.match(OE), text = oe ? all.replace(oe[0], ' ') : all;
     if (!WANT.test(text)) return null;
     let rest = text, found = [];
     for (const [re, names] of PARTS) {
@@ -51,7 +54,7 @@
     const words = found.length ? [...new Set(found)] : other(text);
     if (!words) return null;
     const left = LEFT.test(text), right = RIGHT.test(text), side = BOTH.test(text) || (left && right) ? 'both' : left ? 'left' : right ? 'right' : '';
-    return { words, axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '', ...(side ? { side } : {}) };
+    return { words, axle: FRONT.test(text) ? 'front' : REAR.test(text) ? 'rear' : '', ...(side ? { side } : {}), ...(oe ? { oe: oeKey(oe[1]) } : {}) };
   }
   // Any other part in the fixed form of the assistant: "Ich brauche Lichtmaschine für HH-AB 123".
   function other(text) {
@@ -127,6 +130,9 @@
   // The sizes that tell two articles of one brand apart.
   const sizeOf = (m) => (m.criteria || []).filter((c) => c && !c.side && /durchmesser|breite|höhe|dicke|stärke|länge|lochzahl|bremsenart|ø/i.test(String(c.name)) && !/verpackung/i.test(String(c.name)))
     .slice(0, 4).map((c) => c.name + ' ' + c.value);
+  // What the catalogue demands of the car for this article ("mit Wasserabscheider", "Motornummer bis ..30365560"): several
+  // articles of one brand fit the same car and only this tells them apart (owner 25.12.2026, three Bosch fuel filters).
+  const fitOf = (m) => [...new Set((m.fit || []).filter((c) => c && !c.side && c.name && c.value).map((c) => c.name + ' ' + c.value))].slice(0, 5);
   const sideOk = (side, axle) => {
     const s = String(side || '').toLowerCase(), front = /vorderachse|vorne/.test(s), rear = /hinterachse|hinten/.test(s);
     return !axle || (!front && !rear) || (axle === 'front' ? front : rear);
@@ -135,7 +141,7 @@
   function choose(rows) {
     const best = new Map();
     for (const r of rows) {
-      const key = [r.category, String(r.brand).toLowerCase(), r.side, (r.size || []).slice().sort().join()].join('|'), old = best.get(key);
+      const key = [r.category, String(r.brand).toLowerCase(), r.side, (r.size || []).slice().sort().join(), (r.fit || []).slice().sort().join()].join('|'), old = best.get(key);
       if (!old || (r.available && !old.available) || (r.available === old.available && r.net < old.net)) best.set(key, r);
     }
     return [...best.values()].sort((a, b) => a.category.localeCompare(b.category) || b.available - a.available || a.net - b.net);
@@ -169,7 +175,8 @@
       // A category can hold more than the part itself: the exact name wins when there is one.
       // "Ölfilter" is the filter, not the lid of its housing.
       const same = found.filter((m) => plain(m.name) === plain(word)), exact = same.length ? same : found.filter((m) => plain(m.name).includes(plain(word)));
-      found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side)).slice(0, 30);
+      found = (exact.length ? exact : found).filter((m) => sideOk((m.side || []).join(' '), want.axle) && handOk((m.side || []).join(' '), want.side))
+        .filter((m) => !want.oe || (m.oe || []).some((x) => x && oeKey(x.no) === want.oe)).slice(0, 30);
       if (!found.length) continue;
       const av = await io.call('/wp/katalog/verfuegbarkeit', {
         method: 'POST',
@@ -183,7 +190,7 @@
         if (!a || !price || !/^\d{6,20}$/.test(String(a.variante))) continue;
         const pair = !!a.paar && !io.oneSide(m), twice = want.side === 'both' && !io.oneSide(m) && !/belag|backen|filter/i.test(word), qty = pair || twice ? 2 : 1, st = io.status(a.verfuegbar, qty);
         rows.push({
-          category: String(m.name || a.titel || word), size: sizeOf(m), variant: String(a.variante), brand: String(m.brand || a.marke || ''), no: String(m.articleNo || ''),
+          category: String(m.name || a.titel || word), size: sizeOf(m), fit: fitOf(m), variant: String(a.variante), brand: String(m.brand || a.marke || ''), no: String(m.articleNo || ''),
           name: String(m.name || a.titel || ''), side: (m.side || []).join(', '), net: Number(price.netto), gross: Number(price.brutto),
           deposit: a.pfand ? Number(a.pfand) : 0, qty, pair, status: st, available: st.code === 'morgen' || st.code === 'spaeter' ? 1 : 0,
         });
@@ -192,7 +199,7 @@
     const list = choose(rows.filter((r) => Number.isFinite(r.net) && r.available));
     return list.length ? { state: 'ok', vehicleId: id, items: list.slice(0, 16) } : { state: 'none' };
   }
-  // "Rechnung für HL CA 425: Bosch Ölfilter; 2x Bremsscheibe ATE; Arbeit Ölwechsel 45" (owner 25.12.2026): the lines of an
+  // "Rechnung für HH XA 425: Bosch Ölfilter; 2x Bremsscheibe ATE; Arbeit Ölwechsel 45" (owner 25.12.2026): the lines of an
   // invoice. A price counts only when it was said.
   function bill(raw) {
     const m = String(raw || '').match(/^\s*(?:neue\s+)?rechnung(?:\s+(?:erstellen|schreiben))?\s+für\s+([^:]{2,60})(?::\s*([^]+))?$/i);
@@ -283,6 +290,15 @@
   }
   // Which offer "order the Meyle 37-14 650 0002" means: the whole number, never a part of a longer one. Two that fit
   // equally well are none, the user chooses.
+  // The other versions of the same part and brand for this car. With them a brand alone names no article.
+  const kind = (o) => [...(o.item.size || []), ...(o.item.fit || [])].sort().join();
+  function versions(hit, offers) {
+    const twins = offers.filter((o) => o.item.category === hit.item.category && plain(o.item.brand) === plain(hit.item.brand) && o.item.side === hit.item.side);
+    return new Set(twins.map(kind)).size > 1 ? twins.sort((a, b) => a.item.net - b.item.net) : [];
+  }
+  // Catalogues of the vehicle makers that the user opens himself. Their terms allow no program to read or operate them.
+  const SITES = [['Partslink24', /parts?[\s-]*link/i, 'https://www.partslink24.com/']];
+  const site = (text) => SITES.find((s) => s[1].test(String(text || ''))) || null;
   function named(text, offers) {
     const hits = offers.filter((o) => {
       const no = [...String(o.item.no).replace(/[^\p{L}\p{N}]/gu, '')].join('[^\\p{L}\\p{N}]*');
@@ -304,6 +320,6 @@
     const q = encodeURIComponent([vehicle && vehicle.make, vehicle && vehicle.model, want.words[0], want.axle === 'front' ? 'vorne' : want.axle === 'rear' ? 'hinten' : ''].filter(Boolean).join(' '));
     return [['Google', 'https://www.google.com/search?q=' + q], ['eBay', 'https://www.ebay.de/sch/i.html?_nkw=' + q]];
   }
-  WP.MaxiParts = { similar, bill, billEdit, lineOffer, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
+  WP.MaxiParts = { similar, bill, billEdit, lineOffer, versions, site, sameCar, pickCar, forCar, wish, vehicleIn, carIn, handOk, sideOk, choose, offer, named, sum, orderBody, elsewhere };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiParts;
 })(typeof window !== 'undefined' ? window : globalThis);

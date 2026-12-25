@@ -168,22 +168,28 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.mouse.up();
       const moved = await page.locator('.maxi-dock').boundingBox();
       assert.ok(Math.abs(moved.y - (from.y - 150)) < 3 && moved.x >= 0 && moved.x + moved.width <= width, JSON.stringify([from, moved]));
-      await page.locator('.wai-dockbar button').first().click();
+      // The practice switch is in the bar of the small window too and shows the mode (owner 25.12.2026).
+      const mode = page.locator('.maxi-dock .wai-dockbar button').first(), was = await mode.innerText();
+      await mode.click();
+      assert.notEqual(await mode.innerText(), was);
+      await mode.click();
+      assert.equal(await mode.innerText(), was);
+      await page.locator('.wai-dockbar button').nth(1).click();
       const strip = await page.locator('.maxi-dock').boundingBox();
       assert.ok(strip.height < 80 && strip.width < 260 && await page.locator('.maxi-dock .wai-dockbar').isVisible() && !await page.locator('.maxi-dock textarea').isVisible(), JSON.stringify(strip));
       await page.evaluate(() => invoiceDesigner('invoice'));
       const top = await page.evaluate(() => { const r = document.querySelector('.maxi-dock .wai-dockbar button').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.maxi-dock') ? 'dock' : 'hidden'; });
       assert.equal(top, 'dock', 'the strip stays above an open window');
       // With a window open the third button makes Maxi larger instead of opening its page behind the window.
-      await page.locator('.wai-dockbar button').nth(1).click();
+      await page.locator('.wai-dockbar button').nth(2).click();
       assert.ok(await page.locator('.maxi-dock.maxi-tall textarea').isVisible() && await page.locator('#modalRoot .modal').isVisible());
-      await page.locator('.wai-dockbar button').nth(1).click();
+      await page.locator('.wai-dockbar button').nth(2).click();
       await page.evaluate(() => { document.querySelector('#modalRoot #invRows').innerHTML = ''; closeModal(); delete WP.maxiDockAt; const d = document.querySelector('.maxi-dock'); d.removeAttribute('style'); });
       // The large picture was open before: its room does not push the small form out of the screen.
       await page.evaluate(() => document.querySelector('.maxi-dock .wai').classList.add('wai-open'));
       const box = await page.locator('.maxi-dock').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width && box.y > 250, JSON.stringify(box));
-      await page.locator('.wai-dockbar button').nth(1).click();
+      await page.locator('.wai-dockbar button').nth(2).click();
       await page.waitForFunction(() => document.querySelector('#content > .wai') && !document.querySelector('.maxi-dock'));
       assert.ok((await page.locator('.wai-log').innerText()).includes(word.open), 'the conversation is still there');
       // History: own entries with question, answer, sources, photo only after a tap. Of the staff the owner sees how
@@ -217,10 +223,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
         shop.push(url.pathname + url.search);
         const hub = (productId, brand, articleNo) => ({ productId, brand, articleNo, name: 'Radlagersatz', side: ['Vorderachse'], criteria: [{ name: 'Innendurchmesser', value: '38 mm' }] });
+        const fuel = (productId, articleNo, kind) => ({ productId, brand: 'BOSCH', articleNo, name: 'Kraftstofffilter', side: [], criteria: [{ name: 'Höhe', value: '100 mm' }], fit: [{ name: 'Filterausführung', value: kind }] });
         const body = {
           '/fz/kba': { vehicles: several ? [{ vehicleId: 7, make: 'MB', model: 'Sprinter (B906)', engine: '314 CDI' }, { vehicleId: 8, make: 'MB', model: 'Sprinter (B910)', engine: '214 CDI' }] : [{ vehicleId: 5, kw: 49 }] },
-          '/fz/search': { totalPages: 1, matches: [hub('1000001', 'MEYLE', '37-14 650 0002'), hub('1000002', 'MAXGEAR', '33-0538')] },
-          '/wp/katalog/verfuegbarkeit': { artikel: [['1000001', '15.53'], ['1000002', '7.97']].map(([produkt, netto]) => ({ produkt, variante: '5' + produkt, paar: false, preis: { netto, brutto: '19' }, verfuegbar: { stufen: [{ tage: 1, menge: 10 }] } })) },
+          '/fz/search': { totalPages: 1, matches: /Kraftstoff/i.test(url.search) ? [fuel('1000003', 'F 026 402 838', 'ohne Wasserabscheider'), fuel('1000004', 'F 026 402 840', 'mit Wasserabscheider')]
+            : [hub('1000001', 'MEYLE', '37-14 650 0002'), hub('1000002', 'MAXGEAR', '33-0538')] },
+          '/wp/katalog/verfuegbarkeit': { artikel: [['1000001', '15.53'], ['1000002', '7.97'], ['1000003', '25.62'], ['1000004', '40.33']].map(([produkt, netto]) => ({ produkt, variante: '5' + produkt, paar: false, preis: { netto, brutto: '19' }, verfuegbar: { stufen: [{ tage: 1, menge: 10 }] } })) },
         }[url.pathname];
         return r.fulfill({ status: body ? 200 : 404, headers: cors, contentType: 'application/json', body: JSON.stringify(body || {}) });
       });
@@ -451,6 +459,21 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       // An invoice (owner 25.12.2026): Maxi opens it and writes the parts and the work into it. Nothing is saved by itself.
       const bills = await page.evaluate(() => { Object.assign(db.vehicles.find((v) => v.id === 'v1'), { hsn: '8252', tsn: '472' }); return db.invoices.length; });
       const billRows = () => page.evaluate(() => [...document.querySelectorAll('#modalRoot #invRows tr')].map((r) => ['.c-kind', '.c-sku', '.c-name', '.c-qty', '.c-price'].map((q) => r.querySelector(q).value)));
+      // Two filters of one brand fit the car: Maxi writes none of them, it names both with what tells them apart (owner 25.12.2026).
+      await say(lang === 'ar' ? 'فلتر مازوت بوش عالفاتورة' : 'Bosch Kraftstofffilter auf die Rechnung', { answer: 'ok', commands: ['Rechnung für HH-AB 123: Bosch Kraftstofffilter'] });
+      await page.locator('.wai-log', { hasText: 'F 026 402 840' }).waitFor();
+      await idle();
+      const both = await page.locator('.wai-log').innerText();
+      assert.ok(both.includes('F 026 402 838') && both.includes('ohne Wasserabscheider') && both.includes('mit Wasserabscheider'));
+      assert.equal(await page.locator('#modalRoot #invRows').count(), 0);
+      // The catalogue of the maker: a button that the user taps himself, with the FIN to copy. Maxi does not open or read it.
+      await page.evaluate(() => { db.vehicles.find((v) => v.id === 'v1').vin = 'WDB9066331S123456'; });
+      await say(lang === 'ar' ? 'افتح بارتس لينك' : 'Öffne Partslink', { answer: 'ok', commands: ['Bedienen: Öffne Partslink24 für HH-AB 123, der Nutzer meldet sich selbst an'] });
+      const link = page.locator('.wai-log a[href="https://www.partslink24.com/"]');
+      await link.waitFor();
+      await idle();
+      assert.equal(await link.getAttribute('target'), '_blank');
+      assert.ok((await page.locator('.wai-log button', { hasText: 'WDB9066331S123456' }).count()) === 1);
       await say(lang === 'ar' ? 'اكتب فاتورة للسيارة' : 'Schreib die Rechnung', { answer: 'ok', commands: ['Rechnung für HH-AB 123: Meyle Radlagersatz; 2x Bremsflüssigkeit DOT4; Arbeit Einbau 80'] });
       await page.locator('#modalRoot #invRows tr').nth(2).waitFor();
       await idle();
