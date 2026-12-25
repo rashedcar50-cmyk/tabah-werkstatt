@@ -1746,6 +1746,9 @@
       const { put, differs } = sheets.fill(v, info), said = [T('fileCar') + ' ' + ltr([v.plate, v.make || put.make, v.model || put.model].filter(Boolean).join(' · '))];
       const list = Object.entries(put).filter(([k]) => k !== 'kba').map(([k, x]) => name(k) + ': ' + ltr(x)).concat(more);
       said.push(list.length ? T('fileFilled') + ' ' + list.join(lang === 'ar' ? '، ' : ', ') : T('fileNothing'));
+      // What the user will look for and the file did not give: said at once, so that nobody searches for it.
+      const none = ['engine', 'firstRegistration', 'engine_power_kw', 'engine_displacement_cm3'].filter((k) => !String({ ...v, ...put }[k] || '').trim() && !info[k]).map(name);
+      if (none.length) said.push('ℹ️ ' + T('fileMissing') + ' ' + none.join(lang === 'ar' ? '، ' : ', '));
       if (differs.length) said.push('⚠ ' + T('fileDiffers') + ' ' + differs.map(([k, a, b]) => name(k) + ' ' + ltr(a + ' ≠ ' + b)).join(lang === 'ar' ? '، ' : ', '));
       if (test) return note([...said.slice(1), T('filePractice')].join('\n'));
       if (put.km) put.km = +put.km;

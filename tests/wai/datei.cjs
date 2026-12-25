@@ -32,7 +32,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
           from: table,
           rpc: nothing,
           channel: nothing,
-          storage: { from: () => ({ upload: (p, f, o) => (uploads.push([p, f.size, o.contentType]), Promise.resolve({ error: globalThis.noStore ? { message: 'x' } : null })), createSignedUrl: (p) => Promise.resolve({ data: { signedUrl: 'https://app.invalid/' + p } }) }) },
+          storage: { from: () => ({ upload: (p, f, o) => (uploads.push([p, f.size, o.contentType]), Promise.resolve({ error: globalThis.noStore ? { message: 'x' } : null })), download: () => Promise.resolve({ data: new Blob(['FIN WVWZZZ1KZ6W000001'], { type: 'text/plain' }), error: null }), createSignedUrl: (p) => Promise.resolve({ data: { signedUrl: 'https://app.invalid/' + p } }) }) },
           auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: 'u1' }, access_token: 'synthetic' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
           functions: {
             invoke(name, { body }) {
@@ -87,10 +87,19 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.match(p, /^[a-z0-9_-]+\/fahrzeuge\/\d+-[a-z0-9]+-datenblatt\.txt$/i);
       assert.equal(type, 'text/plain');
       assert.match(await last(), /BKC ≠ BLS/);
+      assert.match(await last(), new RegExp(await page.evaluate((l) => WP.MaxiText[l].fileMissing, lang)), 'what the file does not give is named');
       assert.equal(await page.evaluate(() => asked[0].doc.includes('WVWZZZ1KZ6W000001') && !asked[0].parent), true);
       // The file is a button in the window of the vehicle, saving that window keeps it.
       assert.match(await page.locator('.veh-files button').innerText(), /datenblatt\.txt/);
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + lang + '-car.png' });
+      // Opening the file shows it inside the program. The program never leaves its page, also when no new tab is allowed
+      // (that is what happens when Maxi presses the button). Maxi is told that it cannot read it there.
+      await page.evaluate(() => { globalThis.open = () => null; });
+      await page.evaluate(() => document.querySelector('.veh-files button').click());
+      await page.locator('.file-view pre').waitFor();
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('.file-view pre').textContent, location.pathname, !!document.querySelector('#modalRoot .modal'), document.querySelector('.file-view a').href]), ['FIN WVWZZZ1KZ6W000001', '/', true, (await page.evaluate(() => 'https://app.invalid/' + uploads[0][0]))]);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.file-view').count(), 0);
       await page.locator('#modalRoot #msave').click();
       await page.waitForFunction(() => !document.querySelector('#modalRoot .modal'));
       assert.equal((await vehicle()).factoryData.files.length, 1);
