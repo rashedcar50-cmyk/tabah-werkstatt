@@ -248,6 +248,8 @@
     const el = hit.el;
     const was = dialog();
     if (s.do === 'press') {
+      // A file of the workshop is never opened on the screen by Maxi (owner 25.12.2026 23:04): it reads the file itself.
+      if (el.dataset.rc) return { ok: false, text: 'not opened: you never open a file on the screen of the user. To read it, all pages, use the command "Datei fragen KENNZEICHEN: FRAGE". If the user himself wants to look at the file, tell him to tap "' + hit.label + '" in the card of the vehicle.' };
       if (needsYes(hit.label, el)) {
         const yes = await o.ask(hit.label + (s.row ? ' · ' + s.row : ''), () => {
           if (!el.isConnected) return false;
@@ -265,7 +267,7 @@
       await settled();
       if (dialog() && dialog() !== was) dialog()._maxi = true;
       // A file of the workshop opens for the user. Maxi cannot read it there and must not open it to answer a question.
-      if (el.dataset.rc) return { ok: true, text: 'the file is shown to the user inside the program now, he closes it with ✕. You cannot read it there and must not open it again. What the file says stands in MEMORY: answer from it, and say plainly when a value is not in the file. To take data of the file into the records use the command "Datei einlesen".' };
+      if (0) return { ok: true, text: 'the file is shown to the user inside the program now, he closes it with ✕. You cannot read it there and must not open it again. What the file says stands in MEMORY: answer from it, and say plainly when a value is not in the file. To take data of the file into the records use the command "Datei einlesen".' };
       if (/teiltool/i.test(hit.label) && !dialog()?.querySelector('#ttCatId')) return { ok: true, text: 'the shop opened in another tab. You cannot see or operate it. For offers and prices use the command "Ich brauche TEIL für KENNZEICHEN" instead, they appear here' };
       return { ok: true, text: 'pressed' + await answered() };
     }
