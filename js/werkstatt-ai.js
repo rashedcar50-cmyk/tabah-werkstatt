@@ -251,7 +251,9 @@
     const growth = new ResizeObserver(() => atEnd && toEnd());
     growth.observe(log);
     // In the small form the conversation scrolls inside its own box.
-    const added = new MutationObserver(() => {
+    const added = new MutationObserver((list) => {
+      // When a card appeared: a spoken yes counts only after it.
+      for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('wai-confirm')) n.dataset.at = Date.now();
       if (page.closest('#maxiDock')) log.scrollTop = log.scrollHeight;
     });
     added.observe(log, { childList: true, subtree: true, characterData: true });
@@ -474,6 +476,8 @@
       if (!current()) return 'The page was closed. Nothing was changed.';
       const recall = text.match(/^\s*erinnern\s*:\s*([^]+)/i);
       if (recall) return (await WP.MaxiLog?.find(company, uid, recall[1]) || []).join('\n').slice(0, 5000) || 'Nothing about this in earlier conversations.';
+      const said = text.match(/^\s*(bestätigen|abbrechen)\b/i);
+      if (said) return spokenYes(/^b/i.test(said[1]));
       const mark = log.children.length, photo = text.match(/^\s*(foto|bedienen)\s*:\s*([^]+)/i);
       bubbles = {};
       try {
@@ -505,10 +509,11 @@
         }
         const known = await carryOut(text);
         if (!known) return 'Not understood, nothing was done. Use one of the listed forms.';
-        const shown = shownSince(mark), card = [...log.children].slice(mark).some((el) => el.matches('.wai-confirm'));
+        const shown = shownSince(mark), card = [...log.children].slice(mark).filter((el) => el.matches('.wai-confirm') && el.querySelector('button.btn.ghost')).at(-1);
         keepEntry({ channel: 'work', question: '⚙️ ' + text, answer: shown });
         return (shown ? 'On the screen now:\n' + shown : 'The result is on the screen. It holds records of the workshop that are not sent to you, the user reads them.') +
-          (card ? '\nA card is on the screen. Nothing is saved or ordered until the user confirms it there.' : '');
+          (!card ? '' : card.dataset.tap ? '\nA card is on the screen. Nothing is ordered until the user taps "' + T('confirm') + '" on it himself, his voice is not enough for this. Tell him.'
+            : '\nA card on the screen waits, nothing is saved yet. Ask the user aloud, in one short sentence, whether to do it. On his clear spoken yes run the command "Bestätigen", on his no run "Abbrechen". Never run Bestätigen before he has answered.');
       } finally {
         bubbles = {};
       }
@@ -971,22 +976,63 @@
         note(T('stepPractice'));
         return Promise.resolve(null);
       }
-      return new Promise((done) => {
-        const card = add(log, 'div', '', 'wai-confirm');
+      // Owner 25.12.2026 21:51: in a voice conversation Maxi must not fall silent until the card is tapped. The card
+      // waits, Maxi asks aloud, and the spoken yes confirms it (spokenYes). What deletes, sends, costs money or cannot
+      // be undone still needs the tap, and Maxi says so.
+      const spoken = phone.active();
+      let card;
+      const waited = new Promise((done) => {
+        card = add(log, 'div', '', 'wai-confirm');
         add(card, 'strong', T('stepAsk'));
         add(card, 'div', label);
+        if (TAP.test(label)) card.dataset.tap = '1';
         const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
         const end = (result) => {
           yes.remove();
           no.remove();
-          giveUp = null;
+          if (giveUp === drop) giveUp = null;
           done(result);
+          if (!spoken || !current()) return;
+          note(T(result === true ? 'stepDone' : 'cancelled'));
+          // Tapped by hand while Maxi waits: it is told, so that it answers.
+          if (!byVoice) setTimeout(() => phone.tell('The user tapped the card "' + label + '": ' + (result === true ? 'confirmed, it is done.' + programSays() : 'cancelled, nothing was changed.') + ' Tell him in one short sentence.'), 700);
         };
-        giveUp = () => end(false);
+        const drop = () => end(false);
+        giveUp = drop;
         yes.onclick = () => end(current() && setting('maxiPractice') === false ? act() : false);
         no.onclick = () => end(false);
         log.scrollTop = log.scrollHeight;
       });
+      return spoken ? Promise.resolve(card.dataset.tap ? 'tap' : 'later') : waited;
+    }
+    const TAP = /lösch|entfern|storn|send|schick|mail|whatsapp|zahl|buch|bestell|ausstell|erstatt|kasse|delete|remove|pay|order|issue|refund|حذف|مسح|إرسال|ارسال|ابعت|دفع|طلب|إصدار|اصدار|استرداد|صندوق|إلغاء الفاتورة/i;
+    let byVoice = false;
+    // What the program itself says after a step: its short message, or a question of its own that waits for the user.
+    function programSays() {
+      const asks = document.querySelector('.ask-overlay')?.innerText.replace(/\s+/g, ' ').trim().slice(0, 300), told = [...document.querySelectorAll('.toast')].map((x) => x.textContent.trim()).filter(Boolean).at(-1);
+      return (told ? ' The program says: ' + told.slice(0, 200) : '') + (asks ? ' The program now asks the user on the screen: ' + asks + ' He answers that himself by tapping.' : '');
+    }
+    // "Yes" or "no" said to Maxi for the card that waits. The yes counts only when the user spoke after the card appeared.
+    async function spokenYes(yes) {
+      const card = [...log.querySelectorAll('.wai-confirm')].filter((c) => c.querySelector('button.btn.primary:not([disabled])') && c.querySelector('button.btn.ghost')).at(-1);
+      if (!card) return 'No card is waiting on the screen. Nothing was done.';
+      byVoice = true;
+      try {
+        if (!yes) {
+          card.querySelector('button.btn.ghost').click();
+          return 'Cancelled, nothing was changed.';
+        }
+        if (card.dataset.tap) return 'NOT DONE: this deletes, sends, costs money or cannot be undone. The user must tap "' + T('confirm') + '" on the card himself, his voice is not enough for this. Tell him that in one short sentence.';
+        if (!(spokenAt.user > Number(card.dataset.at))) return 'NOT DONE: the user has not answered since the card appeared. Ask him aloud and wait for his spoken yes.';
+        const mark = log.children.length;
+        card.querySelector('button.btn.primary').click();
+        await new Promise((go) => setTimeout(go, 900));
+        if (!current()) return 'The page was closed.';
+        const shown = shownSince(mark);
+        return 'The user said yes, the card was confirmed.' + (shown ? ' On the screen now: ' + shown : '') + programSays();
+      } finally {
+        byVoice = false;
+      }
     }
     // A small copy for the log.
     async function copy(f) {
@@ -1067,7 +1113,7 @@
           done.push([s.do, s.target, s.row, s.do === 'fill' || s.do === 'choose' ? '= ' + s.value.slice(0, 80) : '', '->', r.ok ? 'ok' : 'FAILED:', r.text].filter(Boolean).join(' '));
           if (r.stop) {
             cancelled = halted = true;
-            why = /practice/.test(r.text) ? 'practice' : /keeps the open invoice/.test(r.text) ? 'invoice' : 'no';
+            why = /^waits: /.test(r.text) ? r.text.slice(7) : /practice/.test(r.text) ? 'practice' : /keeps the open invoice/.test(r.text) ? 'invoice' : 'no';
             asked = [s.target, s.row].filter(Boolean).join(' · ');
           }
           if (!r.ok) {
@@ -1082,6 +1128,14 @@
       wait.remove();
       controls();
       if (!phone.active()) setState('idle');
+      if (why === 'later' || why === 'tap') {
+        const text = why === 'later'
+          ? 'WAITING: "' + asked + '" is prepared and NOT done yet, a card on the screen waits. Ask the user now aloud, in one short sentence, whether to do it. On his clear spoken yes run the command "Bestätigen", on his no run "Abbrechen". Never run Bestätigen before he has answered.'
+          : 'NOT DONE YET: "' + asked + '" deletes, sends, costs money or cannot be undone. The user must tap "' + T('confirm') + '" on the card himself, his voice is not enough for this. Tell him that now in one short sentence.';
+        entry(T('stepAsk') + ' ' + asked);
+        if (!silent) phone.tell(text);
+        return text;
+      }
       if (halted) problem = 'stepStop';
       if (problem) {
         note(T(problem));
@@ -1150,7 +1204,12 @@
       }
       const receipt = /beleg als ausgabe/i.test(text), bill = /lieferantenrechnung erfassen/i.test(text);
       if (/^\s*fahrzeugschein\b/i.test(text)) return paperFlow(text);
-      if (/^\s*datei einlesen\b/i.test(text)) return paper || lastPaper ? readFiles('', [paper || lastPaper], true) : false;
+      if (/^\s*datei einlesen\b/i.test(text)) {
+        // The file that waits beside the text, else the one read last: "fill it in from the file" said to Maxi.
+        const all = waitingFiles.length ? waitingFiles.splice(0) : lastFiles.length ? lastFiles : paper || lastPaper ? [paper || lastPaper] : [];
+        drawTray();
+        return all.length ? readFiles('', all, true) : false;
+      }
       const billed = billFlow(text);
       if (billed) return billed;
       if (/^\s*(?:neuer?|kunde|auftrag|angebot|rechnung|lager)\b/i.test(text)) return command(text, true);
@@ -1542,7 +1601,9 @@
       }
       return got;
     }
+    let lastFiles = [];
     async function readFiles(message, all, silent) {
+      lastFiles = all;
       looking = true;
       halted = false;
       if (!pending) flush();
@@ -1565,8 +1626,15 @@
         let c = null, got = null, problem = '';
         try {
           c = await sheets.open(f);
+          // A page of a maker's catalogue: its long equipment list is read here, every value of the page by the service,
+          // which knows the pages of all makers. Without the service what was read here counts.
           const maker = sheets.pl24(c);
-          if (maker) got = { kind: 'vehicle', answer: '', ...maker };
+          if (maker) {
+            const read = await understand(c, f, message, () => {});
+            if (!current()) return true;
+            got = { kind: 'vehicle', answer: '', extra: read?.kind === 'vehicle' ? read.extra : [], data: maker.data, vehicle: { ...maker.vehicle, ...(read?.kind === 'vehicle' ? read.vehicle : {}) } };
+            for (const [k, v] of Object.entries(maker.vehicle)) got.vehicle[k] ||= v;
+          }
           // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
           const maps = c.sheets?.map((x) => sheets.columns(x.rows));
           if (maps?.length && maps.every((m) => m?.sure) && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
@@ -1627,7 +1695,7 @@
         keepEntry({ channel: 'work', question: '📄 ' + all.map((f) => f.name).join(', ') + (message ? ' · ' + message : ''), answer: (text + hidden).slice(0, 6000) });
         turns.push({ q: (message || all[0].name).slice(0, 900), a: text.slice(0, 900) });
       }
-      phone.tell('The user has sent a file, the program has read it. On the screen: ' + text.slice(0, 2500));
+      phone.tell('The user has sent a file. The program has read it and entered what belongs into the records by itself, the result stands on the screen. Do not read values or lists aloud. Say in one short sentence what was done, and name only what needs his decision (a difference, a card to confirm, a vehicle that was not found). On the screen: ' + text.slice(0, 2500));
       log.scrollTop = log.scrollHeight;
       return true;
     }
@@ -1798,6 +1866,7 @@
     const bearer = async () => (await W.supabaseClient?.auth.getSession())?.data?.session?.access_token || '';
     function orderCard(item, vehicle, token) {
       const total = shop.sum(item), card = add(log, 'div', '', 'wai-confirm');
+      card.dataset.tap = '1'; // an order costs money: the tap of the user, never his voice alone
       add(card, 'strong', T('partsOrder'));
       add(card, 'div', [item.brand, item.no, item.name, item.side].filter(Boolean).join(' · '));
       add(card, 'div', item.qty + ' ' + T('pieces') + ' · ' + money(total.net) + ' ' + T('net') + ' · ' + money(total.gross) + ' ' + T('gross'));
@@ -2159,6 +2228,7 @@ note([T('billOpen'), billNow(), bare.length ? T('billBare') + ' ' + bare.join(',
       document.removeEventListener('dragleave', undrop);
       document.removeEventListener('drop', drop);
       waitingFiles.length = 0;
+      lastFiles = [];
       W.removeEventListener('resize', refit);
       W.removeEventListener('maxi-mode', modeChanged);
       W.removeEventListener('offline', dropped);

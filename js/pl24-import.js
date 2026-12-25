@@ -5,13 +5,18 @@
 (function(W){
   const LABELS={
     vin:/^(?:Fahrgestellnummer|Fahrzeug-?Ident(?:ifikations)?nummer|FIN|VIN)\b[:\s]*/i,
-    model:/^(?:Modell|Typ|Fahrzeugmodell)\b[:\s]*/i,
+    // A label goes on after a hyphen on some makers' pages (Opel: "Modell-Code", "Motor-Code", "Motor-Seriennummer"):
+    // the bare word is then another field (owner's Insignia, 25.12.2026: "-Code 0JM68" became the model).
+    model:/^(?:Modell|Typ|Fahrzeugmodell)(?![-\w])[:\s]*/i,
     production:/^(?:Produktionsdatum|Baudatum|Herstelldatum|Produktionsmonat)\b[:\s]*/i,
-    engine:/^(?:Motor-?Typ|Motorkennbuchstabe|Motorcode|Motor)\b[:\s]*/i,
-    gearbox:/^(?:Getriebekennbuchstabe|Getriebe-?Typ|Getriebe)\b[:\s]*/i,
+    engine:/^(?:Motor-?Typ|Motorkennbuchstabe|Motorcode|Motor)(?![-\w])[:\s]*/i,
+    engineAlt:/^Motor-Code(?![-\w])[:\s]*/i,
+    firstReg:/^Erstzulassung(?![-\w])[:\s]*/i,
+    modelYear:/^Modelljahr(?![-\w])[:\s]*/i,
+    gearbox:/^(?:Getriebekennbuchstabe|Getriebe-?Typ|Getriebe-?Code|Getriebe)(?![-\w])[:\s]*/i,
     version:/^(?:Version|Ausführung)\b[:\s]*/i,
     fuel:/^(?:Treibstoffart|Kraftstoffart|Kraftstoff)\b[:\s]*/i,
-    paint:/^(?:Farbe|Lackcode|Lack|Außenfarbe|Aussenfarbe|Farbcode)\b[:\s]*/i
+    paint:/^(?:Farbe|Lackcode|Lack|Außenfarbe|Aussenfarbe|Farb-?code)(?![-\w])[:\s]*/i
   };
   const VIN=/\b[A-HJ-NPR-Z0-9]{17}\b/;
   const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
@@ -70,13 +75,14 @@
     const vin=((raw.vin||lines.join(' ')).match(VIN)||[''])[0];
     const first=s=>clean(String(s||'').split(/\s+-\s+/)[0]);
     let model=first(raw.model).replace(/\s+[A-Z0-9]{3,6}$/,m=>/\)\s*$/.test(first(raw.model).slice(0,-m.length))?'':m);
-    const engineCode=(first(raw.engine).match(/^[A-Z0-9]{2,6}/)||[''])[0];
+    const engineCode=(first(raw.engine).match(/^[A-Z0-9]{2,8}\b/)||first(raw.engineAlt).match(/^[A-Z0-9]{2,8}\b/)||[''])[0];
     const engineText=clean((String(raw.engine||'').split(/\s+-\s+/).pop()||'').replace(/^[A-Z0-9]{2,6}\s+-?\s*/,''));
     const gearboxCode=(first(raw.gearbox).match(/^[A-Z0-9]{2,6}/)||[''])[0];
     const fuelRaw=String(raw.fuel||'')+' '+engineText;
     const fuel=/diesel/i.test(fuelRaw)?'Diesel':/elektr/i.test(fuelRaw)?'Elektro':/hybrid/i.test(fuelRaw)?'Hybrid':/(benzin|otto|petrol|gasoline)/i.test(fuelRaw)?'Benzin':/(gas|lpg|cng)/i.test(fuelRaw)?'Gas':'';
     const prod=String(raw.production||'').match(/(\d{4})-(\d{2})(?:-(\d{2}))?|(\d{2})\.(\d{2})\.(\d{4})|(\d{2})\/(\d{4})/)||[];
-    const year=prod[1]||prod[6]||prod[8]||'';
+    const year=(String(raw.modelYear||'').match(/\b(?:19|20)\d{2}\b/)||[])[0]||prod[1]||prod[6]||prod[8]||'';
+    const firstReg=(String(raw.firstReg||'').match(/\b\d{2}\.\d{2}\.\d{4}\b/)||[''])[0];
     const productionDate=prod[1]?(prod[3]?prod[3]+'.':'')+prod[2]+'.'+prod[1]:prod[4]?prod[4]+'.'+prod[5]+'.'+prod[6]:prod[7]?prod[7]+'.'+prod[8]:'';
     const paintItem=equipment.find(x=>/(^|\s)(karosserie\s*farbe|farbe|lack|lackierung|colou?r|paint)(\s|$)/i.test(x.text) && /(karosserie|aussen|außen|body|exterior|lack|paint)/i.test(x.text) && !/(sitz|innen|interior|seat|griff)/i.test(x.text));
     // Renault/Dacia list the body colour as option "TE" + paint code (TEGNE = paint code GNE, TEOV369 = OV369).
@@ -90,7 +96,7 @@
     const disp=(engineText.match(/\b(\d\.\d)\b/)||[])[1]||'';
     return {
       vin, make: vin && typeof vinMakeFromWmi==='function' ? vinMakeFromWmi(vin) : '',
-      model: clean(model), year, productionDate,
+      model: clean(model), year, productionDate, firstReg,
       engineCode, engineText, displacementL: disp,
       gearboxCode, gearboxText: clean((String(raw.gearbox||'').split(/\s+-\s+/).pop()||'').replace(/^[A-Z0-9]{2,6}\s+/,'').replace(/\?/g,'·')),
       version: clean(raw.version), fuel, paint, paintCode: raw.paint ? ((clean(raw.paint).match(/^[A-Z0-9]{2,8}\b/)||[''])[0]) : paintCode,
@@ -124,7 +130,7 @@
   // What is kept with the vehicle beyond the form fields (shown on the vehicle, synced as factory_data).
   function factoryData(info){
     return {source:'partslink24', importedAt:new Date().toISOString(), productionDate:info.productionDate||'', version:info.version||'',
-      engine:[info.engineCode, info.engineText].filter(Boolean).join(' – '), gearbox:[info.gearboxCode, info.gearboxText].filter(Boolean).join(' – '),
+      engine:[...new Set([info.engineCode, info.engineText].filter(Boolean))].join(' – '), gearbox:[...new Set([info.gearboxCode, info.gearboxText].filter(Boolean))].join(' – '),
       equipment:(info.equipment||[]).slice(0,400)};
   }
 

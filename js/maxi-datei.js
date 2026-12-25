@@ -239,7 +239,8 @@
     };
     return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
   }
-  const blank = (v) => v === undefined || v === null || !s(v) || v === 0 || s(v) === '0';
+  // "-Code …" is what version 1.81 read from a page it did not know: not a value.
+  const blank = (v) => v === undefined || v === null || !s(v) || v === 0 || s(v) === '0' || /^-Code\b/.test(s(v));
   const word = (v) => plain(v).replace(/^volkswagen/, 'vw');
   // Only empty fields are filled. What disagrees is told, not changed. The plate and the VIN are never exchanged.
   function fill(v, info) {
@@ -345,13 +346,13 @@
     const i = WP.PL24.parse(c.lines);
     if (!i.vin || !(i.engineCode || i.model) || !(/partslink/i.test(c.text) || i.equipment.length > 4) || isList(c.text)) return null;
     return {
-      vehicle: { vin: i.vin, make: i.make, model: i.model, year: i.year, engine: i.engineCode, gearbox: i.gearboxCode, fuel: i.fuel, paint: i.paint, brakeFront: i.brakeFront, brakeRear: i.brakeRear }, data: WP.PL24.factoryData(i), extra: [],
+      vehicle: { vin: i.vin, make: i.make, model: i.model, year: i.year, firstReg: i.firstReg, engine: i.engineCode, gearbox: i.gearboxCode, fuel: i.fuel, paint: i.paint, brakeFront: i.brakeFront, brakeRear: i.brakeRear }, data: WP.PL24.factoryData(i), extra: [],
     };
   }
   // Kept with the vehicle beside its fields: who built it when, further facts, and the files themselves.
   function data(old, got, file) {
     const v = got.vehicle || {}, now = got.data || { source: 'datei', importedAt: new Date().toISOString(), productionDate: s(v.productionDate), version: s(v.version), engine: s(v.engineText), gearbox: s(v.gearboxText), equipment: [] };
-    const out = { ...now, ...Object.fromEntries(Object.entries(old || {}).filter(([k, x]) => k !== 'files' && k !== 'extra' && (Array.isArray(x) ? x.length : x))) };
+    const out = { ...now, ...Object.fromEntries(Object.entries(old || {}).filter(([k, x]) => k !== 'files' && k !== 'extra' && (Array.isArray(x) ? x.length : x && !blank(x)))) };
     if (got.data) Object.assign(out, now); // the maker's own page counts more than an earlier reading
     const extra = [...(old?.extra || [])];
     for (const x of got.extra || []) if (!extra.some((y) => plain(y.label) === plain(x.label) && plain(y.value) === plain(x.value))) extra.push({ label: x.label, value: x.value });

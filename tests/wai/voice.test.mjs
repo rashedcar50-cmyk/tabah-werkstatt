@@ -123,11 +123,11 @@ test('voice: every command form that the model may use is understood by the prog
     f.replace(/ \((?:order|only|leave|reads|operates|offers|opens|reads|the margin|changes|vehicle|one|looks|searches|when)[^]*$/, '').replace('NAME', 'Erika Beispiel').replace('NUMMER', '0160 1112223').replace('KENNZEICHEN', 'HH-AB 123')
       .replace('JJJJ-MM-TT', '2026-12-28').replace('HH:MM', '10:30').replace(/GRUND|BESCHWERDE/, 'Ölwechsel').replace('TEIL', 'Ölfilter').replace('MAIL', 'erika@example.org').replace('ADRESSE', 'Musterweg 1, 21493 Schwarzenbek')
   );
-  assert.equal(forms.length, 34);
-  const got = forms.map((f) => /^(?:Beleg|Lief|Datei|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.billEdit(f) ? 'bill ' + P.billEdit(f).do : P.bill(f)?.lines.length ? 'bill' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
+  assert.equal(forms.length, 36);
+  const got = forms.map((f) => /^(?:Beleg|Lief|Datei|Bestätigen|Abbrechen|Foto|Bedienen|Bestellen|Erinnern)/.test(f) ? 'photo' : S.wants(f) ? 'paper' : P.billEdit(f) ? 'bill ' + P.billEdit(f).do : P.bill(f)?.lines.length ? 'bill' : P.wish(f) ? 'parts' : A.parse(f, rows, '2026-12-23')?.tool);
   assert.deepEqual(got, [
     'customer_find', 'customer_create', 'vehicle_find', 'appointment_list', 'appointment_list', 'appointment_create', 'repair_list', 'repair_create',
-    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'bill', 'bill show', 'bill set', 'bill delete', 'bill margin', 'bill marginAll', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'parts', 'photo', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo', 'photo',
+    'repair_status', 'estimate_create', 'invoice_unpaid', 'invoice_prepare', 'bill', 'bill show', 'bill set', 'bill delete', 'bill margin', 'bill marginAll', 'stock_find', 'stock_low', 'report', 'parts', 'parts', 'parts', 'photo', 'photo', 'paper', 'paper', 'photo', 'photo', 'photo', 'photo', 'photo', 'photo', 'photo', 'photo',
   ]);
   // Owner 25.12.2026: three Bosch fuel filters fit one Sprinter. What the catalogue demands of the car tells them apart,
   // a brand alone names none of them, and the OE number of the maker names exactly one.

@@ -116,6 +116,22 @@ test('vehicle sheet: only empty fields, the VIN decides, files and facts are kep
   assert.deepEqual(D.join({ source: 'x', files: [{ ref: 'a' }] }, { source: 'x', files: [{ ref: 'a' }, { ref: 'b' }] }).files.length, 2);
   assert.equal(D.join(null, null), null);
 });
+test('maker page (Opel): labels that go on after a hyphen are not taken for the bare word', () => {
+  globalThis.vinMakeFromWmi = () => 'Opel';
+  globalThis.window = globalThis;
+  load('../../js/pl24-import.js');
+  const lines = ['Opel W0LGM6ER1F1000001: G09 - INSIGNIA-A [2009-2017] - partslink24', 'Fahrzeugidentifikation', 'Fahrzeugdaten', 'Fahrgestellnummer W0LGM6ER1F1000001', 'Modell-Code 0JM68', 'Karosserie M68', 'Modelljahr 2015 (A)',
+    'Produktionsdatum 14.07.2015', 'Erstzulassung 17.08.2015', 'Motor-Code LHV', 'Motor-Typ A20DTE', 'Motor-Seriennummer 17E00001', 'Getriebe-Code MYJ', 'Farb-Code GEK (20Z)', 'Polstercode TALK', 'Paket-Code MUL2'];
+  const got = D.pl24({ lines, text: lines.join('\n') });
+  assert.deepEqual(got.vehicle, { vin: 'W0LGM6ER1F1000001', make: 'Opel', model: '', year: '2015', firstReg: '17.08.2015', engine: 'A20DTE', gearbox: 'MYJ', fuel: '', paint: 'GEK (20Z)', brakeFront: '', brakeRear: '' });
+  assert.deepEqual([got.data.productionDate, got.data.engine, got.data.gearbox], ['14.07.2015', 'A20DTE', 'MYJ']);
+  // The card of the owner's car: empty fields are filled, what 1.81 wrote wrongly counts as empty, the rest stays.
+  const car = { vin: 'W0LGM6ER1F1000001', make: 'Opel', model: 'Opel Insignia A', engine: 'A 20 DTE', year: 2015, gearboxCode: '', paint: '', firstRegistration: '' };
+  const { put, differs } = D.fill(car, D.vehicle(got.vehicle));
+  assert.deepEqual([put, differs], [{ firstRegistration: '17.08.2015', gearboxCode: 'MYJ', paint: 'GEK (20Z)' }, []]);
+  assert.equal(D.data({ source: 'partslink24', engine: '-Code LHV', files: [{ ref: 'a' }] }, got, null).engine, 'A20DTE');
+  delete globalThis.vinMakeFromWmi;
+});
 test('long lists go in parts, nothing is lost between them', () => {
   const lines = Array.from({ length: 400 }, (_, i) => `Kunde ${i} Test, Weg ${i}, 040 55${String(1000 + i)}, HH-TE ${1000 + i}`), parts = D.parts(lines.join('\n'));
   assert.ok(parts.length > 2 && parts.every((p) => p.length < 7200));
