@@ -139,8 +139,8 @@ test('voice: every command form that the model may use is understood by the prog
     fit: fit.map((value) => ({ name: 'Filterausführung', value })), oe: oe.map((no) => ({ make: 'MERCEDES-BENZ', no })) });
   const found = [filter('1000001', 'F 026 402 838', ['ohne Wasserabscheider', 'mit Filterheizung'], ['A 651 090 08 52']), filter('1000002', 'F 026 402 840', ['mit Wasserabscheider'], ['651 090 15 52']),
     filter('1000003', 'B3M027PR', [], ['A6420920201'], 'JC PREMIUM')];
-  const io = { token: 't', oneSide: () => false, status: () => ({ code: 'morgen' }), call: async (path) => path.startsWith('/fz/search') ? { ok: true, data: { totalPages: 1, matches: found } }
-    : { ok: true, data: { artikel: found.map((m, i) => ({ produkt: m.productId, variante: '200000' + i, preis: { netto: 10 + i, brutto: 12 + i }, verfuegbar: 5 })) } } };
+  const io = { token: 't', oneSide: () => false, status: () => ({ code: 'morgen' }), call: (path) => Promise.resolve(path.startsWith('/fz/search') ? { ok: true, data: { totalPages: 1, matches: found } }
+    : { ok: true, data: { artikel: found.map((m, i) => ({ produkt: m.productId, variante: '200000' + i, preis: { netto: 10 + i, brutto: 12 + i }, verfuegbar: 5 })) } }) };
   const car = { id: 'v9', catalogVehicleId: '119897' };
   const all = await P.offer(car, P.wish('brauche Kraftstofffilter'), io);
   assert.deepEqual(all.items.map((i) => i.no), ['F 026 402 838', 'F 026 402 840', 'B3M027PR']);
