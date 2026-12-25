@@ -151,7 +151,7 @@
   async function offer(vehicle, want, io) {
     if (!vehicle) return { state: 'noVehicle' };
     let id = /^\d{1,9}$/.test(String(vehicle.catalogVehicleId || '')) ? String(vehicle.catalogVehicleId) : '';
-    const byNo = !want.words.length && !!want.oe;
+    const byNo = !(want.words || []).length && !!want.oe;
     if (!id && !byNo) {
       const hsn = String(vehicle.hsn || '').trim(), tsn = String(vehicle.tsn || '').trim().toUpperCase().slice(0, 3);
       if (!/^\d{4}$/.test(hsn) || !/^[A-Z0-9]{3}$/.test(tsn)) return { state: 'noKey' };
