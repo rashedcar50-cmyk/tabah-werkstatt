@@ -305,7 +305,7 @@
     return new Set(twins.map(kind)).size > 1 ? twins.sort((a, b) => a.item.net - b.item.net) : [];
   }
   // Catalogues of the vehicle makers that the user opens himself. Their terms allow no program to read or operate them.
-  const SITES = [['Partslink24', /parts?[\s-]*link/i, 'https://www.partslink24.com/'], ['Inter Cars e-Cat', /inter[\s-]*cars?|(?<![\p{L}])e-cat/iu, 'https://de.e-cat.intercars.eu/de/']];
+  const SITES = [['Partslink24', /parts?[\s-]*link/i, 'https://www.partslink24.com/']];
   const site = (text) => SITES.find((s) => s[1].test(String(text || ''))) || null;
   function named(text, offers) {
     const hits = offers.filter((o) => {
