@@ -113,7 +113,8 @@
     if (LOOK.has(here())) return lines.concat('Diese Seite darf der Nutzer nur selbst bedienen.').join('\n');
     if (here() === 'werkstattai' && !box) return lines.concat('Das ist die Seite von Maxi. Für alles andere erst eine Seite öffnen.').join('\n');
     const title = root?.querySelector('h1,h2')?.textContent.trim() || '';
-    if (box) lines.push('Offenes Fenster: ' + title.slice(0, 80) + '. Die Seite dahinter ist gesperrt, bis es geschlossen ist.');
+    if (box) lines.push('Offenes Fenster: ' + title.slice(0, 80) + '. Alles andere geht trotzdem: der Schritt page klappt es zu einem Symbol ein, nichts geht verloren.');
+    for (const w of WP.Fenster?.list() || []) lines.push('Eingeklapptes Fenster: "' + w.title + '"' + (w.sub ? ' (' + w.sub + ')' : '') + ', wieder öffnen mit unfold');
     const all = controls(), rows = new Map(), counted = new Set();
     for (const c of all) {
       if (c.line) {
@@ -185,6 +186,17 @@
     } else W.closeModal?.();
     return dialog() !== box;
   }
+  // Owner 25.12.2026 19:51: Maxi carries out every wish, whatever window is open. The window is folded to an icon with
+  // everything typed in it. Only a window that Maxi opened itself and nobody changed is simply closed.
+  async function aside() {
+    const box = dialog();
+    if (!box) return true;
+    if (!WP.Fenster) return shut();
+    if (box._maxi && !WP.Fenster.dirty(box)) W.closeModal?.();
+    else await WP.Fenster.fold();
+    return dialog() !== box;
+  }
+  const BUSY = { ok: false, text: 'the open window is still saving or reading a photo, try again in a moment' };
   const STAYS = { ok: false, stop: true, text: 'the user keeps the open invoice, it is not saved yet' };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   const settled = () => pause(350);
@@ -200,7 +212,7 @@
       const page = pages().find(([k, l]) => k === s.target || plain(l) === plain(s.target));
       if (!page) return { ok: false, text: 'this page is not available' };
       o.leave();
-      if (!await shut()) return STAYS;
+      if (!await aside()) return BUSY;
       W.goPage(page[0]);
       await settled();
       return { ok: here() === page[0], text: 'open' };
@@ -208,9 +220,22 @@
     if (s.do === 'close') {
       return await shut() ? { ok: true, text: 'closed' } : STAYS;
     }
+    if (s.do === 'fold') {
+      if (!dialog()) return { ok: true, text: 'no window is open' };
+      o.leave();
+      return await WP.Fenster?.fold() ? { ok: true, text: 'folded to an icon, nothing is lost' } : BUSY;
+    }
+    if (s.do === 'unfold') {
+      const all = WP.Fenster?.list() || [], want = plain([s.target, s.row].join(' ')).split(' ').filter(Boolean);
+      const hits = want.length ? all.filter((w) => want.every((x) => plain(w.title + ' ' + w.sub).replace(/ /g, '').includes(x))) : all;
+      const one = hits.length ? hits : all.length === 1 ? all : [];
+      if (one.length !== 1) return { ok: false, text: all.length ? 'which window? folded are: ' + all.map((w) => w.title + ' ' + w.sub).join(' | ') : 'no window is folded' };
+      o.leave();
+      return await WP.Fenster.open(one[0].id) ? { ok: true, text: 'open again' } : BUSY;
+    }
     if (s.do === 'back') {
       o.leave();
-      if (!await shut()) return STAYS;
+      if (!await aside()) return BUSY;
       W.goBack();
       await settled();
       return { ok: true, text: 'back' };
@@ -220,6 +245,7 @@
     const hit = find(s.target, s.row, s.do !== 'press');
     if (!hit.el) return { ok: false, text: hit.why };
     const el = hit.el;
+    const was = dialog();
     if (s.do === 'press') {
       if (needsYes(hit.label, el)) {
         const yes = await o.ask(hit.label + (s.row ? ' · ' + s.row : ''), () => {
@@ -234,6 +260,7 @@
         el.click();
       }
       await settled();
+      if (dialog() && dialog() !== was) dialog()._maxi = true;
       if (/teiltool/i.test(hit.label) && !dialog()?.querySelector('#ttCatId')) return { ok: true, text: 'the shop opened in another tab. You cannot see or operate it. For offers and prices use the command "Ich brauche TEIL für KENNZEICHEN" instead, they appear here' };
       return { ok: true, text: 'pressed' + await answered() };
     }

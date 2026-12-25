@@ -119,6 +119,7 @@ if(typeof document!=='undefined' && document.addEventListener){
     const nv=dateTidy(el.value,k==='m'); if(nv!==el.value) el.value=nv; });
 }
 function customerModal(existing){
+ if(existing&&existing.id&&WP.Fenster&&WP.Fenster.again('customer:'+existing.id)) return;
  const c0=existing||{};
  modal(existing?t('editCustomer'):t('newCustomer'),`<div class="form-grid">
  ${existing?`<div class="field span2">
@@ -271,6 +272,7 @@ function vehicles(){
 function editVehicle(vid){ const v=db.vehicles.find(x=>x.id===vid); if(v) vehicleModal(v); }
 window.editVehicle=editVehicle;
 function vehicleModal(prefill={}){
+ if(prefill.id&&WP.Fenster&&WP.Fenster.again('vehicle:'+prefill.id)) return;
  const customers=companyRows('customers');
  prefill.make=prefill.make||prefill.brand||'';
  prefill.paint=prefill.paint||prefill.color||'';

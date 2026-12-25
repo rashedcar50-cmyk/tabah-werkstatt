@@ -115,6 +115,8 @@ async function serve(deps, request, token) {
   // Ending conversations works also while the voice is switched off for new ones (review A4, D10).
   if (raw?.action === 'hangup') return hangups(deps, raw);
   if (deps.enabled !== true) fail('DISABLED');
+  // Wakes this function before the user taps on the conversation. Costs nothing, reads nothing, opens nothing.
+  if (raw?.action === 'warm') return { state: 'warm' };
   const b = checked(raw);
   const leave = deps.enter?.();
   if (leave === null) fail('BUSY');
@@ -223,6 +225,7 @@ export function handler(deps) {
       'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
+      'Access-Control-Max-Age': '7200', // the question of the browser before each call is asked once, not every time
     };
     const reply = (code) => Response.json({ code }, { status: statuses[code], headers });
     if (origin && (!deps.origin || origin !== deps.origin || origin === 'null')) return reply('DENIED');

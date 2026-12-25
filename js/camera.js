@@ -132,6 +132,7 @@ function waFileInput(){
   inp.addEventListener('change', async function(){
     const f=this.files&&this.files[0];
     if(!f) return;
+    if(!document.querySelector(window._camInput||'#doc') && document.querySelector('#waFile') && typeof closeModal==='function') closeModal();
     const target=document.querySelector(window._camInput||'#doc');
     let forwarded=false;
     if(target){
@@ -157,6 +158,7 @@ function pickWhatsApp(sel){
   try{ sessionStorage.setItem('waTarget', window._camInput); }catch(e){}
   const hint=t('waGoHint')||t('waPickHint')||'';
   if(typeof modal==='function'){
+    window.WP&&WP.Fenster&&WP.Fenster.over();        // the window that waits for the photo comes back with it
     modal(t('fromWhatsApp')||'WhatsApp',
       `<p class="hint">${t('waNoShareIcon')||hint}</p>
        <ol class="hint" style="padding-inline-start:18px;line-height:1.55">

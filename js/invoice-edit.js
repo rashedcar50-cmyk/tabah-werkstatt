@@ -360,6 +360,7 @@ async function settleOnIssue(inv){
 }
 window.settleOnIssue=settleOnIssue;
 function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId='', template=null){
+  if(existing && existing.id && window.WP && WP.Fenster && WP.Fenster.again((kind==='estimate'?'estimate:':'invoice:')+existing.id)) return;   // folded: the same window again, never a second one
   // An estimate (owner 23.12.2026) is written exactly like an invoice: customer, vehicle, part numbers, descriptions,
   // quantities. It gets no invoice number, books nothing and can be changed at any time.
   const est=kind==='estimate', arEst=db.settings.uiLang==='ar';
@@ -441,6 +442,8 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
   </div>`,async ()=>{
     // An issued invoice is never overwritten -- see js/invoice-lifecycle.js.
     if(existing && !est && window.WP && WP.InvoiceLifecycle && WP.InvoiceLifecycle.isIssued(existing)) return toast(t('invLocked'));
+    // A window can stay folded for long: a draft that was issued meanwhile (other device) is not overwritten.
+    if(existing && !est && window.WP && WP.InvoiceLifecycle && WP.InvoiceLifecycle.isIssued(db.invoices.find(x=>x.id===existing.id))) return toast(t('invLocked'));
     const lines=collectInvoiceRows();
     if(window.WP&&WP.Quality) WP.Quality.legalToast();
     if(!lines.length) return toast(t('needLine'));
@@ -884,6 +887,7 @@ function guardUnsavedInvoice(isNew){
     box.addEventListener('click',e=>{ if(e.target===box) close(); });
   };
   ['#mcancel','#xmod'].forEach(sel=>{ const b=$(sel); if(b) b.onclick=ask; });
+  const box=document.querySelector('#modalRoot .modal'); if(box) box._unsaved=unsaved;   // js/fenster.js
 }
 // Preview of an unsaved invoice: a temporary copy is rendered and removed again at once (nothing is stored,
 // no number, no customer or vehicle is created, no customer number assigned).
@@ -971,6 +975,7 @@ function previewEstimate(eid){
 function editEstimate(eid){
   const x=companyRows('estimates').find(e=>e.id===eid);
   if(!x || !canEdit()) return;
+  if(window.WP&&WP.Fenster&&WP.Fenster.again('estimate:'+x.id)) return;
   window.__estOpen={id:x.id, doc:JSON.parse(JSON.stringify(x))};   // what it was when it was opened, for the save (review A4, D01)
   invoiceDesigner('estimate', x.customerId||'', Object.assign({},x,{lines:estimateLines(x)}), x.vehicleId||'');
 }

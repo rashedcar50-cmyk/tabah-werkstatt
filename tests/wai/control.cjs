@@ -420,7 +420,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         const s = { do: 'fill', target: hit.label, row: '', value: '55' }, o = (answer) => ({ leave() {}, ask: (label, act) => (asked.push(label), Promise.resolve(answer === true ? act() : answer)) });
         const practice = await C.step(s, o(null)), refused = await C.step(s, o(false)), same = JSON.stringify(workshop().partsMarkup) === before;
         const done = await C.step(s, o(true));
-        // An invoice with lines is not saved yet: closing, going back or to another page asks the user (review A16).
+        // An invoice with lines is not saved yet: closing asks the user (review A16). Going back or to another page folds
+        // it to an icon without a question, and it comes back whole (owner 25.12.2026 19:51).
         const name = document.querySelector('#invRows .c-name, #invRows textarea, #invRows input');
         name.value = 'Ölwechsel';
         name.dispatchEvent(new Event('input', { bubbles: true }));
@@ -432,6 +433,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
           left.push([!!box, !!document.querySelector('#modalRoot .modal')]);
           box?.click();
           left.push((await wish).ok);
+          if (!document.querySelector('#modalRoot .modal')) left.push((await C.step({ do: 'unfold', target: '', row: '', value: '' }, o(true))).ok && document.querySelector('#invRows .c-sku').value);
         }
         const drop = C.step({ do: 'close', target: '', row: '', value: '' }, o(true));
         await wait(50);
@@ -440,7 +442,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         goPage('werkstattai');
         return { asked: asked.length, practice: practice.ok, refused: refused.ok, same, done: done.ok, now: workshop().partsMarkup, left, dropped, open };
       });
-      assert.deepEqual(markup, { asked: 3, practice: false, refused: false, same: true, done: true, now: 55, left: [[true, true], false, [true, true], false, [true, true], false], dropped: true, open: false });
+      assert.deepEqual(markup, { asked: 3, practice: false, refused: false, same: true, done: true, now: 55, left: [[true, true], false, [false, false], true, 'ÖLWECHSEL', [false, false], true, 'ÖLWECHSEL'], dropped: true, open: false });
       assert.deepEqual(direct.bad, []);
       assert.ok(direct.atOnce > 10, 'fields of settings and company data: ' + direct.atOnce);
       assert.ok(direct.seen > 100 && direct.windows > 15, 'fields and windows checked: ' + direct.seen + ' ' + direct.windows);

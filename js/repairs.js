@@ -200,6 +200,7 @@ window.setRepairStatus=function(rid,st){
 };
 
 function repairModal(existing){
+ if(existing&&existing.id&&WP.Fenster&&WP.Fenster.again('repair:'+existing.id)) return;
  const r=existing||{};
  const jobs=(r.jobs||[]).join('\n');
  const parts=(r.parts||[]).map(p=>[p.sku||'',p.name||'',p.qty||1,p.price||0].join('|')).join('\n');

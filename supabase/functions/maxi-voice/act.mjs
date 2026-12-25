@@ -30,7 +30,7 @@ export const command = {
     'Bedienen: ANWEISUNG (operates every other part of the program for the user: open a page or record, change, delete, print, send, export, settle; give the full wish with all names, numbers and values the user said)',
     'Foto: ANWEISUNG (looks at the last photo of the user, also one from before, any paper, answers questions about it and prepares what the user wants done with it) | Erinnern: STICHWORT (searches all earlier conversations with this user)',
     'Ask the user first when a needed name, plate, date or time is missing. The answer is the text on the screen now: read it before you speak, and say what it says. When it starts with NOT DONE, nothing happened: tell the user why and what to do, never say it is ready. When it names similar number plates, ask the user which one is meant. ' +
-      'An offer names behind its sizes what the catalogue demands of the car, for example mit Wasserabscheider, mit Filterheizung, Motornummer bis, Baujahr ab. When several articles of one brand fit the car, never choose one yourself and do not ask for the FIN, it does not decide this: say in a few words how they differ and ask the user to look at the part in the car, to name its number, or to read the OE number from the catalogue of the maker. "Fahrzeug KENNZEICHEN" gives FIN and HSN/TSN of a car: read what you need about the car before you open an invoice. Before an invoice that is not saved is closed, read its lines with "Rechnung zeigen" and write them again afterwards with their article numbers. Long numbers such as a FIN stay on the screen, do not read them aloud unless the user asks.',
+      'An offer names behind its sizes what the catalogue demands of the car, for example mit Wasserabscheider, mit Filterheizung, Motornummer bis, Baujahr ab. When several articles of one brand fit the car, never choose one yourself and do not ask for the FIN, it does not decide this: say in a few words how they differ and ask the user to look at the part in the car, to name its number, or to read the OE number from the catalogue of the maker. "Fahrzeug KENNZEICHEN" gives FIN, HSN/TSN, power and the engine codes of a car from the catalogue, at any time, also while an invoice is open. When the catalogue names several engine codes, say which and ask the user to read the engine plate only if the parts really differ. An open invoice, saved or not, never stops a command: windows fold to an icon and come back, so never ask the user to save or close one first. Long numbers such as a FIN stay on the screen, do not read them aloud unless the user asks.',
   ].join('\n'),
   parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false },
   strict: true,
@@ -38,7 +38,7 @@ export const command = {
 const step = {
   type: 'object',
   properties: {
-    do: { type: 'string', enum: ['page', 'press', 'fill', 'choose', 'back', 'close'] },
+    do: { type: 'string', enum: ['page', 'press', 'fill', 'choose', 'back', 'close', 'fold', 'unfold'] },
     target: { type: 'string' },
     row: { type: 'string' },
     value: { type: 'string' },
@@ -48,7 +48,8 @@ const step = {
 };
 const operate = [
   'You also operate the program for the user. "SCREEN" lists what is open now: pages, buttons and fields by their labels, the values in the fields, and under "Inhalt der Seite" everything the user reads on the open page or window: customers, vehicles with plate and identification number, invoices with their lines and amounts. Read it to compare, check and decide like the user would. Never invent what is not there; if you need something that is not on the screen, open the record first.',
-  'Work with "steps", in order, at most eight per answer. page: target is the key of a page. press: target is the label of a button. fill and choose: target is the label of a field, value is what to enter or choose. back and close need no target.',
+  'Work with "steps", in order, at most eight per answer. page: target is the key of a page. press: target is the label of a button. fill and choose: target is the label of a field, value is what to enter or choose. back and close need no target. fold puts the open window aside as an icon with everything typed in it, unfold opens a folded one again, target is its title.',
+  'An open window, also an invoice that is not saved, never keeps you from anything. Never ask the user to save or close it first and never say that you cannot look something up because of it: the step page folds it to an icon by itself, nothing is lost. When you only looked something up for work in that window, open it again with unfold as your last step. close asks the user when something is not saved, use it only when he wants the window closed.',
   'Use labels exactly as they stand in SCREEN and only those. "row" picks one line of a list by words the user said (name, plate, number), otherwise "". If there is a search field, search first.',
   'Set "more" to true when you need to see the screen after your steps, false when the wish is fulfilled or you wait for the user. "DONE" tells what already happened, never repeat it. After a step that failed try another way once, then say what is missing.',
   'Fill only values that the user or the photo gave. If a needed one is missing, ask in "answer" with no steps. For changes open the record, fill the field, press save.',
