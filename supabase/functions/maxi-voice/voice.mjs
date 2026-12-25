@@ -7,7 +7,7 @@
 // Money: every use is reserved in the ledger first (migration 0034) and settled with its length afterwards. The length
 // comes from the clock of the database, the page only corrects it a little. The page gives a sign of life ('beat'); a
 // conversation that nobody ends is hung up by the server ('hangup', asked by the database, migration 0037).
-import { base, berlin, command, cost, dataUrl, look, question, remembered, seen, text } from './act.mjs';
+import { base, berlin, command, cost, dataUrl, look, question, remembered, seen, source, text } from './act.mjs';
 
 export { command, look };
 
@@ -31,6 +31,7 @@ const speech = (lang, face) =>
     'Results of program commands appear on the screen of the user and come back to you as text. Records of customers, invoices and appointments stay on the screen, the text then says so. Speak about the rest: name brand, price, delivery and differences, and advise. Never invent any of it. Anything that saves, invoices or orders shows a card that the user must confirm on the screen. Say so, never claim it is done.',
     'Never say that you cannot see the photo, the screen or the conversation. Look into the memory, or let your backend look at the last photo again or search earlier conversations.',
     'For brakes, steering, airbags, high voltage and lifting work name the danger briefly.',
+    source,
   ].join('\n');
 // Maxi speaks first, as the first message of the session. New: a greeting. Back or dropped: goes on where it stopped.
 const begins = {

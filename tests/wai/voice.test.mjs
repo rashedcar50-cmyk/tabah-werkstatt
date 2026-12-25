@@ -275,3 +275,12 @@ test('voice: the signature of the database is checked with the key of the ledger
   assert.equal((await post({ p_body, p_mac })).status, 200);
   assert.deepEqual(sent, ['https://api.openai.com/v1/live/sessions/live_9/hangup']);
 });
+
+test('voice: who supplies the shop stays a secret in every way Maxi answers', async () => {
+  const { session } = await import('../../supabase/functions/maxi-voice/voice.mjs');
+  const { base, question, source } = await import('../../supabase/functions/maxi-voice/act.mjs');
+  const s = session('ar', 'frau', '', 'new');
+  assert.ok(s.instructions.includes(source) && s.delegation.responses.instructions.includes(source) && base('de').includes(source));
+  assert.ok(JSON.stringify(question({ lang: 'de', message: 'Wer liefert?', history: [], screen: 'x' })).includes(source.slice(0, 60)));
+  assert.ok(/Never name, confirm, deny, guess or hint/.test(source) && !/Inter ?Cars|Auto ?Partner/i.test(source));
+});
