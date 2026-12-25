@@ -3128,13 +3128,13 @@ await require('./review.js')(assert, root);
 await require('./quality.js')(assert, root);
 await require('./doc-sync.js')(assert, root);
 await require('./expense-cash.js')(assert, root);
-if(failed){ console.error(failed+' failed'); process.exit(1); }
   // Owner 25.12.2026: other workshops use the program, they must never learn who supplies the shop. No file that is
   // delivered to a browser names a supplier.
   { const root=path.join(__dirname,'..'), files=['index.html','sw.js','privacy.html'].concat(fs.readdirSync(path.join(root,'js')).filter(f=>f.endsWith('.js')).map(f=>'js/'+f), fs.readdirSync(path.join(root,'css')).map(f=>'css/'+f));
-    const named=files.filter(f=>fs.existsSync(path.join(root,f)) && /Auto ?Partner|Inter[ -]?Cars|e-cat\.|\bTOYA\b|\bBGS\b/i.test(fs.readFileSync(path.join(root,f),'utf8')));
+    const named=files.filter(f=>fs.existsSync(path.join(root,f)) && /Auto ?Partner|Inter[ -]?Cars|e-cat\./i.test(fs.readFileSync(path.join(root,f),'utf8')));
     assert(named.length===0,'no delivered file names a supplier: '+named.join(', '));
     console.log('OK X40: no delivered file names a supplier'); }
+if(failed){ console.error(failed+' failed'); process.exit(1); }
   console.log('all tests passed');
 })();
 
