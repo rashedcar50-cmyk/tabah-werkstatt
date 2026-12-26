@@ -362,13 +362,15 @@
     box.className = 'ask-overlay ty-wait';
     box.innerHTML = `<div class="ask-box" role="dialog"><h3>📱 ${L('Warte auf die Unterschrift …', 'ناطر التوقيع …')}</h3><p>${L('Auf dem Tablet oder Handy: Reifenlager öffnen und «Dieses Gerät zum Unterschreiben» antippen. Das Feld erscheint dort von selbst.', 'على التابلت أو الموبايل: افتح مستودع الإطارات واضغط «خلّي هالجهاز للتوقيع». المربع بيطلع هونيك لحاله.')}</p><div class="ask-actions"><button type="button" class="btn ghost">${t('cancelBtn')}</button></div></div>`;
     D.body.append(box);
-    let off = false;
+    let off = false, up = false;
     box.querySelector('button').onclick = () => { off = true; box.remove(); };
     if (!await sync(false)) toast(L('Keine Verbindung: es wird weiter versucht', 'ما في اتصال، عم نجرّب'));
     while (!off && box.isConnected && Date.now() - Date.parse(at) < LIFE) {
       await rest(WP.signWait ?? 2000);
       const r = await rows()?.eq('id', x.id).limit(1).then((k) => k, () => null), there = r?.data?.[0]?.data;
-      if (there && there.ask?.at !== at && there[field]) {
+      if (there?.ask?.at === at) up = true;
+      // Answered: signed, or the customer pressed Cancel over there.
+      else if (there && (up || there[field]?.at > at)) {
         await sync(true);
         break;
       }
@@ -377,7 +379,8 @@
     box.remove();
     if (!now) return;
     if (now.ask?.at === at) { delete now.ask; put(now); sync(false); }
-    if (now[field] && !now.ask && !off) { toast(L('Unterschrift ist da', 'وصل التوقيع')); redraw(now); }
+    if (!now.ask && !off && !(now[field]?.at > at)) toast(L('Dort wurde abgebrochen', 'انلغى التوقيع هونيك'));
+    else if (now[field] && !now.ask && !off) { toast(L('Unterschrift ist da', 'وصل التوقيع')); redraw(now); }
   }
   // The device in front of the customer: nothing of the program is to be seen, only what he signs.
   const keep = (on) => { try { on ? W.sessionStorage.setItem('tabahPad', session.company.id) : W.sessionStorage.removeItem('tabahPad'); } catch { /* no storage */ } };
@@ -416,7 +419,11 @@
           clearInterval(watch);
           done.add(x.id + ask.at);
           const now = find(x.id);
-          if (g && !gone && now?.ask?.at === ask.at) {
+          if (!g && !gone && now?.ask?.at === ask.at) {
+            delete now.ask;
+            put(now);
+            await sync(false);
+          } else if (g && !gone && now?.ask?.at === ask.at) {
             signed(now, ask.what, g);
             const ok = await sync(false), p = box.querySelector('p');
             p.textContent = ok ? '✔ Vielen Dank!' : '✔ Vielen Dank! Wird gesendet, sobald die Verbindung da ist.';

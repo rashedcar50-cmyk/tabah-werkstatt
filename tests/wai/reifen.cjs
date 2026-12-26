@@ -181,7 +181,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         const query = () => { const tests = []; let single = 0; const q = { select: () => q, order: () => q, range: () => q, limit: (n) => (single = n, q), eq: (k, v) => (k !== 'company_id' && tests.push((r) => r[k] === v), q), gte: (k, v) => (tests.push((r) => r[k] >= v), q), in: (k, v) => (tests.push((r) => v.includes(r[k])), q),
           not: () => (tests.push((r) => r.data.ask != null), q), then: (ok, no) => serverRead().then((all) => { const data = all.filter((r) => tests.every((t) => t(r))); return { data: single ? data.slice(0, single) : data, error: null }; }).then(ok, no) }; return q; };
         const none = { select: () => none, eq: () => none, then: (ok) => ok({ data: null, error: { message: 'x' } }) };
-        globalThis.supabaseClient = { from: (t) => t === 'workshop_docs' ? query() : new Proxy(none, { get: (o, k) => o[k] || (() => none) }), rpc: (name, a) => name === 'workshop_docs_put' ? serverPut(a.p_kind, a.p_rows).then((data) => ({ data, error: null })) : Promise.resolve({ data: null, error: { message: 'x' } }), auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
+        globalThis.supabaseClient = { from: (t) => t === 'workshop_docs' ? query() : new Proxy(none, { get: (o, k) => o[k] || (() => none) }), rpc: (name, a) => name === 'workshop_docs_put' ? serverPut(a.p_kind, a.p_rows).then((data) => ({ data, error: null })) : Promise.resolve({ data: null, error: { message: 'x' } }), auth: { getSession: () => Promise.resolve({ data: {} }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
         const company = db.companies[0], at = { companyId: company.id };
         db.settings.uiLang = 'de';
         db.customers = [{ id: 'c1', ...at, cloudId: 12, name: 'Max Muster' }];
@@ -207,6 +207,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
     await tab.locator('.ty-sign').waitFor({ state: 'detached' });
     const draw = async () => { const b = await tab.locator('.ty-sign canvas').boundingBox(); await tab.mouse.move(b.x + 30, b.y + 80); await tab.mouse.down(); for (let i = 1; i < 20; i++) await tab.mouse.move(b.x + 30 + i * 12, b.y + 80 + (i % 2 ? 40 : -30)); await tab.mouse.up(); await tab.locator('.ty-sign [data-k=ok]').click(); };
     await desk.waitForFunction(() => !db.tyreSets[0].ask && !document.querySelector('.ty-wait'));
+    // The customer presses Cancel: the computer stops waiting, nothing is signed.
+    await desk.locator('#tvFar').click();
+    await tab.locator('.ty-sign [data-k=no]').click();
+    await desk.locator('.ty-wait').waitFor({ state: 'detached' });
+    assert.deepEqual(await desk.evaluate(() => [!!db.tyreSets[0].signIn, !!db.tyreSets[0].ask]), [false, false]);
     await desk.locator('#tvFar').click();
     await tab.locator('.ty-sign canvas').waitFor();
     await draw();
