@@ -205,10 +205,11 @@ test('server: strict form, only known fields leave it, an answer that was cut of
   };
   strict(q.text.format.schema);
   const answer = (o, more) => ({ output: [{ type: 'message', content: [{ text: JSON.stringify(o) }] }], ...more });
-  const good = { kind: 'vehicle', answer: 'ok', vehicle: { vin: ' W ', seats: '', evil: 'x' }, extra: [{ label: 'a', value: 'b' }, { label: 'c', value: '' }], tables: [{ sheet: 0, head: 0, type: 'expenses', fields: [{ column: 1, field: 'gross' }, { column: -1, field: 'name' }, { column: 2, field: 'role' }] }, { sheet: 1, head: 0, type: 'geheim', fields: [] }], records: [{ name: 'A' }, { name: '' }], workshop: { name: ' W ', hourlyRate: '95', evil: 'x' } };
+  const good = { kind: 'vehicle', answer: 'ok', vehicle: { vin: ' W ', seats: '', evil: 'x' }, extra: [{ label: 'a', value: 'b' }, { label: 'c', value: '' }], tables: [{ sheet: 0, head: 0, type: 'expenses', fields: [{ column: 1, field: 'gross' }, { column: -1, field: 'name' }, { column: 2, field: 'role' }] }, { sheet: 1, head: 0, type: 'geheim', fields: [] }], recordFields: ['name', 'plate'], recordRows: [['A', ''], ['', '']], workshop: { name: ' W ', hourlyRate: '95', evil: 'x' } };
   assert.deepEqual(understood(answer(good)), { kind: 'vehicle', answer: 'ok', vehicle: { vin: 'W' }, extra: [{ label: 'a', value: 'b' }], tables: [{ sheet: 0, head: 0, type: 'expenses', fields: [{ column: 1, field: 'gross' }] }, { sheet: 1, head: 0, type: 'customers', fields: [] }], records: [{ name: 'A' }], workshop: { name: 'W', hourlyRate: '95' } });
   assert.equal(understood(answer(good, { status: 'incomplete' })), null);
   assert.equal(understood(answer({ kind: 'x' })), null);
+  assert.equal(understood(answer({ ...good, recordRows: [['A']] })), null, 'a row that does not fit its headings');
 });
 
 test('every kind of list a second time: nothing is entered twice (test workshop 26.12.2026)', () => {
@@ -258,6 +259,8 @@ test('a year of a large workshop: orders with dates, credit notes, two shelves, 
   assert.deepEqual([D.amount('45,00-'), D.amount('(12,50)'), D.amount("1'234.50"), D.amount('1.234'), D.amount('−3,5')], [-45, -12.5, 1234.5, 1234, -3.5]);
   const jobs = D.book('repairs', [{ orderNo: 'W-7', plate: 'ZZ-Y 5', date: '01.02.2026', complaint: 'Oelwechsel', status: 'abgeholt', tech: 'Ali', hours: '1,5' }, { plate: 'ZZ-Y 5', date: '01.08.2026', complaint: 'Oelwechsel', status: 'abgeholt' }], [], cars, make, '2026-12-26');
   assert.deepEqual(jobs.add.map((r) => [r.date, r.tech, r.hours, r.status, r.description]), [['2026-02-01', 'Ali', 1.5, 'delivered', 'Alte Auftragsnr. W-7'], ['2026-08-01', '', 1, 'delivered', '']]);
+  // Paid in the earlier program: never offered for a second invoice. An open order is still to be billed here.
+  assert.deepEqual([jobs.add[0].noInvoiceReason, D.book('repairs', [{ plate: 'ZZ-Y 5', complaint: 'x', status: 'fertig' }], [], cars, make, '').add[0].noInvoiceReason], ['earlier', undefined]);
   assert.equal(D.book('repairs', [{ plate: 'ZZ-Y 5', date: '01.02.2026', complaint: 'Oelwechsel' }], jobs.add, cars, make, '').skip, 1);
   const buys = D.book('purchases', [{ supplier: 'Teile A', invoiceNo: 'G1', gross: '-119,00', tax: '-19,00', date: '01.02.26' }, { supplier: 'Teile A', invoiceNo: 'R1', gross: '10', items: 'Filter', date: '01.02.26' }, { supplier: 'Teile A', invoiceNo: 'R1', gross: '10', items: 'Kerze', date: '01.02.26' }], [], [], make, '');
   assert.deepEqual(buys.add.map((x) => [x.total_amount, x.subtotal, x.payment_status, x.notes]), [[-119, -100, 'paid', ''], [10, 10, 'pending', 'Filter, Kerze']]);

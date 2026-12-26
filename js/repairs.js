@@ -47,7 +47,13 @@ function repairStatusClass(st){
 function repairs(){
  if(session.repairId) return repairDesk(session.repairId);
  const rows=companyRows('repairs').slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
- const cards=rows.map(r=>`
+ // A year of orders is thousands of cards: 50 at a time, like every other list.
+ const size=typeof PAGE_SIZE==='number'?PAGE_SIZE:50, pages=Math.max(1,Math.ceil(rows.length/size));
+ window._tblPage=window._tblPage||{};
+ const page=window._tblPage.repairs=Math.min(window._tblPage.repairs||0,pages-1);
+ const pager=pages>1?`<div class="toolbar" style="margin-top:10px;justify-content:space-between"><span class="muted">${t('showing')} ${page*size+1}–${Math.min((page+1)*size,rows.length)} ${t('of')} ${rows.length}</span>
+  <div class="toolbar"><button class="btn small ghost" ${page<=0?'disabled':''} onclick="window._tblPage.repairs=${page-1};render()">${t('prev')}</button><span class="muted">${page+1} / ${pages}</span><button class="btn small ghost" ${page>=pages-1?'disabled':''} onclick="window._tblPage.repairs=${page+1};render()">${t('next')}</button></div></div>`:'';
+ const cards=rows.slice(page*size,(page+1)*size).map(r=>`
   <div class="repair-card" onclick="openRepairDesk('${r.id}')">
     <div class="row"><b>${esc(vehicleName(r.vehicleId))}</b><span class="status ${repairStatusClass(r.status)}">${esc(stLabel(r.status))}</span></div>
     <div class="muted">${esc(dLabel(r.complaint||r.description||'-'))}</div>
@@ -58,11 +64,12 @@ function repairs(){
  // settled and do not appear).
  const L_=window.WP&&WP.InvoiceLifecycle;
  const open_=L_?rows.filter(r=>L_.needsBilling(r, db.invoices)):[];
+ const openRow=r=>`<div class="row" style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:6px"><span>${esc(vehicleName(r.vehicleId))} · ${esc(dLabel(r.complaint||r.description||'-'))}${r.noInvoiceReason?' · '+t('nir'+r.noInvoiceReason.charAt(0).toUpperCase()+r.noInvoiceReason.slice(1)):''}</span>${canEdit()?`<button class="btn small ok" onclick="event.stopPropagation();convertRepairToInvoice('${r.id}')">${t('toInvoice')}</button>`:''}</div>`;
  const followUp=open_.length?`<div class="card" style="border-left:4px solid #c2570c"><b>${t('deliveredNotBilled')} (${open_.length})</b>
-   ${open_.map(r=>`<div class="row" style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:6px"><span>${esc(vehicleName(r.vehicleId))} · ${esc(dLabel(r.complaint||r.description||'-'))}${r.noInvoiceReason?' · '+t('nir'+r.noInvoiceReason.charAt(0).toUpperCase()+r.noInvoiceReason.slice(1)):''}</span>${canEdit()?`<button class="btn small ok" onclick="event.stopPropagation();convertRepairToInvoice('${r.id}')">${t('toInvoice')}</button>`:''}</div>`).join('')}</div>`:'';
+   ${open_.slice(0,10).map(openRow).join('')}${open_.length>10?`<details><summary>+${open_.length-10}</summary>${open_.slice(10).map(openRow).join('')}</details>`:''}</div>`:'';
  $('#content').innerHTML=head(t('repairOrders'),`<div class="toolbar"><button class="btn ok" id="scanSchein">📷 ${t('scanSchein')}</button>${canEdit()?`<button class="btn primary" id="add">${t('manualOrder')}</button>`:''}</div>`)+followUp+
  // Fix (audit 2026-11-08): repair orders had no print/PDF/share at all.
- listShareBar('repairs')+cards+
+ listShareBar('repairs')+cards+pager+
  `<div class="bottom-action"><button class="btn ok" id="scanSchein2">📷 ${t('scanScheinOpen')}</button></div>`;
  // Correctness fix (audit 2026-11-08): this used to be `onclick=repairModal`
  // -- a bare function reference, so the click Event itself got passed in as

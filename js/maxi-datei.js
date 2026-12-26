@@ -427,7 +427,7 @@
         else if (!v) out.lost.push(s(r.plate));
         else {
           const status = (STATUS.find(([re]) => re.test(s(r.status))) || [0, 'intake'])[1], k = date ? 'd' + key(v.id, said, date) : 'o' + key(v.id, said), hours = amount(r.hours);
-          if (once(k)) put(make('r', { vehicleId: v.id, complaint: said, description: [work, r.orderNo && 'Alte Auftragsnr. ' + s(r.orderNo)].filter(Boolean).join(' · '), jobs: [], parts: [], tech: s(r.tech), hours: hours > 0 ? hours : 1, status, km: number(r.km), fuel: 'half', photos: [], date: date || today }), k);
+          if (once(k)) put(make('r', { vehicleId: v.id, complaint: said, description: [work, r.orderNo && 'Alte Auftragsnr. ' + s(r.orderNo)].filter(Boolean).join(' · '), jobs: [], parts: [], tech: s(r.tech), hours: hours > 0 ? hours : 1, status, ...(status === 'delivered' ? { noInvoiceReason: 'earlier' } : {}), km: number(r.km), fuel: 'half', photos: [], date: date || today }), k);
         }
       } else if (type === 'invoices') {
         const no = s(r.invNo), date = iso(r.date), rate = r.rate !== undefined && amount(r.rate) !== null ? percent(r.rate) : null, lines = positions(r.lines);
