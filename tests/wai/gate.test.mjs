@@ -674,3 +674,37 @@ test('Maxi: a free question goes to the assistant, a short command stays a searc
   assert.equal(tool('Zeig mir bitte alle Daten vom Kunden Max Muster an'), 'customer_find');
   assert.equal(tool('Mein Auto hat P0171 und ruckelt beim Beschleunigen im dritten Gang'), 'diagnose');
 });
+
+test('drawn during a second read of the same package: drawn again, the button comes back (26.12.2026)', async () => {
+  const w = world();
+  w.rows.a = { data: [{ features: ['customers'] }], error: null };
+  w.ctx.supabaseClient.rpc = () => Promise.resolve({ data: { open: true, staff: false }, error: null });
+  assert.equal(await w.ctx.WP.Features.load(), true);
+  assert.equal(w.can(), true);
+  assert.equal(await w.ctx.WP.Features.load(), false, 'nothing drawn meanwhile: no second drawing');
+  const again = w.ctx.WP.Features.load();
+  assert.equal(w.can(), false, 'hidden while the read is running');
+  assert.equal(await again, true, 'drawn again');
+  assert.equal(w.can(), true);
+  assert.equal(await w.ctx.WP.Features.load(), false);
+});
+
+test('a package opened meanwhile appears when the user comes back to the program', async () => {
+  const w = world(), seen = [];
+  const ctx = w.ctx;
+  let open = false, drawn = 0;
+  ctx.document = { visibilityState: 'visible', addEventListener: (type, f) => type === 'visibilitychange' && seen.push(f) };
+  vm.runInContext(read('js/workshop-features.js'), ctx);
+  ctx.render = () => drawn++;
+  w.rows.a = { data: [{ features: ['customers'] }], error: null };
+  ctx.supabaseClient.rpc = () => Promise.resolve({ data: { open, staff: false }, error: null });
+  await ctx.WP.Features.load();
+  assert.equal(w.can(), false);
+  open = true;
+  seen.at(-1)();
+  for (let i = 0; i < 5; i++) await w.settle();
+  assert.deepEqual([w.can(), drawn], [true, 1]);
+  const n = w.reads.length;
+  seen.at(-1)();
+  assert.equal(w.reads.length, n, 'nothing is asked again while Maxi is there');
+});
