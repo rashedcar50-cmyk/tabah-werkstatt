@@ -35,7 +35,7 @@ const clean = (v: unknown, max: number) =>
 // Program sections the owner can choose per workshop (owner 20.12.2026; same keys as js/workshop-features.js).
 // Start page, help, settings and Teiltool are always there and are not stored.
 const FEATURES = ['customers', 'vehicles', 'repairs', 'appointments', 'estimates', 'invoices', 'purchases', 'important',
-  'inventory', 'employees', 'expenses', 'taxbook', 'journal', 'cashbook', 'reports', 'integrations', 'audit'];
+  'inventory', 'tyres', 'employees', 'expenses', 'taxbook', 'journal', 'cashbook', 'reports', 'integrations', 'audit'];
 // null = no choice (every section); otherwise the known keys, each once, in menu order.
 const features = (v: unknown): string[] | null => {
   if (v === null || v === undefined) return null;

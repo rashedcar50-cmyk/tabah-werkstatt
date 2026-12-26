@@ -542,6 +542,7 @@ async function loadInventoryFromCloud(pass){
     const mapped=data.map(r=>({
       id:'inv_cloud_'+r.id, cloudId:r.id, updatedAt:r.updated_at||'', companyId:r.company_id||session?.company?.id||'de',
       sku:r.sku||'', name:r.name||'', qty:Number(r.qty||0), buy:Number(r.buy||0), sell:Number(r.sell||0),
+      ...(r.manufacturer?{maker:r.manufacturer}:{}), ...(r.barcode?{ean:r.barcode}:{}), ...(r.storage_location?{loc:r.storage_location}:{}),
       ...(r.min_qty==null?{}:{minQty:Number(r.min_qty)})   // the minimum travels between devices (review 23.12.2026)
     })).filter(x=>x.name||x.sku);
     if(mapped.length){ repushLocalWinners(mergeByCompany('inventory', mapped), upsertInventoryCloud); return true; }
@@ -553,6 +554,8 @@ async function upsertInventoryCloud(item,bulk){
     const sb=window.supabaseClient; if(!sb || heldByImport(item,bulk)) return;
     const sent=captureSyncBase('inventory',item);
     const row={updated_at:syncTimestamp(),sku:item.sku||'',name:item.name||'',qty:Number(item.qty||0),buy:Number(item.buy||0),sell:Number(item.sell||0),company_id:item.companyId||session?.company?.id||'de'};
+    // Maker, barcode and place (owner 26.12.2026). Sent once they were ever known here, so that an old list never empties them.
+    for(const [k,col] of [['maker','manufacturer'],['ean','barcode'],['loc','storage_location']]) if(item[k]!==undefined) row[col]=item[k]||null;
     if(item.minQty!==undefined && item.minQty!==null && item.minQty!=='' && Number.isFinite(Number(item.minQty))) row.min_qty=Number(item.minQty);
     if(item.cloudId){
       // A stale price edit must not put back stock booked by another device.

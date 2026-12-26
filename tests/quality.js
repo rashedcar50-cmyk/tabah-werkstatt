@@ -228,7 +228,7 @@ module.exports=async function(assert, root){
   {
     const rp=read('js/repairs.js'), app=read('js/app.js');
     assert(/'إعادة تسجيل المخزون':'Lagerbuchung wiederholen'/.test(rp) && (rp.match(/لم يتأكد تسجيل المخزون/g)||[]).length===2 && !/toast\('Lagerbuchung/.test(rp), 'Q24: stock booking messages in Arabic');
-    assert(/table\(\[t\('skuCol'\),t\('colDesc'\)\|\|'Bezeichnung',t\('qty'\),t\('minQty'\)/.test(app), 'Q25: the stock list names the part, not "Name / Firma"');
+    assert(/table\(\[t\('skuCol'\),t\('colDesc'\)\|\|'Bezeichnung',[^\n]*?t\('qty'\),t\('minQty'\)/.test(app), 'Q25: the stock list names the part, not "Name / Firma"');
   }
 };
 

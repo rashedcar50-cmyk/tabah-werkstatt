@@ -19,7 +19,8 @@
     scanPurchaseDocument: { page: 'purchases' },
     purchaseManualModal: { page: 'purchases' },
     appointmentModal: { page: 'appointments' },
-    partModal: { page: 'inventory' },
+    partModal: { page: 'inventory', rec: 'inventory', at: 0 },
+    tyreModal: { page: 'tyres', rec: 'tyreSets', at: 0 },
     journalModal: { page: 'journal' },
     teamModal: { page: 'employees' },
   };

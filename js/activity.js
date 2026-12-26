@@ -98,7 +98,7 @@
   var ar = function(){ try{ return db.settings.uiLang === 'ar'; }catch(e){ return false; } };
   var T = function(de, a){ return ar() ? a : de; };
   var ENT = { customers:['Kunden','الزبائن'], vehicles:['Fahrzeuge','السيارات'], repairs:['Aufträge','أوامر الإصلاح'], appointments:['Termine','المواعيد'],
-    invoices:['Rechnungen','الفواتير'], invoice:['Rechnung','فاتورة'], purchases:['Einkauf','المشتريات'], inventory:['Lager','المخزون'], expenses:['Ausgaben','المصاريف'],
+    invoices:['Rechnungen','الفواتير'], invoice:['Rechnung','فاتورة'], purchases:['Einkauf','المشتريات'], inventory:['Lager','المخزون'], tyres:['Reifenlager','مستودع الإطارات'], expenses:['Ausgaben','المصاريف'],
     expense:['Ausgabe','مصروف'], cash_entries:['Kasse','الصندوق'], cash_closings:['Kassenabschluss','إقفال الصندوق'], cash:['Kasse','الصندوق'], workshop_profiles:['Werkstatt-Angaben','بيانات الورشة'],
     wp_employees:['Mitarbeiter','الموظفون'], wp_time_entries:['Arbeitszeit','ساعات العمل'], estimates:['Kostenvoranschläge','عروض الأسعار'], dashboard:['Startseite','الرئيسية'],
     settings:['Einstellungen','الإعدادات'], reports:['Berichte','التقارير'], employees:['Mitarbeiter','الموظفون'], taxbook:['Steuerbuchhaltung','المحاسبة الضريبية'],

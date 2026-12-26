@@ -60,9 +60,11 @@ function buildDocHTML(type, id){
   } else if(type === 'inventory'){
     title = t('listInventory');
     const rows = companyRows('inventory');
-    body = `<table><thead><tr><th>${t('skuCol')}</th><th>${t('name')}</th><th>${t('qty')}</th><th>${t('buy')}</th><th>${t('sell')}</th></tr></thead><tbody>` +
-      rows.map(x=>`<tr><td>${esc(x.sku||'')}</td><td>${esc(dLabel(x.name||''))}</td><td>${x.qty}</td><td>${money(x.buy)}</td><td>${money(x.sell)}</td></tr>`).join('') +
+    body = `<table><thead><tr><th>${t('skuCol')}</th><th>${t('name')}</th><th>${db.settings.uiLang==='ar'?'مكان الرف':'Lagerplatz'}</th><th>${t('qty')}</th><th>${t('buy')}</th><th>${t('sell')}</th></tr></thead><tbody>` +
+      rows.map(x=>`<tr><td>${esc(x.sku||'')}</td><td>${esc(dLabel(x.name||''))}</td><td>${esc(x.loc||'')}</td><td>${x.qty}</td><td>${money(x.buy)}</td><td>${money(x.sell)}</td></tr>`).join('') +
       `</tbody></table>`;
+  } else if(type === 'tyres'){
+    return WP.Tyres.paper(id);   // js/reifenlager.js
   } else if(type === 'repairs'){
     // Fix (audit 2026-11-08): repair orders had no print/PDF/share at all --
     // this type simply fell through to the generic "no data" branch below.

@@ -11,7 +11,7 @@
     ['customers','Kunden','العملاء'],['vehicles','Fahrzeuge','السيارات'],['repairs','Aufträge / Reparaturen','أوامر الإصلاح'],
     ['appointments','Termine','المواعيد'],['estimates','Kostenvoranschläge','عروض الأسعار'],['invoices','Rechnungen & Barverkauf','الفواتير والبيع النقدي'],
     ['purchases','Einkäufe','المشتريات'],['important','Wichtige Informationen (Archiv, Steuerberater)','معلومات مهمة (الأرشيف، المحاسب)'],
-    ['inventory','Lager & Ersatzteile','المخزون وقطع الغيار'],['employees','Mitarbeiter & Löhne','الموظفون والرواتب'],['expenses','Ausgaben','المصاريف'],
+    ['inventory','Lager & Ersatzteile','المخزون وقطع الغيار'],['tyres','Reifenlager','مستودع الإطارات'],['employees','Mitarbeiter & Löhne','الموظفون والرواتب'],['expenses','Ausgaben','المصاريف'],
     ['taxbook','Steuerbuchhaltung','المحاسبة الضريبية'],['journal','Journal','دفتر اليومية'],['cashbook','Kassenbuch','دفتر الصندوق'],
     ['reports','Berichte','التقارير'],['integrations','Schnittstellen','الربط مع برامج أخرى'],['audit','Protokoll','سجل العمليات']
   ];
