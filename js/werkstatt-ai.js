@@ -1668,6 +1668,11 @@
       const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [], other = {};
       let shopData = null;
       let hidden = '';
+      // "Read all files and enter everything" is an order, not a question: plain tables are then read here at once, and
+      // no remark of the service per file (it sees one file at a time and would say that the others are missing).
+      // A question or a restriction ("only the customers") goes to the service with every file.
+      const order = /سج[ًّ]*ل|حط|ضيف|[أا]ضف|نز[ّ]?ل|[أا]دخل|دخ[ّ]ل|استورد|احفظ|عب[ّ]?ي|ein(?:zu|ge)?trag|\btrag(?:e|en|t)?\b.*\bein\b|erfass|import|übernehm|anleg|speicher|aufnehm|\b(?:enter|save|add|register)\b|kaydet|ekle|sačuvaj|unesi|сохрани|внеси|zapisz|wprowad|guarda|registra/i.test(message || '') &&
+        !/[?؟]|\b(?:nur|ohne|nicht|kein\w*|only|except|without|not)\b|بس|ماعدا|ما عدا|بدون|لا ت/i.test(message);
       send.disabled = true;
       stop.hidden = false;
       if (!phone.active()) setState('thinking');
@@ -1686,7 +1691,7 @@
           }
           // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
           const maps = c.sheets?.map((x) => sheets.tableOf(x.rows));
-          if (maps?.length && maps.every((m) => m?.sure || m?.type === 'invoices') && !message) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
+          if (maps?.length && maps.every((m) => m?.sure || m?.type === 'invoices') && (!message || order)) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
           got ||= await understand(c, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
           if (got?.problem) problem = got.problem;
           if (!problem && got?.kind === 'customers' && c.sheets && !got.tables.length && (c.sheets.reduce((n, x) => n + x.rows.length, 0) > 40 || !got.records.length)) {
@@ -1710,7 +1715,7 @@
           continue;
         }
         if (c.more) note(T('filePages'));
-        if (got.answer && (message || got.kind === 'other')) note(got.answer);
+        if (got.answer && (got.kind === 'other' || message && !order)) note(got.answer);
         if (got.kind === 'customers') {
           for (const t of got.tables) if (c.sheets?.[t.sheet]) (!t.type || t.type === 'customers' ? rows : other[t.type] ||= []).push(...sheets.take(c.sheets[t.sheet].rows, t));
           rows.push(...got.records);
@@ -1727,11 +1732,19 @@
         note(T('stepStop'));
         return true;
       }
+      // A data sheet of a vehicle that only comes with the list of the same message waits for that list (test workshop
+      // 26.12.2026: it was offered as a new vehicle although it stood in the list beside it).
+      const coming = rows.length ? sheets.plan(rows, { customers: [], vehicles: [] }, (kind, x) => ({ id: W.id(kind), companyId: company, ...x })).vehicles : [], waiting = [];
       for (const [got, f] of cars) {
+        const info = sheets.vehicle(got.vehicle), hit = sheets.find(info, live('vehicles'), message).length ? [] : sheets.find(info, coming, '');
+        if (hit.length === 1) {
+          waiting.push([got, f, hit[0].plate || hit[0].vin]);
+          continue;
+        }
         await carFile(got, f, message);
         if (!current()) return true;
       }
-      if (rows.length || Object.keys(other).length || shopData) await listCard(rows, other, shopData);
+      if (rows.length || Object.keys(other).length || shopData) await listCard(rows, other, shopData, waiting);
       // Papers with a way of their own: the program's reader and its form.
       for (const [kind, f] of later.slice(0, 1)) {
         paper = lastPaper = f;
@@ -1773,6 +1786,12 @@
         if (!mayCars()) return note(T('denied'));
         if (setting('maxiPractice') !== false) return note(T('filePractice'));
         b.disabled = true;
+        // It may have come into the program meanwhile (a list confirmed below, another device): never a second one.
+        const there = sheets.find(info, live('vehicles'), '');
+        if (there.length === 1) {
+          card.remove();
+          return saveCar(there[0].id, info, got, f);
+        }
         const kept = await call('uploadVehicleFile', f).catch(() => null);
         if (!current()) return;
         if (!kept) note(T('fileNotKept'));
@@ -1819,13 +1838,16 @@
       appointments: ['📅', 'Termine', 'مواعيد', 'appointments'], repairs: ['🔧', 'Aufträge', 'طلبات شغل', 'repairs'] };
     const SHOP = { name: 'workshopName', owner: 'workshopOwner', address: 'workshopAddress', phone: 'workshopPhone', email: 'workshopEmail', taxNo: 'workshopSteuerNr', vatId: 'workshopTaxId' };
     const L = (de, ar) => (lang === 'ar' ? ar : de);
-    async function listCard(rows, other = {}, shopData = null) {
+    async function listCard(rows, other = {}, shopData = null, waiting = []) {
       const make = (kind, x) => ({ id: W.id(kind), companyId: company, ...x, updatedAt: new Date().toISOString() });
       const plan = () => sheets.plan(rows, { customers: live('customers'), vehicles: live('vehicles') }, make);
       const p = plan(), n = (x) => ltr(x.toLocaleString('de-DE'));
       // Staff lives in the account only: who is there already is asked once.
       const staff = other.employees ? (await sb.from('wp_employees').select('name').eq('company_id', company).then((r) => r.data, () => null)) || [] : [];
       if (!current()) return;
+      const sheetsNow = async () => {
+        for (const [got, f] of waiting) if (current()) await carFile(got, f, '');
+      };
       const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
       const books = (cars) => Object.fromEntries(Object.keys(BOOKS).filter((k) => other[k]?.length).map((k) => [k, sheets.book(k, other[k], k === 'employees' ? staff : live(BOOKS[k][3]), cars, make, today)]));
       const b = books([...live('vehicles'), ...p.vehicles]);
@@ -1849,7 +1871,10 @@
       if (other.invoices?.length) bookLines.push('🧾 ' + n(other.invoices.length) + ' ' + L('alte Kundenrechnungen: werden noch nicht übernommen (kommen als Archiv zum Nachlesen, ohne neue Rechnungsnummern).', 'فواتير زبائن قديمة: لسا ما بتنزل (رح تنزل كأرشيف للقراءة، بدون أرقام فواتير جديدة).'));
       const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
       const some = Object.values(b).some((o) => o.add.length) || shopLines.length;
-      if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length && !some) return note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k)), ...bookLines].join('\n'));
+      if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length && !some) {
+        note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k)), ...bookLines].join('\n'));
+        return sheetsNow();
+      }
       const card = add(log, 'div', '', 'wai-confirm');
       add(card, 'strong', T('fileList'));
       // Into which workshop: a list for a test workshop must never land in the real one unnoticed.
@@ -1857,6 +1882,7 @@
       if (rows.length) add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
       for (const line of bookLines) add(card, 'div', line);
       if (shopLines.length) add(card, 'div', '🏠 ' + L('Daten der Werkstatt: ', 'بيانات الورشة: ') + shopLines.join(lang === 'ar' ? '، ' : ', '));
+      for (const [, f, name] of waiting) add(card, 'div', '📄 ' + ltr(f.name) + ' ← ' + L('kommt danach in das Fahrzeug ', 'بينزل بعدها جوّا السيارة ') + ltr(name));
       for (const [x, k] of warn) add(card, 'div', (/Bad|Odd|Loose/.test(k) ? '⚠ ' : '✓ ') + n(x) + ' ' + T(k));
       const box = add(card, 'div', '', 'wai-list');
       for (const c of p.customers.slice(0, 200)) {
@@ -1868,19 +1894,34 @@
       const test = setting('maxiPractice') !== false;
       add(card, 'small', T(test ? 'practiceOn' : 'practiceOff'));
       const yes = add(card, 'button', T('confirm'), 'btn primary'), no = add(card, 'button', T('cancel'), 'btn ghost');
+      // Practice is on in every new workshop: what was read must not be lost, one tap ends practice and enters it.
+      const real = test ? add(card, 'button', L('Probemodus ausschalten und eintragen', 'طفّي وضع التدريب واحفظ'), 'btn ghost') : null;
       const done = (text) => {
         yes.remove();
         no.remove();
+        real?.remove();
         note(text);
         phone.tell('The user tapped the card. On the screen: ' + text);
         memo.push('Maxi: ' + text);
       };
-      no.onclick = () => done(T('cancelled'));
-      yes.onclick = async () => {
+      no.onclick = () => {
+        done(T('cancelled'));
+        sheetsNow();
+      };
+      yes.onclick = () => {
         if (!current() || yes.disabled) return;
         yes.disabled = no.disabled = true;
         if (test !== (setting('maxiPractice') !== false)) return done(T('cardOld'));
         if (test) return done(T('filePractice'));
+        return enter();
+      };
+      if (real) real.onclick = () => {
+        if (!current() || yes.disabled) return;
+        for (const b of [yes, no, real]) b.remove(); // so that the change of mode does not end this card
+        if (setting('maxiPractice') !== false) practice.onclick();
+        return enter();
+      };
+      const enter = async () => {
         if (rows.length && (!mayCars() || roleCan('customers') !== true) || call('canEdit') !== true) return done(T('denied'));
         const now = plan(), at = new Date().toISOString(), changed = new Set(); // against what is there at this moment
         for (const [row, x] of now.fills) {
@@ -1937,7 +1978,7 @@
         done(T('fileSaved') + (rows.length ? ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars') : '') + (told.length ? ' · ' + told.join(' · ') : '') +
           (denied.length ? '\n⚠ ' + L('Nicht eingetragen (keine Berechtigung oder Fehler): ', 'ما نزلوا (ما في صلاحية أو صار خطأ): ') + denied.join(lang === 'ar' ? '، ' : ', ') : ''));
         if (beside) call('render');
-        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups]);
+        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups]).then(sheetsNow);
       };
     }
     // Four at a time, owners before their vehicles. What does not arrive now is sent by the usual sync later.
