@@ -367,6 +367,6 @@
       return out;
     };
   }
-  WP.DocSync = { run, soon, encode, decode, mark, merge, KINDS, SUMS };
+  WP.DocSync = { run, soon, encode, decode, mark, merge, KINDS, SUMS, PREFS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.DocSync;
 })(typeof window !== 'undefined' ? window : globalThis);

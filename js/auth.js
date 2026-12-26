@@ -18,6 +18,97 @@
  * supabase/rls-fix-proposal/provision-user.js for how an owner (using
  * their OWN service_role key, never this process's) assigns that.
  */
+/* One sign-in per tab (owner 26.12.2026 00:40: he signed in to a test workshop in one tab, and his other tab left his
+ * own account and opened the test workshop at its next reload -- "every page on its own").
+ * Until now the SDK kept the session once per browser, so every tab followed the account that signed in last.
+ * Now: a tab remembers WHO it is (sessionStorage: survives a reload, belongs to this tab alone). The session of a
+ * person is kept once per person on this device, so several tabs of the SAME person still share every refreshed
+ * token exactly as before (a refresh token is used once; two copies would end the session). A new tab, or the app
+ * opened again, continues with the account that signed in last on this device. Signing out ends that person's session
+ * here and never touches a tab of somebody else.
+ * The SDK tells other tabs about sign-ins through a channel named after its storage key; with one key per tab no tab
+ * is told about another account. Tabs of the same person need no message: each reads the shared session when it asks.
+ */
+(function(W){
+  const WP = W.WP = W.WP || {};
+  const TAB = 'tabahAuthTab', WHO = 'tabahAuthWho', LAST = 'tabahAuthLast', PER = 'tabahAuth:';
+  // Storage can be closed (private mode, blocked): then this page keeps the value itself, as the SDK would.
+  const box = (name) => {
+    const spare = new Map();
+    return {
+      get(k){ try{ const v = W[name].getItem(k); return v === null ? (spare.has(k) ? spare.get(k) : null) : v; }catch(e){ return spare.has(k) ? spare.get(k) : null; } },
+      set(k, v){ try{ W[name].setItem(k, v); spare.delete(k); }catch(e){ spare.set(k, v); } },
+      del(k){ spare.delete(k); try{ W[name].removeItem(k); }catch(e){} },
+    };
+  };
+  const tab = box('sessionStorage'), device = box('localStorage');
+  const parsed = (text) => { try{ const o = JSON.parse(text); return o && typeof o === 'object' ? o : null; }catch(e){ return null; } };
+  const idOf = (text) => { const id = parsed(text)?.user?.id; return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? id : ''; };
+  const until = (text) => Number(parsed(text)?.expires_at) || 0;
+  // Where versions before 1.90.0 kept the one session of the browser. A page of an old version may still write there.
+  function oldKey(){ try{ return 'sb-' + new URL(W.SUPABASE_URL).hostname.split('.')[0] + '-auth-token'; }catch(e){ return ''; } }
+  function old(){ const k = oldKey(), v = k ? device.get(k) : null; return v && idOf(v) ? v : null; }
+  function key(){
+    let k = tab.get(TAB);
+    if(!k){ k = 'sb-tab-' + Array.from(W.crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join(''); tab.set(TAB, k); }
+    return k;
+  }
+  // The session of one person on this device; the newer one when an old page has refreshed it meanwhile.
+  function sessionOf(id){
+    const mine = device.get(PER + id), before = old();
+    if(before && idOf(before) === id && until(before) > until(mine)){ device.set(PER + id, before); return before; }
+    return mine;
+  }
+  // Every tab shows the others whose account it has open (a shared lock, gone when the tab closes), so signing out
+  // can ask "only this tab or all of them" when the same person works in another tab.
+  let held = '', free = null;
+  function hold(id){
+    if(held === id) return;
+    if(free){ free(); free = null; }
+    held = id;
+    if(!id || !W.navigator?.locks?.request) return;
+    try{
+      W.navigator.locks.request('tabah-who:' + id, { mode: 'shared' }, () => new Promise((done) => { if(held === id) free = done; else done(); })).catch(() => {});
+    }catch(e){}
+  }
+  async function others(){
+    const id = who();
+    if(!id || !W.navigator?.locks?.query) return 0;
+    try{ return Math.max(0, ((await W.navigator.locks.query()).held || []).filter((l) => l.name === 'tabah-who:' + id).length - 1); }catch(e){ return 0; }
+  }
+  // Who this tab is: '' = signed out here. A tab that never had an account takes the one that signed in last.
+  function who(){
+    const mine = tab.get(WHO);
+    if(mine !== null){ hold(mine); return mine; }
+    const last = device.get(LAST) || idOf(old());
+    if(!last || !sessionOf(last)) return '';
+    tab.set(WHO, last); hold(last);
+    return last;
+  }
+  // This tab alone leaves its account: the session stays for the other tabs of the same person.
+  function leave(){ tab.set(WHO, ''); hold(''); }
+  const storage = {
+    getItem(k){ if(k !== key()) return tab.get(k); const id = who(); return id ? sessionOf(id) : null; },
+    setItem(k, v){
+      if(k !== key()) return tab.set(k, v);
+      const id = idOf(v);
+      if(!id) return;
+      device.set(PER + id, v); device.set(LAST, id); tab.set(WHO, id); hold(id);
+    },
+    removeItem(k){
+      if(k !== key()) return tab.del(k);
+      const id = who();
+      if(id){
+        device.del(PER + id);
+        if(device.get(LAST) === id) device.del(LAST);
+        if(idOf(old()) === id) device.del(oldKey());
+      }
+      tab.set(WHO, ''); hold('');
+    },
+  };
+  WP.AuthTab = { storage, who, others, leave, options: () => ({ auth: { storage, storageKey: key() } }) };
+})(window);
+
 (function(W){
   function client(){ return window.supabaseClient || null; }
   function cloudAuthAvailable(){ return !!client(); }
