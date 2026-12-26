@@ -321,7 +321,7 @@
         if (net === null) net = tax !== null ? Math.round((total - tax) * 100) / 100 : rate !== null ? Math.round(total / (1 + rate / 100) * 100) / 100 : total;
         tax = Math.round((total - net) * 100) / 100;
         const cash = /^bar|cash|نقد/i.test(s(r.method)), no = s(r.receiptNo);
-        const known = have.some((e) => s(e.date).slice(0, 10) === date && Math.abs(Number(e.total_amount ?? e.amount) - total) < 0.005 && (no ? s(e.receipt_number) === no : plain(e.note) === plain(note)));
+        const known = have.some((e) => s(e.date).slice(0, 10) === date && Math.abs(Number(e.total_amount ?? e.amount) - total) < 0.005 && (no ? s(e.receipt_number) === no : plain(s(e.note).replace(/ \(bar bezahlt\)$/, '')) === plain(note)));
         if (once(key(date, total, no || note), known)) {
           // Cash paid long ago is not booked into the signed cash book of today: the way of payment stays open and is named.
           out.add.push(make('x', { date, note: note + (cash ? ' (bar bezahlt)' : ''), category: (CATS.find(([re]) => re.test(s(r.category))) || (s(r.category) ? [0, s(r.category)] : CATS.find(([re]) => re.test(note)) || [0, 'Sonstiges']))[1], supplier_name: s(r.payee), receipt_number: no,
