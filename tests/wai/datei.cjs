@@ -340,7 +340,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.deepEqual(await page.evaluate(() => { const old = db.repairs, car = db.vehicles[0].id;
         db.repairs = Array.from({ length: 120 }, (_, i) => ({ id: 'alt' + i, companyId: session.company.id, vehicleId: car, complaint: 'x', date: '2026-01-01', status: 'delivered', ...(i < 105 ? { noInvoiceReason: 'earlier' } : {}) }));
         save(); session.repairId = null; goPage('repairs'); const c = document.querySelector('#content'), out = [c.querySelectorAll('.repair-card').length, c.querySelectorAll('details').length, c.innerText.includes('(15)')];
-        window._tblPage.repairs = 2; render(); out.push(document.querySelectorAll('#content .repair-card').length); db.repairs = old; save(); goPage('werkstattai'); return out; }), [50, 1, true, 20]);
+        globalThis._tblPage.repairs = 2; render(); out.push(document.querySelectorAll('#content .repair-card').length); db.repairs = old; save(); goPage('werkstattai'); return out; }), [50, 1, true, 20]);
       await page.waitForFunction(() => document.querySelector('.wai'));
       await page.waitForTimeout(400);
 
