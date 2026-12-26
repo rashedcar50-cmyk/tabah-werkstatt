@@ -302,3 +302,9 @@ test('tyre lists: a set for every line, four depths in one cell, linked by plate
   assert.deepEqual([again.add.length, [...again.fill]], [1, [[here, { loc: 'A1-1, C9', ean: '400' }]]]);
   assert.deepEqual([here.qty, here.loc], [9, undefined]);
 });
+
+test('a table stays a table when the lines leave out their last empty cells; a letter with commas is none', async () => {
+  const lines = ['Artikelnummer;Bezeichnung;Bestand;EK;VK;Suchbegriff', 'A1;Filter;1;2;3', 'A2;Kerze;1;2;3', 'A3;Lampe;1;2;3;x'];
+  assert.equal((await D.open(new File([lines.join('\n')], 'l.csv'))).sheets?.[0].rows.length, 4);
+  assert.ok(!(await D.open(new File(['Hallo Herr Probe,\nder Wagen, der Motor, die Bremse, alles fertig.\nGruss, Eva'], 'b.txt'))).sheets);
+});

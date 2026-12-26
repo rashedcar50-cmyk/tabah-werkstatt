@@ -160,7 +160,10 @@
     const rows = k === 'xml' || k === 'vcf' || k === 'json' ? null : csv(text);
     // Text with a comma here and there is no table: most lines must have the same number of cells.
     const wide = rows && rows[0].length, even = rows && rows.length > 1 && rows.filter((r) => r.length === wide).length > rows.length * 0.7;
-    return even ? { sheets: [{ name: '', rows }] } : { text, lines: text.split(/\r?\n/) };
+    // Many programs leave out the empty cells at the end of a line, or the headings have one column more than the lines.
+    const count = new Map(), usual = rows && [...rows.reduce((m, r) => m.set(r.length, (m.get(r.length) || 0) + 1), count)].sort((x, y) => y[1] - x[1])[0];
+    const table = even || usual && rows.length > 2 && usual[0] >= 4 && Math.abs(usual[0] - wide) < 3 && rows.filter((r) => Math.abs(r.length - usual[0]) < 3).length > rows.length * 0.7;
+    return table ? { sheets: [{ name: '', rows }] } : { text, lines: text.split(/\r?\n/) };
   }
 
   // ---- which column is what ----
