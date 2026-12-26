@@ -165,10 +165,10 @@
 
   // ---- which column is what ----
   const HEADS = {
-    number: 'kundennummer kundennr kdnr kundenid kunde nr knr customerid customernumber customerno debitor debitornr debitorennummer', salutation: 'anrede salutation',
-    first: 'vorname firstname', last: 'nachname familienname lastname surname', name: 'name kunde kundenname halter besitzer fullname customername customer ansprechpartner الاسم اسم الزبون العميل', company: 'firma firmenname company name1 companyname الشركة',
+    number: 'kundennummer kundennr kdnr halternr halternummer besitzernr kundenid kunde nr knr customerid customernumber customerno debitor debitornr debitorennummer', salutation: 'anrede salutation',
+    first: 'vorname firstname', last: 'nachname familienname lastname surname namefirma firmaname nachnamefirma firmanachname', name: 'name kunde kundenname halter besitzer fullname customername customer ansprechpartner الاسم اسم الزبون العميل', company: 'firma firmenname company name1 companyname الشركة',
     street: 'strasse str strassehausnummer strassehausnr strasseundhausnummer strassenr street الشارع', zip: 'plz postleitzahl zip zipcode postcode', city: 'ort stadt wohnort city town المدينة', address: 'adresse anschrift address العنوان',
-    phone: 'telefon tel telefonnummer telefon1 telefonprivat festnetz phone rufnummer الهاتف', mobile: 'mobil handy mobiltelefon mobilnummer mobile telefon2 handynummer الجوال', email: 'email emailadresse mail الايميل', taxId: 'ustid ustidnr umsatzsteuerid steuernummer vatid taxid', country: 'land country staat',
+    phone: 'telefon tel telefonnummer telefon1 telefonprivat telprivat telgeschaftlich festnetz phone rufnummer الهاتف', mobile: 'mobil handy mobiltelefon mobilnummer mobile telefon2 handynummer الجوال', email: 'email emailadresse mail الايميل', taxId: 'ustid ustidnr umsatzsteuerid steuernummer vatid taxid', country: 'land country staat',
     plate: 'kennzeichen amtlkennzeichen amtlicheskennzeichen kfzkennzeichen plate licenseplate licenceplate registration رقماللوحة اللوحة', vin: 'fin vin fahrgestellnummer fahrgestellnr fahrzeugidentnummer fahrzeugidentifizierungsnummer fahrzeugidentifikationsnummer fgstnr fahrgestnr fgnr chassis chassisnumber رقمالشاسيه',
     make: 'marke hersteller fabrikat make brand manufacturer الماركة', model: 'modell typ fahrzeugtyp fahrzeugmodell model الموديل', year: 'baujahr bj year modelljahr سنةالصنع', firstReg: 'erstzulassung ez erstzul datumerstzulassung firstregistration', hsn: 'hsn herstellerschluessel herstellerschlussel zu21 schluesselzu2 schlusselnrzu2', tsn: 'tsn typschluessel typschlussel zu22 schluesselzu3 schlusselnrzu3',
     engine: 'motorcode motorkennbuchstabe mkb motor enginecode', kw: 'kw leistungkw leistung', hp: 'ps hp leistungps', ccm: 'hubraum ccm hubraumccm displacement', fuel: 'kraftstoff kraftstoffart treibstoff fuel fueltype', km: 'km kmstand kilometerstand laufleistung kilometer mileage', hu: 'hu tuv tuev hubis nachstehu naechstehu hautermin tuvbis tuevbis', paint: 'farbe farbcode lack lackcode color colour اللون', gearbox: 'getriebe getriebecode gkb gearbox',
@@ -188,13 +188,21 @@
         if (field && !seen.has(field)) {
           seen.add(field);
           fields.push({ column, field });
-        } else if (key && !NONE.has(key)) left.push(cell);
+        } else if (key && !NONE.has(key) && !SPARE.has(key)) left.push(cell);
       });
       const names = fields.map((f) => f.field);
       if (fields.length >= 2 && (who(names) || what(names))) return { head, fields, left, sure: !left.length };
     }
     return null;
   }
+  // What the service says about a table and what the headings say themselves: a plain heading counts (the service named
+  // one column differently on every reading), the service decides the others. No field and no column twice.
+  const agree = (told, own) => {
+    if (!own || own.type !== (told.type || 'customers') || own.head !== told.head) return told;
+    const fields = [...own.fields];
+    for (const f of told.fields) if (!fields.some((x) => x.column === f.column || x.field === f.field)) fields.push(f);
+    return { ...told, fields };
+  };
   // Headings without a field in the program: they are told, not left out in silence.
   const spare = (rows, map) => (map.head < 0 ? [] : (rows[map.head] || []).filter((cell, i) => plain(cell) && !map.fields.some((f) => f.column === i) && !/^(?:nr|id|lfdnr|lfd|pos|position|zeile)$/.test(plain(cell))));
   const take = (rows, map) =>
@@ -230,8 +238,8 @@
   // suppliers, stock, appointments, repair orders. Each kind of table is known by its headings. ----
   const KINDS = {
     employees: { need: (f) => f.includes('name') || f.includes('last'), any: ['salary', 'hourly', 'job', 'hireDate'], heads: {
-      empNo: 'personalnummer personalnr pnr mitarbeiternummer mitarbeiternr', name: 'name mitarbeiter mitarbeitername', first: 'vorname', last: 'nachname', job: 'tatigkeit position beruf funktion stelle', phone: 'telefon mobil handy tel', email: 'email mail',
-      hireDate: 'eintritt eintrittsdatum eingestelltam eingestellt beginn', salary: 'monatsgehalt gehalt bruttogehalt monatsgehaltbrutto monatslohn lohn bruttolohn', hourly: 'stundenlohn stundensatz', weekHours: 'wochenstunden stundenprowoche', active: 'aktiv' } },
+      empNo: 'personalnummer personalnr persnr pnr mitarbeiternummer mitarbeiternr', name: 'name mitarbeiter mitarbeiterin mitarbeitername', first: 'vorname', last: 'nachname', job: 'tatigkeit position beruf funktion stelle', phone: 'telefon mobil handy tel', email: 'email mail',
+      hireDate: 'eintritt eintrittsdatum eingestelltam eingestellt beginn', salary: 'monatsgehalt gehalt bruttogehalt monatsgehaltbrutto monatslohn lohn bruttolohn', hourly: 'stundenlohn stdlohn stundensatz', weekHours: 'wochenstunden stundenprowoche stdwoche stundenwoche', active: 'aktiv' } },
     purchases: { need: (f) => f.includes('supplier') && f.includes('invoiceNo'), any: ['gross', 'net'], heads: {
       supplier: 'lieferant lieferantenname kreditor', invoiceNo: 'rechnungsnummer rechnungsnr renr belegnummer', date: 'rechnungsdatum datum belegdatum', net: 'netto nettobetrag betragnetto', tax: 'ust mwst steuer ustbetrag', gross: 'brutto bruttobetrag betragbrutto betrag gesamt summe',
       rate: 'mwstsatz ustsatz steuersatz', status: 'status bezahlt zahlungsstatus', items: 'positionen artikel beschreibung bemerkung notiz text' } },
@@ -239,15 +247,17 @@
       date: 'datum belegdatum buchungsdatum', payee: 'empfanger zahlungsempfanger lieferant an firma', receiptNo: 'belegnummer belegnr beleg rechnungsnummer', note: 'beschreibung text verwendungszweck buchungstext bezeichnung', category: 'kategorie kostenart konto',
       gross: 'betragbrutto brutto bruttobetrag betrag summe gesamt', net: 'netto nettobetrag betragnetto', tax: 'ust mwst steuer ustbetrag', rate: 'ustsatz mwstsatz steuersatz', method: 'zahlungsart zahlart bezahltmit' } },
     stock: { need: (f) => f.includes('name') && f.includes('qty'), any: ['sku', 'buy', 'sell', 'minQty'], heads: {
-      sku: 'artikelnummer artnr artikelnr sku teilenummer teilenr', name: 'bezeichnung artikel artikelname name beschreibung', qty: 'bestand lagerbestand menge stuck anzahl', minQty: 'mindestbestand minbestand meldebestand', buy: 'einkaufspreis ek ekpreis einkauf', sell: 'verkaufspreis vk vkpreis verkauf preis' } },
+      sku: 'artikelnummer artnr artikelnr sku teilenummer teilenr', name: 'bezeichnung artikelbezeichnung artikel artikelname name beschreibung', qty: 'bestand lagerbestand menge stuck anzahl', minQty: 'mindestbestand minbestand meldebestand', buy: 'einkaufspreis ek eknetto einkaufspreisnetto ekpreis einkauf', sell: 'verkaufspreis vk vknetto verkaufspreisnetto vkpreis verkauf preis' } },
     appointments: { need: (f) => f.includes('date') && f.includes('time') && f.includes('plate'), any: ['date'], heads: {
-      date: 'datum tag termin', time: 'uhrzeit zeit', plate: 'kennzeichen', tech: 'mechaniker techniker mitarbeiter monteur', reason: 'grund anlass bemerkung arbeit notiz beschreibung' } },
+      date: 'datum tag termin', time: 'uhrzeit zeit beginn', plate: 'kennzeichen fahrzeug', tech: 'mechaniker techniker mitarbeiter monteur zustandig', reason: 'grund was anlass bemerkung arbeit notiz beschreibung' } },
     repairs: { need: (f) => f.includes('plate') && !f.includes('time'), any: ['complaint', 'work'], heads: {
-      plate: 'kennzeichen', km: 'kmstand km kilometerstand', complaint: 'beschwerde beschwerdedeskunden beanstandung kundenangabe fehler problem', work: 'geplantearbeit arbeit arbeiten durchgefuhrtearbeiten auftrag tatigkeit beschreibung', status: 'status auftragsstatus', date: 'datum auftragsdatum annahme annahmedatum', orderNo: 'auftragsnummer auftragsnr auftragnr', tech: 'mechaniker techniker monteur bearbeiter', hours: 'stunden arbeitsstunden arbeitszeit std' } },
+      plate: 'kennzeichen', km: 'kmstand km kilometerstand', complaint: 'beschwerde beschwerdedeskunden beanstandung kundenangabe fehler problem', work: 'geplantearbeit arbeit arbeiten durchgefuhrtearbeiten auftrag tatigkeit beschreibung', status: 'status auftragsstatus', date: 'datum auftragsdatum annahme annahmedatum', orderNo: 'auftragsnummer auftragsnr auftragnr', tech: 'mechaniker techniker monteur bearbeiter', hours: 'stunden arbeitsstunden arbeitszeit std awstd' } },
     invoices: { need: (f) => f.includes('invNo') && f.includes('date') && (f.includes('custNo') || f.includes('plate') || f.includes('customer')), any: ['gross', 'net', 'lines'], heads: {
       invNo: 'rechnungsnummer rechnungsnr renr rgnr belegnummer', date: 'rechnungsdatum datum belegdatum', custNo: 'kundennummer kundennr kdnr debitor debitornr', customer: 'kunde kundenname name rechnungsempfanger', plate: 'kennzeichen', gross: 'brutto bruttobetrag gesamt gesamtbetrag endbetrag summe betrag', net: 'netto nettobetrag nettosumme',
-      tax: 'mwst ust steuer mwstbetrag ustbetrag', rate: 'mwstsatz ustsatz steuersatz', status: 'status zahlungsstatus bezahlt', km: 'kmstand km kilometerstand', note: 'bemerkung notiz', lines: 'positionen leistungen leistung artikel text beschreibung' } },
+      tax: 'mwst ust steuer mwstbetrag ustbetrag mwsteur usteur', rate: 'mwstsatz ustsatz steuersatz', status: 'status zahlungsstatus bezahlt', km: 'kmstand km kilometerstand', note: 'bemerkung notiz', lines: 'positionen leistungen leistung artikel text beschreibung' } },
   };
+  // Common headings for which the program has no field: known, so no service has to look at them. They are told (spare).
+  const SPARE = new Set('lagerplatz lagerort regal fach ean gtin barcode matchcode suchbegriff sachbearbeiter dauer erstelltvon mandant filiale'.split(' '));
   const DICT = Object.fromEntries(Object.entries(KINDS).map(([type, k]) => {
     const words = new Map();
     for (const [field, list] of Object.entries(k.heads)) for (const w of list.split(' ')) if (!words.has(w)) words.set(w, field);
@@ -268,7 +278,7 @@
           if (field && !seen.has(field)) {
             seen.add(field);
             fields.push({ column, field });
-          } else if (key && !NONE.has(key)) left.push(cell);
+          } else if (key && !NONE.has(key) && !SPARE.has(key) && !(type === 'stock' && /^(?:hersteller|marke|lieferant)$/.test(key))) left.push(cell);
         });
         const names = fields.map((f) => f.field);
         if (fields.length < 3 || !k.need(names) || !k.any.some((a) => names.includes(a))) continue;
@@ -499,7 +509,16 @@
   const FIRM = /\b(?:gmbh|ug|ag|kg|ohg|e\.?k\.?|gbr|mbh|ltd|e\.?v\.?)(?![\p{L}])/iu, EMAIL = /^\S+@\S+\.\S+$/, LAND = { d: 'DE', deutschland: 'DE', germany: 'DE', osterreich: 'AT', austria: 'AT', schweiz: 'CH', polen: 'PL', niederlande: 'NL', danemark: 'DK', frankreich: 'FR', belgien: 'BE' };
   // "Müller, Hans" is Hans Müller.
   const turned = (v) => { const m = s(v).match(/^(\p{L}[\p{L}' -]*), (\p{L}[\p{L}'. -]*)$/u); return m && !FIRM.test(v) ? m[2] + ' ' + m[1] : v; };
-  function person(f) {
+  function person(row) {
+    const f = { ...row };
+    // One column for "name or company": whatever it was taken for, beside a first name it holds the last name (test of
+    // 26.12.2026: 549 customers came with their first name only).
+    if (s(f.first) && !s(f.last)) {
+      const n = s(f.name), c = s(f.company);
+      if (n && !FIRM.test(n)) f.last = plain(n).includes(plain(f.first)) ? (delete f.first, n) : n;
+      else if (n && !c) f.company = n;
+      else if (!n && c && !FIRM.test(c)) [f.last, f.company] = [c, ''];
+    }
     const human = caps(s([f.first, f.last].map((x) => caps(s(x))).filter(Boolean).join(' ') || turned(f.name))), firm = s(f.company), call = plain(f.salutation);
     const firmOnly = !firm && FIRM.test(human), company = firm || (firmOnly || call === 'firma' ? human : '');
     const address = s(f.address) || [s(f.street), [s(f.zip), s(f.city)].filter(Boolean).join(' ')].filter(Boolean).join(', '), land = s(f.country);
@@ -621,6 +640,6 @@
     const ident = { ...(b.ident || {}), ...Object.fromEntries(Object.entries(a.ident || {}).filter(([, x]) => s(x))) };
     return { ...b, ...a, ...(Object.keys(ident).length ? { ident } : {}), ...(files.length ? { files } : {}), ...(extra.length ? { extra } : {}) };
   }
-  WP.MaxiDatei = { KINDS, tableOf, book, amount, IDENT, kind, open, columns, take, spare, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
+  WP.MaxiDatei = { KINDS, tableOf, book, amount, IDENT, kind, open, columns, take, spare, agree, sample, parts, isList, vehicle, fill, find, plan, pl24, data, join, HEADS };
   if (typeof module !== 'undefined' && module.exports) module.exports = WP.MaxiDatei;
 })(typeof window !== 'undefined' ? window : globalThis);

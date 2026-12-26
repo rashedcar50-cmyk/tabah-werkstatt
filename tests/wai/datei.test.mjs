@@ -270,3 +270,17 @@ test('a year of a large workshop: orders with dates, credit notes, two shelves, 
   assert.equal(D.book('stock', many, first.add, [], make, '').skip, 8000);
   assert.ok(Date.now() - at < 3000);
 });
+
+test('a column for name or company never loses a part of the name, whatever the service calls it', () => {
+  let n = 0;
+  const make = (k, x) => ({ id: k + ++n, ...x }), rows = [['Nöhren', 'Carla', 'Frau'], ['Nordwind Logistik GmbH', '', 'Firma']];
+  for (const field of ['last', 'name', 'company']) {
+    const p = D.plan(rows.map(([a, first, salutation], i) => ({ number: 'D' + i, [field]: a, first, salutation })), { customers: [], vehicles: [] }, make);
+    assert.deepEqual(p.customers.map((c) => [c.name, c.type]), [['Carla Nöhren', 'person'], ['Nordwind Logistik GmbH', 'company']], field);
+  }
+  assert.equal(D.plan([{ name: 'Carla Nöhren', first: 'Carla' }], { customers: [], vehicles: [] }, make).customers[0].name, 'Carla Nöhren');
+  assert.equal(D.plan([{ company: 'Nordwind GmbH', first: 'Hans' }], { customers: [], vehicles: [] }, make).customers[0].companyName, 'Nordwind GmbH');
+  // The plain heading counts, the service fills in the rest.
+  const own = D.tableOf([['Kundennummer', 'Name', 'Vorname', 'Fon priv.']]);
+  assert.deepEqual(D.agree({ sheet: 0, head: 0, type: 'customers', fields: [{ column: 1, field: 'company' }, { column: 3, field: 'phone' }] }, own).fields.map((f) => f.column + f.field), ['0number', '1name', '2first', '3phone']);
+});

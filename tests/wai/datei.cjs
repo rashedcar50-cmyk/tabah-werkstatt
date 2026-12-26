@@ -308,7 +308,6 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         for (let i = 0; i < 1500; i++) stock.push(['ART' + i, 'Teil ' + i, i % 40, 3, '1.234,50', '2,00', 'R' + i].join(';'));
         stock.push('BAD;Teil schlecht;1;1;1;1;X', 'BAD2;Teil ohne Bestand;;1;1;1;X');
         pull([['kunden.csv', people.join('\n'), 'text/csv'], ['lager.csv', stock.join('\n'), 'text/csv'], ['re.csv', bills.join('\n'), 'text/csv']]);
-        script.push({ kind: 'customers', tables: [{ sheet: 0, head: 0, type: 'stock', fields: ['sku', 'name', 'qty', 'minQty', 'buy', 'sell'].map((field, column) => ({ column, field })) }] });
         return [db.customers.length, db.vehicles.length, (db.inventory || []).length, db.journal.length, db.invoices.length, document.querySelectorAll('.wai-confirm').length]; });
       await input.fill(lang === 'ar' ? 'سجّل كل شي' : 'Bitte eintragen');
       await send();
