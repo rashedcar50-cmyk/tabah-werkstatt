@@ -1712,6 +1712,7 @@
           if (maps?.length && maps.every((m) => m?.sure) && (!message || order)) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
           got ||= await understand(c, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
           if (got?.problem) problem = got.problem;
+          else if (maps && got?.tables) got.tables = got.tables.map((t) => sheets.agree(t, maps[t.sheet]));
           if (!problem && got?.kind === 'customers' && c.sheets && !got.tables.length && (c.sheets.reduce((n, x) => n + x.rows.length, 0) > 40 || !got.records.length)) {
             // It saw only the beginning and named no columns: single entries would leave the rest out. The headings that
             // the program knows help, else the whole table is read like a printed list.
