@@ -373,6 +373,7 @@ function vehicleModal(prefill={}){
    <div class="field vf-4"><label>${t('partsCat')}</label>
     <div class="vf-btns">
      <button type="button" class="btn small" id="partslinkBtn">PartsLink24</button>
+     ${prefill.id&&WP.OldInvoices?.button({vehicleId:prefill.id})||''}
      <button type="button" class="btn small" id="vehTeiltoolBtn" title="Teile für dieses Fahrzeug bei Teiltool24">🛒 Teiltool24</button>
     </div>
    </div>

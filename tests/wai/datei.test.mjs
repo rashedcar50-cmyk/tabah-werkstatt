@@ -231,3 +231,39 @@ test('the line that adds a table up is no entry, a payee with such a name is', (
   const rows = [['Datum', 'Empfänger', 'Beschreibung', 'Betrag'], ['01.10.2026', 'Halle', 'Miete', '100'], ['02.10.2026', 'Total Tankstelle', 'Diesel', '50'], ['', '', 'Summe', '150'], ['', 'Gesamt:', '', '150']];
   assert.deepEqual(D.take(rows, D.tableOf(rows)).map((x) => x.gross), ['100', '50']);
 });
+
+test('old invoices become an archive: own numbers, linked, nothing twice, minus and odd dates understood', () => {
+  let n = 0;
+  const make = (k, x) => ({ id: k + ++n, ...x });
+  const t = D.tableOf([['Rechnungsnr.', 'Rechnungsdatum', 'Kundennr.', 'Kunde', 'Kennzeichen', 'KM-Stand', 'Netto', 'MwSt', 'Brutto', 'Status', 'Leistungen']]);
+  assert.deepEqual([t.type, t.sure], ['invoices', true]);
+  const p = D.plan([{ number: 'K-10', name: 'Probe, Hans', plate: 'ZZ-A 1' }, { number: 'K-10', name: 'Eva Klein', phone: '040 9' }], { customers: [], vehicles: [] }, make);
+  assert.deepEqual([p.customers.map((c) => c.name), p.clash], [['Hans Probe', 'Eva Klein'], ['K-10']]);
+  const people = { customers: p.customers, numbers: p.numbers }, rows = [
+    { invNo: 'A-1', date: '3. März 2025', custNo: 'K-10', customer: 'Probe, Hans', plate: 'zz-a1', km: '120.000 km', gross: '1.190,00 €', net: '1.000,00', status: 'bezahlt', lines: '[{"text":"Bremse","menge":2,"preis":"500,00"}]' },
+    { invNo: 'A-1', date: '03.03.2025', gross: '1190', lines: 'Arbeitszeit' }, // a second line of the same paper
+    { invNo: 'A-1', date: '03.03.2025', gross: '50,00' },
+    { invNo: 'A-2', date: '2025-04-01', customer: 'Unbekannt', plate: 'XX-X 9', gross: '119,00-', status: 'Storno' },
+    { invNo: 'A-3', date: '31.02.2025', gross: '10' },
+  ];
+  const out = D.book('invoices', rows, [], p.vehicles, make, '2026-12-26', people), [a, b] = out.add;
+  assert.deepEqual([out.add.length, out.bad, out.why, out.differ], [2, 1, ['A-3 · 31.02.2025 · 10'], ['A-1']]);
+  assert.deepEqual([a.id, a.number, a.date, a.customerId, a.vehicleId, a.km, a.net, a.tax, a.gross, a.status, a.lines], ['oi_a1_2025-03-03', 'A-1', '2025-03-03', p.customers[0].id, p.vehicles[0].id, '120000', 1000, 190, 1190, 'paid', [{ text: 'Bremse', qty: 2, price: 500 }, { text: 'Arbeitszeit' }]]);
+  assert.deepEqual([b.gross, b.status, b.customerId, b.customerName, b.plate], [-119, 'storno', '', 'Unbekannt', 'XX-X 9']);
+  assert.equal(D.book('invoices', rows, out.add, p.vehicles, make, '', people).add.length, 0);
+});
+test('a year of a large workshop: orders with dates, credit notes, two shelves, faulty lines are named, fast enough', () => {
+  let n = 0;
+  const make = (k, x) => ({ id: k + ++n, ...x }), cars = Array.from({ length: 1000 }, (_, i) => ({ id: 'v' + i, plate: 'ZZ-Y ' + i }));
+  assert.deepEqual([D.amount('45,00-'), D.amount('(12,50)'), D.amount("1'234.50"), D.amount('1.234'), D.amount('−3,5')], [-45, -12.5, 1234.5, 1234, -3.5]);
+  const jobs = D.book('repairs', [{ orderNo: 'W-7', plate: 'ZZ-Y 5', date: '01.02.2026', complaint: 'Oelwechsel', status: 'abgeholt', tech: 'Ali', hours: '1,5' }, { plate: 'ZZ-Y 5', date: '01.08.2026', complaint: 'Oelwechsel', status: 'abgeholt' }], [], cars, make, '2026-12-26');
+  assert.deepEqual(jobs.add.map((r) => [r.date, r.tech, r.hours, r.status, r.description]), [['2026-02-01', 'Ali', 1.5, 'delivered', 'Alte Auftragsnr. W-7'], ['2026-08-01', '', 1, 'delivered', '']]);
+  assert.equal(D.book('repairs', [{ plate: 'ZZ-Y 5', date: '01.02.2026', complaint: 'Oelwechsel' }], jobs.add, cars, make, '').skip, 1);
+  const buys = D.book('purchases', [{ supplier: 'Teile A', invoiceNo: 'G1', gross: '-119,00', tax: '-19,00', date: '01.02.26' }, { supplier: 'Teile A', invoiceNo: 'R1', gross: '10', items: 'Filter', date: '01.02.26' }, { supplier: 'Teile A', invoiceNo: 'R1', gross: '10', items: 'Kerze', date: '01.02.26' }], [], [], make, '');
+  assert.deepEqual(buys.add.map((x) => [x.total_amount, x.subtotal, x.payment_status, x.notes]), [[-119, -100, 'paid', ''], [10, 10, 'pending', 'Filter, Kerze']]);
+  const shelf = D.book('stock', [{ sku: 'X1', name: 'Filter', qty: '4' }, { sku: 'X1', name: 'Filter', qty: '3' }, { sku: 'X2', name: 'Kerze', qty: '' }], [], [], make, '');
+  assert.deepEqual([shelf.add.length, shelf.add[0].qty, shelf.merged, shelf.why], [1, 7, 1, ['X2 · Kerze']]);
+  const many = Array.from({ length: 8000 }, (_, i) => ({ sku: 'S' + i, name: 'Teil ' + i, qty: '1' })), at = Date.now(), first = D.book('stock', many, [], [], make, '');
+  assert.equal(D.book('stock', many, first.add, [], make, '').skip, 8000);
+  assert.ok(Date.now() - at < 3000);
+});

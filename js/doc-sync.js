@@ -13,6 +13,8 @@
     articles: { roles: ['developer', 'manager', 'office'], key: 'katyCache', idOf: (r) => String(r.sku || '').toUpperCase(), cache: true },
     // The person's own settings: one document, built from the settings for the round and written back after it.
     prefs: { roles: null, key: '_prefs', idOf: (r) => r.id, own: true },
+    // Invoices of an earlier program (owner 26.12.2026): written once by the import, only read afterwards.
+    oldinv: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'oldInvoices', idOf: (r) => r.id, refs: true, frozen: true },
     // The losing side of a clash in the journal (review A3, C01): kept in the account, never only on one device.
     clash: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'docClashes', idOf: (r) => r.id },
   };
@@ -159,7 +161,7 @@
           for (const r of rows) {
             if (spec.own && r.id !== String(me)) continue;
             const here = local.get(r.id), enc = here && encode(kind, here), b = agreed(bases[r.id]), data = r.data || {}, there = mark(data);
-            const keepD = spec.cache ? undefined : data, rev = Number(r.rev) || 1;
+            const keepD = spec.cache || spec.frozen ? undefined : data, rev = Number(r.rev) || 1;
             const take = () => {
               Object.assign(here, decode(kind, data, cid));
               for (const k of Object.keys(here)) if (!(k in data) && !LOCAL.has(k)) delete here[k];
@@ -196,7 +198,8 @@
               // Both remembered the article: the later one counts.
               if ((Number(here.ts) || 0) >= (Number(data.ts) || 0)) bases[r.id] = { m: there, r: rev };
               else take();
-            } else if (!b && spec.own) take(); // a new device takes the settings of the account (B21)
+            } else if (spec.frozen) take();
+            else if (!b && spec.own) take(); // a new device takes the settings of the account (B21)
             else {
               const three = b?.d ? merge(b.d, enc, data, kind === 'estimates' && Array.isArray(enc.lines) && Array.isArray(data.lines) ? SUMS : []) : { out: data, clash: ['*'] };
               if (three.clash.length && spec.copy) {
@@ -257,7 +260,7 @@
           const m = mark(data);
           if (b && b.m === m) continue;
           out.push({ id, data, deleted: false, rev: b?.r || 0 });
-          sent.set(id, { m, d: spec.cache ? undefined : data });
+          sent.set(id, { m, d: spec.cache || spec.frozen ? undefined : data });
         }
         if (!spec.cache && !spec.own) {
           for (const [id, raw] of Object.entries(bases)) {
