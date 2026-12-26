@@ -22,7 +22,7 @@ function nav(){
   ['ttBelege', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'مستندات تايلتول 24':'Teiltool24-Belege'],
   ['important', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'معلومات مهمة':'Wichtige Informationen'],
   ['ttKatalog', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'كتالوج Teiltool':'Teiltool-Katalog'],
-  ['inventory', t('inventory')],['employees', t('employees')],['expenses', t('expenses')],
+  ['inventory', t('inventory')],['tyres', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'مستودع الإطارات':'Reifenlager'],['employees', t('employees')],['expenses', t('expenses')],
   ['taxbook', (typeof db!=='undefined'&&db.settings&&db.settings.uiLang==='ar')?'المحاسبة الضريبية':'Steuerbuchhaltung'],
   ['journal', t('journal')],['cashbook', 'Kassenbuch'],['reports', t('reports')],['integrations', t('integrations')],
   ...(WP.features?.werkstattAI===true ? [['werkstattai','Werkstatt AI']] : []),
@@ -73,7 +73,7 @@ function appLogo(){
 const NAV_ICONS={werkstattai:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',dashboard:'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',customers:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6',
  vehicles:'M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.500L19 16M4 16h16v3H4zM7.5 19v1.500M16.5 19v1.500',repairs:'M4 5h16v14H4zM4 10h16M9 5v14',
  appointments:'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',estimates:'M6 3h9l4 4v14H6zM9 12h7M9 16h4',invoices:'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
- purchases:'M3 4h2l2.5 11h10L20 7H6.5M9 19.500h.01M17 19.500h.01',inventory:'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',employees:'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-3.500 3-5 6.500-5s6.500 1.500 6.500 5M17 11a3 3 0 1 0-1-5.800M18 15c2.200.4 3.500 1.800 3.500 4.500',
+ purchases:'M3 4h2l2.5 11h10L20 7H6.5M9 19.500h.01M17 19.500h.01',inventory:'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',tyres:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v5M12 16v5M3 12h5M16 12h5',employees:'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-3.500 3-5 6.500-5s6.500 1.500 6.500 5M17 11a3 3 0 1 0-1-5.800M18 15c2.200.4 3.500 1.800 3.500 4.500',
  expenses:'M4 7h16v11H4zM4 11h16M8 15h3',taxbook:'M6 3h12v18H6zM9 7h6M9 11h2M13 11h2M9 15h2M13 15h2',ttBelege:'M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM9.5 8h5M9.5 12h5M9.5 16h3',important:'M4 6h6l2 2h8v11H4zM12 11v4M12 17h.01',journal:'M5 4h13v16H5zM9 4v16M12 9h3M12 13h3',cashbook:'M3 6h18v13H3zM3 10h18M7 15h3',reports:'M4 20V10M10 20V4M16 20v-7M21 20H3',
  integrations:'M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8',audit:'M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6zM9 12l2 2 4-4',help:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.400-1 1-1 1.700M12 17h.01',
  settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-2-3.500-2 .700-1.700-1L15 5h-4l-.300 2.200-1.700 1-2-.700L5 11l2 1v2l-2 1 2 3.500 2-.700 1.700 1L11 21h4l.300-2.200 1.700-1 2 .700 2-3.500-2-1z',
@@ -1273,18 +1273,52 @@ function confirmRowDelete(table,id){
   });
 }
 function inventory(){
- const rows=companyRows('inventory');
- const low=lowStock();
+ const L=(de,ar)=>db.settings.uiLang==='ar'?ar:de;
+ const low=lowStock(), f=(window._stock=window._stock||{q:'',low:false});
  $('#content').innerHTML=head(t('inventoryTitle'),`<button class="btn primary" id="add">${t('newPart')}</button>`)+
  listShareBar('inventory')+
  (low.length?`<div class="alert"><b>${t('underMin')}:</b> ${low.slice(0,12).map(x=>esc(dLabel(x.name))+' ('+x.qty+' / '+t('limit')+' '+ minStock(x)+')').join(' · ')}${low.length>12?' · +'+(low.length-12):''}</div>`:'')+
- table([t('skuCol'),t('colDesc')||'Bezeichnung',t('qty'),t('minQty'),t('buy'),t('sell'),t('status'),t('action')],rows.map(x=>{
-   const lowFlag=isLowStock(x);
-   return [esc(x.sku),esc(dLabel(x.name)),x.qty,minStock(x),money(x.buy),money(x.sell), lowFlag?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,rowDeleteButton('inventory',x)];
- }), 'inventory');
+ `<div class="toolbar"><input class="searchbox" id="stQ" value="${esc(f.q)}" placeholder="${esc(L('Nummer, Name, EAN, Hersteller, Lagerplatz','رقم، اسم، EAN، شركة، مكان الرف'))}"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="stLow" style="width:auto;min-height:0" ${f.low?'checked':''}>${L('Nur knapper Bestand','القليل بس')} (${low.length})</label></div><div id="stList"></div>`;
+ const draw=()=>{ $('#stList').innerHTML=stockTable(f); };
+ // A barcode scanner types the number and presses Enter: exactly one hit is opened.
+ $('#stQ').oninput=()=>{ f.q=$('#stQ').value; (window._tblPage=window._tblPage||{}).inventory=0; draw(); };
+ $('#stQ').onkeydown=e=>{ if(e.key!=='Enter') return; const hit=stockHits(f); if(hit.length===1 && canEdit()) partModal(hit[0]); };
+ $('#stLow').onchange=()=>{ f.low=$('#stLow').checked; (window._tblPage=window._tblPage||{}).inventory=0; draw(); };
  $('#add').onclick=()=>partModal();
+ draw();
 }
-function partModal(){ simpleModal(t('newPart'),[['sku',t('skuCol')],['name',t('colDesc')||'Bezeichnung'],['qty',t('qty'),'number'],['minQty',t('minQty'),'number'],['buy',t('buy'),'number'],['sell',t('sell'),'number']],o=>{o.companyId=session.company.id;o.id=id('i');o.qty=Number(o.qty||0);o.minQty=o.minQty===''?3:Math.max(0,Number(o.minQty)||0);o.buy=Number(o.buy||0);o.sell=Number(o.sell||0);db.inventory.push(o);save();upsertInventoryCloud(o);audit('inventory.create',o.name);render()}); }
+function stockHits(f){
+ // "Ölfilter A-12": every word must be found somewhere in the article.
+ const words=String(f.q||'').toLowerCase().split(/\s+/).filter(Boolean);
+ return companyRows('inventory').filter(x=>(!f.low||isLowStock(x)) && (!words.length || (h=>words.every(w=>h.includes(w)))([x.sku,x.name,dLabel(x.name),x.ean,x.maker,x.loc].join(' ').toLowerCase())));
+}
+function stockTable(f){
+ const L=(de,ar)=>db.settings.uiLang==='ar'?ar:de, rows=stockHits(f);
+ return table([t('skuCol'),t('colDesc')||'Bezeichnung',L('Lagerplatz','مكان الرف'),t('qty'),t('minQty'),t('buy'),t('sell'),t('status'),t('action')],rows.map(x=>{
+   const more=[x.maker,x.ean?'EAN '+x.ean:''].filter(Boolean).map(esc).join(' · ');
+   return [esc(x.sku),esc(dLabel(x.name))+(more?`<div class="muted">${more}</div>`:''),`<bdi dir="ltr"><b>${esc(x.loc||'–')}</b></bdi>`,x.qty,minStock(x),money(x.buy),money(x.sell), isLowStock(x)?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,
+    (canEdit()||session.user.role==='warehouse'?`<button class="btn small" data-part="${esc(x.id)}" onclick="partModal(companyRows('inventory').find(x=>x.id===this.dataset.part))">${t('edit')}</button>`:'')+rowDeleteButton('inventory',x)];
+ }), 'inventory');
+}
+function partModal(existing){
+ const L=(de,ar)=>db.settings.uiLang==='ar'?ar:de, x=existing&&existing.id?existing:null, v=x||{};
+ const f=(k,l,num,more='')=>`<div class="field"><label for="pt_${k}">${l}</label><input id="pt_${k}" value="${esc(v[k]===undefined||v[k]===null?'':num?String(v[k]).replace('.',','):v[k])}" ${num?'class="latnum" lang="de" inputmode="decimal"':''} ${more}></div>`;
+ const known=k=>[...new Set(companyRows('inventory').map(r=>String(r[k]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de',{numeric:true})).slice(0,500).map(r=>`<option value="${esc(r)}">`).join('');
+ modal(x?t('edit')+' · '+esc(x.sku||x.name):t('newPart'),`<div class="form-grid">${f('sku',t('skuCol'))}${f('name',t('colDesc')||'Bezeichnung')}${f('maker',L('Hersteller','الشركة الصانعة'),0,'list="ptMakers"')}${f('ean','EAN / Barcode',0,'dir="ltr" inputmode="numeric"')}
+  ${f('loc',L('Lagerplatz (Lager / Regal)','المكان (المستودع / الرف)'),0,'list="ptLocs" placeholder="A / 12"')}${f('qty',t('qty'),1)}${f('minQty',t('minQty'),1)}${f('buy',t('buy'),1)}${f('sell',t('sell'),1)}<datalist id="ptMakers">${known('maker')}</datalist><datalist id="ptLocs">${known('loc')}</datalist></div>`,()=>{
+  const text=k=>$('#pt_'+k).value.trim(), n=k=>{ const s=text(k); return s===''?null:Number(latNum(s)); };
+  const o={sku:text('sku'),name:text('name'),maker:text('maker'),ean:text('ean').replace(/\s/g,''),loc:text('loc')};
+  if(!o.name) return toast(L('Bezeichnung fehlt','ناقص الاسم'));
+  for(const k of ['qty','minQty','buy','sell']){ const z=n(k); if(z!==null && !(Number.isFinite(z)&&z>=0)) return toast(L('Zahl prüfen','راجع الرقم')+': '+text(k)); o[k]=z===null?(k==='minQty'?3:0):z; }
+  if(o.sku && companyRows('inventory').some(r=>r!==x && String(r.sku||'').toUpperCase()===o.sku.toUpperCase())) return toast(L('Diese Artikelnummer gibt es schon','رقم القطعة موجود من قبل'));
+  const row=x?companyRows('inventory').find(r=>r.id===x.id):{id:id('i'),companyId:session.company.id};
+  if(!row) return toast(t('deleted'));
+  Object.assign(row,o,{updatedAt:new Date().toISOString()});
+  if(!x) db.inventory.push(row);
+  closeModal(); save(); upsertInventoryCloud(row); audit(x?'inventory.update':'inventory.create',row.name); render();
+ });
+ WP.Fenster?.how?.('partModal',[x?{id:x.id}:null]);
+}
 function employees(){
  if(window.WP&&WP.Team) return WP.Team.page();   // cloud list and working hours (js/team.js)
  const rows=companyRows('employees');

@@ -1,0 +1,159 @@
+// Tyre storage (js/reifenlager.js) and the places of the stock (owner 26.12.2026): the real page, synthetic rows, no network.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '../..');
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/chromium' });
+  try {
+    for (const [lang, width] of [['de', 1200], ['ar', 390]]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+      const errors = [], shot = async (name) => process.env.SHOT && await page.screenshot({ path: process.env.SHOT + lang + '-' + name + '.png', fullPage: false });
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.setDefaultTimeout(15000);
+      await page.route('**/*', (r) => {
+        const url = new URL(r.request().url()), file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+        if (url.host !== 'app.invalid' || !file.startsWith(root) || !fs.existsSync(file) || url.pathname.endsWith('sw.js')) return r.abort();
+        return r.fulfill({ body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'text/plain' });
+      });
+      await page.goto('https://app.invalid/');
+      await page.waitForFunction(() => typeof globalThis.goPage === 'function' && globalThis.WP?.Tyres);
+      await page.evaluate((lang) => {
+        globalThis.printed = [];
+        globalThis.exportPrint = (type, id) => printed.push([id, buildDocHTML(type, id)]);
+        const company = db.companies[0], at = { companyId: company.id };
+        db.settings.uiLang = lang;
+        db.customers = [{ id: 'c1', ...at, kdNr: '7', name: 'Max Muster', phone: '0160 111', address: 'Weg 1' }, { id: 'c2', ...at, name: '<b id="evil">Eva</b>' }];
+        db.vehicles = [{ id: 'v1', ...at, customerId: 'c1', plate: 'HH-AB 123', make: 'VW', model: 'Golf' }, { id: 'v2', ...at, customerId: 'c2', plate: 'HH-CD 4' }];
+        db.inventory = [{ id: 'i1', ...at, sku: 'A1', name: 'Filter', qty: 5, buy: 1, sell: 2, ean: '4001', loc: 'A / 3' }, { id: 'i2', ...at, sku: 'B2', name: 'Kerze', qty: 0, buy: 1, sell: 2 }];
+        db.tyreSets = [];
+        session = { authId: 'u1', user: { id: 'u1', name: 'Test', email: 't@example.org', role: 'manager' }, company, page: 'tyres' };
+        render(true);
+      }, lang);
+      const root$ = page.locator('#modalRoot'), save = () => root$.locator('#msave').click();
+      // Warehouses: a letter, a number or a name; shelves in one go.
+      await page.locator('#tyHalls').click();
+      await page.fill('#tyhName', 'Halle Süd');
+      await page.fill('#tyhShelves', '1-3, Fenster');
+      await page.locator('#tyhAdd').click();
+      await page.fill('#tyhName', '7');
+      await page.fill('#tyhShelves', 'B');
+      await page.locator('#tyhAdd').click();
+      assert.deepEqual(await page.evaluate(() => WP.Tyres.plan().map((h) => [h.name, h.shelves.map((r) => r.name + ':' + r.cap).join()])), [['7', 'B:1'], ['Halle Süd', '1:1,2:1,3:1,Fenster:1']]);
+      assert.deepEqual(await page.evaluate(() => [WP.Tyres.spread('A1-A3'), WP.Tyres.spread('08-10'), WP.Tyres.spread('A, B')]), [['A1', 'A2', 'A3'], ['08', '09', '10'], ['A', 'B']]);
+      await page.evaluate(() => closeModal());
+      // A set: four boxes, copied from the first, the depth of each wheel its own, the rear in another size.
+      await page.locator('#tyNew').click();
+      await page.fill('#tyCar', 'hh ab123');
+      await page.locator('#tyCar').blur();
+      assert.equal(await page.inputValue('#tyCust'), '7 · Max Muster');
+      for (const [k, v] of [['#tyVLsize', '205/55 r16 91h'], ['#tyVLbrand', 'Testreif'], ['#tyVLprofile', 'Eis 3'], ['#tyVLdot', '2319'], ['#tyVLdepth', '6,5'], ['#tyVLnote', 'gut']]) await page.fill(k, v);
+      await page.locator('[data-ty-copy=VL]').click();
+      assert.deepEqual(await page.evaluate(() => ['tyHRsize', 'tyHRbrand', 'tyHRdot', 'tyHRdepth', 'tyHRnote'].map((k) => document.getElementById(k).value)), ['205/55 r16 91h', 'Testreif', '2319', '', '']);
+      for (const [k, v] of [['#tyVRdepth', '6'], ['#tyHLdepth', '3'], ['#tyHRdepth', '1.5'], ['#tyHLsize', '225/50 R16'], ['#tyHRsize', '225/50 R16'], ['#tyHall', 'Halle Süd'], ['#tyShelf', '2'], ['#tyNote', '20 Schrauben']]) await page.fill(k, v);
+      await page.selectOption('#tySeason', 'w');
+      await shot('form');
+      assert.deepEqual(await page.evaluate(() => { const y = (p) => document.getElementById('ty' + p + 'depth').getBoundingClientRect(); return [y('VL').x < y('VR').x, y('HL').y > y('VL').y, y('HL').x < y('HR').x, document.documentElement.scrollWidth <= innerWidth + 1]; }), [true, true, true, true], 'the boxes stand as on the car');
+      await save();
+      const set = () => page.evaluate(() => JSON.parse(JSON.stringify(db.tyreSets.find((x) => x.type === 'set'))));
+      const x = await set();
+      assert.deepEqual([x.number.slice(0, 3), x.vehicleId, x.customerId, x.plate, x.warehouse, x.shelf, x.status, x.wheels.map((w) => [w.pos, w.depth, w.size].join(' '))], ['RL-', 'v1', 'c1', 'HH-AB 123', 'Halle Süd', '2', 'in', ['VL 6.5 205/55 R16 91H', 'VR 6 205/55 R16 91H', 'HL 3 225/50 R16', 'HR 1.5 225/50 R16']]);
+      assert.match(await root$.innerText(), /1,6/, 'worn below the legal limit is said');
+      // The customer signs on the screen; a dot is no signature.
+      await root$.locator('#tvSign').click();
+      await page.locator('.ty-sign [data-k=ok]').click();
+      assert.equal(await page.locator('.ty-sign').count(), 1);
+      const pen = async () => { const b = await page.locator('.ty-sign canvas').boundingBox(); await page.mouse.move(b.x + 20, b.y + 60); await page.mouse.down(); for (let i = 1; i < 20; i++) await page.mouse.move(b.x + 20 + i * 9, b.y + 60 + (i % 2 ? 30 : -20)); await page.mouse.up(); };
+      await pen();
+      await shot('sign');
+      await page.locator('.ty-sign [data-k=ok]').click();
+      await page.waitForFunction(() => db.tyreSets.some((r) => r.signIn));
+      const g = (await set()).signIn;
+      assert.deepEqual([g.name, g.doc.wheels[3].depth, g.strokes[0].length > 20, JSON.stringify(g).length < 4000], ['Max Muster', 1.5, true, true]);
+      await shot('view');
+      // What was signed stays on the sheet, whatever is changed later; moving to another shelf is no change.
+      await root$.locator('#tvEdit').click();
+      await page.fill('#tyHRdepth', '7');
+      await page.fill('#tyShelf', '3');
+      await save();
+      assert.match(await root$.innerText(), lang === 'ar' ? /تعدّل بعد التوقيع/ : /Danach geändert/);
+      await root$.locator('#tvPrint').click();
+      const [, sheet] = await page.evaluate(() => printed.at(-1));
+      assert.match(sheet, /Einlagerungsschein[^]*Max Muster[^]*1,5 mm[^]*<path d="M\d[^]*elektronisch unterschrieben/);
+      assert.ok(!sheet.includes('7 mm'));
+      // The same car again: the data of last time are offered, the shelf that is taken is named.
+      await page.evaluate(() => { closeModal(); tyreModal(null, { vehicleId: 'v1' }); });
+      await page.locator('[data-last]').click();
+      assert.equal(await page.inputValue('#tyHLsize'), '225/50 R16');
+      await page.fill('#tyHall', 'Halle Süd');
+      await page.fill('#tyShelf', '3');
+      assert.match(await page.locator('#tyFull').innerText(), /HH-AB 123/);
+      await page.evaluate(() => closeModal());
+      // Another customer, with a name that tries to be markup.
+      await page.evaluate(() => tyreModal(null, { vehicleId: 'v2' }));
+      await page.fill('#tyVLsize', '195/65 R15');
+      await save();
+      await page.evaluate(() => { closeModal(); goPage('tyres'); });
+      assert.equal(await page.locator('#evil').count(), 0);
+      assert.equal(await page.locator('#tyList [data-tyre]').count(), 2);
+      await shot('list');
+      await page.fill('#tyQ', 'max mus');
+      assert.equal(await page.locator('#tyList [data-tyre]').count(), 1);
+      await page.fill('#tyQ', '');
+      await page.locator('[data-ty-tab=plan]').click();
+      assert.equal(await page.locator('.ty-shelf.full').count(), 2);
+      await shot('plan');
+      // Lists: all, and one customer alone.
+      const paper = await page.evaluate((id) => [WP.Tyres.paper(''), WP.Tyres.paper('customer:' + id), WP.Tyres.paper('label:' + id)], x.id);
+      assert.ok(paper[0].includes('HH-AB 123') && paper[0].includes('HH-CD 4') && !paper[0].includes('<b id="evil">'));
+      assert.ok(paper[1].includes('HH-AB 123') && !paper[1].includes('HH-CD 4'));
+      assert.equal(paper[2].split('Halle Süd / 3').length, 5);
+      // At the vehicle and the customer the place is shown. Handing out with a signature frees the shelf.
+      await page.evaluate(() => vehicleModal(db.vehicles[0]));
+      assert.match(await root$.locator('[data-tyres-of]').innerText(), /Halle Süd \/ 3/);
+      await page.evaluate(() => { closeModal(); goPage('customers'); });
+      await page.locator('#content [data-tyres-of]').first().click();
+      assert.equal(await page.locator('#tyList [data-tyre]').count(), 1);
+      await page.locator('[data-tyre-out]').click();
+      await page.locator('#toSign').click();
+      await pen();
+      await page.locator('.ty-sign [data-k=ok]').click();
+      await page.waitForFunction(() => db.tyreSets.some((r) => r.status === 'out' && r.signOut && r.outDate));
+      assert.match(await page.evaluate((id) => WP.Tyres.paper('out:' + id), x.id), /Abholschein[^]*heute erhalten[^]*<path/);
+      assert.equal(await page.evaluate(() => WP.Tyres.stored().length), 1);
+      // It travels with the numbers of the account, and a mechanic may, the bookkeeper may not.
+      assert.deepEqual(await page.evaluate(() => { db.vehicles[0].cloudId = 11; db.customers[0].cloudId = 12; const r = db.tyreSets.find((k) => k.status === 'out'), d = WP.DocSync.encode('tyres', r), back = WP.DocSync.decode('tyres', d, r.companyId), role = session.user.role, can = (k) => { session.user.role = k; return roleCan('tyres'); }, out = [d.vehicleCloud, d.customerCloud, 'vehicleId' in d, back.vehicleId, can('mechanic'), can('warehouse'), can('accountant')]; session.user.role = role; return out; }), ['11', '12', false, 'v1', true, true, false]);
+      // Stock: search by every field, one hit opens with Enter (barcode scanner), place and maker are changed there.
+      await page.evaluate(() => { closeModal(); goPage('inventory'); });
+      await page.fill('#stQ', 'a / 3 filt');
+      assert.equal(await page.locator('#stList [data-part]').count(), 1);
+      await page.fill('#stQ', '4001');
+      await page.press('#stQ', 'Enter');
+      await page.fill('#pt_loc', 'B / 9');
+      await page.fill('#pt_maker', 'Norka');
+      await page.fill('#pt_buy', '1,25');
+      await save();
+      assert.deepEqual(await page.evaluate(() => { const i = db.inventory[0]; return [i.loc, i.maker, i.buy, i.qty, i.ean, db.inventory.length]; }), ['B / 9', 'Norka', 1.25, 5, '4001', 2]);
+      await page.evaluate(() => partModal());
+      await page.fill('#pt_sku', 'a1');
+      await page.fill('#pt_name', 'x');
+      await save();
+      assert.equal(await page.evaluate(() => db.inventory.length), 2, 'an article number is there once');
+      await page.evaluate(() => closeModal());
+      await page.fill('#stQ', '');
+      await shot('stock');
+      await page.check('#stLow');
+      assert.equal(await page.locator('#stList [data-part]').count(), 1);
+      assert.deepEqual(errors, []);
+      console.log('reifen ' + lang + ' ' + width + ': OK');
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -284,3 +284,27 @@ test('a column for name or company never loses a part of the name, whatever the 
   const own = D.tableOf([['Kundennummer', 'Name', 'Vorname', 'Fon priv.']]);
   assert.deepEqual(D.agree({ sheet: 0, head: 0, type: 'customers', fields: [{ column: 1, field: 'company' }, { column: 3, field: 'phone' }] }, own).fields.map((f) => f.column + f.field), ['0number', '1name', '2first', '3phone']);
 });
+test('tyre lists: a set for every line, four depths in one cell, linked by plate; articles get their place, also later', () => {
+  let n = 0;
+  const make = (k, x) => ({ id: k + ++n, ...x }), cars = [{ id: 'v1', plate: 'ZZ-R 1', customerId: 'c1' }], people = { customers: [{ id: 'c1', name: 'Hans Probe', kdNr: 'K1' }] };
+  const head = ['Kennzeichen', 'Kunde', 'Reifenart', 'Marke', 'Größe', 'Profiltiefe', 'DOT', 'Halle', 'Regal', 'Eingelagert am'], t = D.tableOf([head]);
+  assert.deepEqual([t.type, t.sure], ['tyres', true]);
+  const rows = D.take([head, ['zz r1', '', 'Winter', 'Testreif', '205/55 r16', '6/6,5/5/5', '2319', 'A', '12', '02.04.2026'], ['XX-Y 9', 'Eva Klein', 'Sommerreifen', 'Testreif', '195/65 R15', '4', '2020', 'A', '13', ''], ['', '', 'Winter', '', '205/55 R16', '', '', 'B', '1', '']], t);
+  const out = D.book('tyres', rows, [], cars, make, '2026-12-26', people), [a, b] = out.add;
+  assert.deepEqual([out.add.length, out.bad], [2, 1]);
+  assert.deepEqual([a.vehicleId, a.customerId, a.customerName, a.plate, a.season, a.size, a.warehouse, a.shelf, a.date, a.wheels.map((w) => w.pos + w.depth).join(' ')], ['v1', 'c1', 'Hans Probe', 'ZZ-R 1', 'w', '205/55 R16', 'A', '12', '2026-04-02', 'VL6 VR6.5 HL5 HR5']);
+  assert.deepEqual([b.vehicleId, b.customerName, b.plate, b.season, b.wheels[3].depth, b.date], ['', 'Eva Klein', 'XX-Y 9', 's', 4, '2026-12-26']);
+  assert.equal(D.book('tyres', rows, out.add, cars, make, '', people).add.length, 0);
+  const shelf = [['Artikelnummer', 'Bezeichnung', 'Hersteller', 'Bestand', 'Lagerplatz', 'EAN'], ['X1', 'Filter', 'Norka', '4', 'A1-1', '400'], ['X1', 'Filter', '', '3', 'C9', ''], ['X2', 'Kerze', 'Norka', '1', 'B2', '']], s = D.tableOf(shelf), list = D.take(shelf, s);
+  assert.deepEqual([s.sure, D.spare(shelf, s)], [true, []]);
+  assert.deepEqual(D.book('stock', list, [], [], make, '').add.map((x) => [x.qty, x.loc, x.maker, x.ean]), [[7, 'A1-1, C9', 'Norka', '400'], [1, 'B2', 'Norka', undefined]]);
+  const here = { id: 'i1', sku: 'x1', name: 'Filter', qty: 9, maker: 'Eigene' }, again = D.book('stock', list, [here], [], make, '');
+  assert.deepEqual([again.add.length, [...again.fill]], [1, [[here, { loc: 'A1-1, C9', ean: '400' }]]]);
+  assert.deepEqual([here.qty, here.loc], [9, undefined]);
+});
+
+test('a table stays a table when the lines leave out their last empty cells; a letter with commas is none', async () => {
+  const lines = ['Artikelnummer;Bezeichnung;Bestand;EK;VK;Suchbegriff', 'A1;Filter;1;2;3', 'A2;Kerze;1;2;3', 'A3;Lampe;1;2;3;x'];
+  assert.equal((await D.open(new File([lines.join('\n')], 'l.csv'))).sheets?.[0].rows.length, 4);
+  assert.ok(!(await D.open(new File(['Hallo Herr Probe,\nder Wagen, der Motor, die Bremse, alles fertig.\nGruss, Eva'], 'b.txt'))).sheets);
+});

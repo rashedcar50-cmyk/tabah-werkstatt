@@ -402,8 +402,8 @@
       }
       case 'stock_find': {
         const q = String(a.query || '').toLowerCase();
-        const hits = rows('inventory').filter((i) => q && (String(i.name || '').toLowerCase().includes(q) || String(i.sku || '').toLowerCase().includes(q)));
-        return say(hits.length ? list(p, p.parts + ':', hits, (i) => '• ' + [i.sku, i.name, '× ' + Number(i.qty || 0)].filter(Boolean).join(' · ')) : p.none);
+        const hits = rows('inventory').filter((i) => q && (String(i.name || '').toLowerCase().includes(q) || String(i.sku || '').toLowerCase().includes(q) || String(i.ean || '') === q || String(i.maker || '').toLowerCase().includes(q)));
+        return say(hits.length ? list(p, p.parts + ':', hits, (i) => '• ' + [i.sku, i.name, '× ' + Number(i.qty || 0), i.loc && '📍 ' + i.loc].filter(Boolean).join(' · ')) : p.none);
       }
       case 'stock_low': {
         // A set minimum of 0 stays 0, only an empty one is 3.

@@ -660,3 +660,19 @@ html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!
 .file-body iframe{width:100%;height:100%;border:0;background:#fff}
 .file-body img{max-width:100%;height:auto}
 .file-body pre{width:100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+
+/* Tyre storage (js/reifenlager.js): four boxes as on the car, the plan of the shelves, the field to sign in */
+.ty-car{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ty-wheel{border:1px solid var(--line);border-radius:12px;padding:8px 12px 12px;margin:0;min-width:0;background:#fff;display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-content:start}
+.ty-wheel legend{padding:0 6px}.ty-wheel legend b{font-size:1.15rem}
+.ty-wheel .field{margin:0;min-width:0}.ty-wheel .field label{font-size:12px;margin:0}.ty-wheel input{min-width:0;width:100%;padding:8px 9px}
+.ty-wheel .btn{grid-column:1/-1}
+.ty-plan{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.ty-shelf{border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:#fff;display:flex;flex-direction:column;gap:5px;min-width:0}
+.ty-shelf.some{background:#eaf5ee}.ty-shelf.full{background:#f3e2c4}.ty-shelf.over{background:#f8d4d4}
+.ty-name{display:flex;justify-content:space-between;gap:6px}.ty-shelf .btn{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ty-sign .ask-box{width:min(760px,98vw)}
+.ty-sign canvas{display:block;width:100%;height:min(46vh,260px);background:#fff;border:2px dashed #8a97a8;border-radius:10px;touch-action:none;cursor:crosshair;margin-bottom:10px}
+@media(max-width:560px){.ty-wheel{grid-template-columns:1fr;padding:6px 8px 10px}.ty-car{gap:8px}}
+.ty-one{white-space:nowrap}
+#tyBody>.toolbar,#content>.toolbar:has(#stQ){margin-bottom:12px}

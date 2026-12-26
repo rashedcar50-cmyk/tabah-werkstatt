@@ -160,7 +160,10 @@
     const rows = k === 'xml' || k === 'vcf' || k === 'json' ? null : csv(text);
     // Text with a comma here and there is no table: most lines must have the same number of cells.
     const wide = rows && rows[0].length, even = rows && rows.length > 1 && rows.filter((r) => r.length === wide).length > rows.length * 0.7;
-    return even ? { sheets: [{ name: '', rows }] } : { text, lines: text.split(/\r?\n/) };
+    // Many programs leave out the empty cells at the end of a line, or the headings have one column more than the lines.
+    const count = new Map(), usual = rows && [...rows.reduce((m, r) => m.set(r.length, (m.get(r.length) || 0) + 1), count)].sort((x, y) => y[1] - x[1])[0];
+    const table = even || usual && rows.length > 2 && usual[0] >= 4 && Math.abs(usual[0] - wide) < 3 && rows.filter((r) => Math.abs(r.length - usual[0]) < 3).length > rows.length * 0.7;
+    return table ? { sheets: [{ name: '', rows }] } : { text, lines: text.split(/\r?\n/) };
   }
 
   // ---- which column is what ----
@@ -247,7 +250,11 @@
       date: 'datum belegdatum buchungsdatum', payee: 'empfanger zahlungsempfanger lieferant an firma', receiptNo: 'belegnummer belegnr beleg rechnungsnummer', note: 'beschreibung text verwendungszweck buchungstext bezeichnung', category: 'kategorie kostenart konto',
       gross: 'betragbrutto brutto bruttobetrag betrag summe gesamt', net: 'netto nettobetrag betragnetto', tax: 'ust mwst steuer ustbetrag', rate: 'ustsatz mwstsatz steuersatz', method: 'zahlungsart zahlart bezahltmit' } },
     stock: { need: (f) => f.includes('name') && f.includes('qty'), any: ['sku', 'buy', 'sell', 'minQty'], heads: {
-      sku: 'artikelnummer artnr artikelnr sku teilenummer teilenr', name: 'bezeichnung artikelbezeichnung artikel artikelname name beschreibung', qty: 'bestand lagerbestand menge stuck anzahl', minQty: 'mindestbestand minbestand meldebestand', buy: 'einkaufspreis ek eknetto einkaufspreisnetto ekpreis einkauf', sell: 'verkaufspreis vk vknetto verkaufspreisnetto vkpreis verkauf preis' } },
+      sku: 'artikelnummer artnr artikelnr sku teilenummer teilenr', name: 'bezeichnung artikelbezeichnung artikel artikelname name beschreibung', qty: 'bestand lagerbestand menge stuck anzahl', minQty: 'mindestbestand minbestand meldebestand', buy: 'einkaufspreis ek eknetto einkaufspreisnetto ekpreis einkauf', sell: 'verkaufspreis vk vknetto verkaufspreisnetto vkpreis verkauf preis',
+      maker: 'hersteller marke fabrikat', ean: 'ean gtin barcode strichcode', hall: 'lager halle lagerhalle', loc: 'lagerplatz lagerort regal fach platz' } },
+    tyres: { need: (f) => f.includes('size') && (f.includes('shelf') || f.includes('hall') || f.includes('season')), any: ['depth', 'depthVL', 'season', 'shelf', 'hall'], heads: {
+      plate: 'kennzeichen', custNo: 'kundennummer kundennr kdnr', customer: 'kunde kundenname name', season: 'reifenart saison art typ', brand: 'marke reifenmarke hersteller fabrikat', profile: 'profilname reifenmodell modell', size: 'reifengrosse grosse dimension reifendimension', depth: 'profiltiefe profil profilmm restprofil', depthVL: 'vl profilvl vornelinks', depthVR: 'vr profilvr vornerechts', depthHL: 'hl profilhl hintenlinks', depthHR: 'hr profilhr hintenrechts',
+      dot: 'dot dotnummer herstellungsjahr baujahr', rim: 'felge felgen felgenart', hall: 'lager halle lagerhalle', shelf: 'regal regalnr fach platz lagerplatz', date: 'datum eingelagertam einlagerungsdatum einlagerung seit', note: 'bemerkung notiz zustand' } },
     appointments: { need: (f) => f.includes('date') && f.includes('time') && f.includes('plate'), any: ['date'], heads: {
       date: 'datum tag termin', time: 'uhrzeit zeit beginn', plate: 'kennzeichen fahrzeug', tech: 'mechaniker techniker mitarbeiter monteur zustandig', reason: 'grund was anlass bemerkung arbeit notiz beschreibung' } },
     repairs: { need: (f) => f.includes('plate') && !f.includes('time'), any: ['complaint', 'work'], heads: {
@@ -257,7 +264,7 @@
       tax: 'mwst ust steuer mwstbetrag ustbetrag mwsteur usteur', rate: 'mwstsatz ustsatz steuersatz', status: 'status zahlungsstatus bezahlt', km: 'kmstand km kilometerstand', note: 'bemerkung notiz', lines: 'positionen leistungen leistung artikel text beschreibung' } },
   };
   // Common headings for which the program has no field: known, so no service has to look at them. They are told (spare).
-  const SPARE = new Set('lagerplatz lagerort regal fach ean gtin barcode matchcode suchbegriff sachbearbeiter dauer erstelltvon mandant filiale'.split(' '));
+  const SPARE = new Set('matchcode suchbegriff sachbearbeiter dauer erstelltvon mandant filiale'.split(' '));
   const DICT = Object.fromEntries(Object.entries(KINDS).map(([type, k]) => {
     const words = new Map();
     for (const [field, list] of Object.entries(k.heads)) for (const w of list.split(' ')) if (!words.has(w)) words.set(w, field);
@@ -278,7 +285,7 @@
           if (field && !seen.has(field)) {
             seen.add(field);
             fields.push({ column, field });
-          } else if (key && !NONE.has(key) && !SPARE.has(key) && !(type === 'stock' && /^(?:hersteller|marke|lieferant)$/.test(key))) left.push(cell);
+          } else if (key && !NONE.has(key) && !SPARE.has(key) && !(type === 'stock' && key === 'lieferant')) left.push(cell);
         });
         const names = fields.map((f) => f.field);
         if (fields.length < 3 || !k.need(names) || !k.any.some((a) => names.includes(a))) continue;
@@ -368,10 +375,15 @@
       appointments: (a) => [key(a.date, a.time, a.vehicleId)],
       repairs: (x) => [...(x.status !== 'delivered' ? ['o' + key(x.vehicleId, x.complaint)] : []), 'd' + key(x.vehicleId, x.complaint, day10(x.date))],
       invoices: (x) => [key(x.number, x.date)],
+      tyres: (x) => (x.type === 'lager' ? [] : [key(tight(x.plate) || x.customerName, x.season, x.size || x.wheels?.[0]?.size, x.warehouse, x.shelf)]),
     };
-    for (const x of have) for (const k of KEYS[type](x)) known.add(k);
+    const whose = new Map();
+    for (const x of have) for (const k of KEYS[type](x)) {
+      known.add(k);
+      if (!whose.has(k)) whose.set(k, x);
+    }
     const byNo = new Map(), byName = new Map();
-    if (type === 'invoices') {
+    if (type === 'invoices' || type === 'tyres') {
       for (const c of people?.customers || []) {
         if (s(c.kdNr)) byNo.set(s(c.kdNr), c);
         for (const n of new Set([c.name, c.companyName, c.contact].map(plain))) if (n) byName.set(n, byName.has(n) && byName.get(n) !== c ? null : c); // two of one name: none is guessed
@@ -418,14 +430,24 @@
         if (no && again(k, total, (first) => { if (items && !first.notes.includes(items)) first.notes = s(first.notes + (first.notes ? ', ' : '') + items).slice(0, 2000); }, no)) continue;
         if (once(k)) put(make('p', { supplier, invoice_number: no, date: date || today, total_amount: total, subtotal: net, tax_amount: tax, taxRate: [0, 7, 19].find((x) => Math.abs(net * x / 100 - tax) < 0.02), payment_status: total < 0 || PAID.test(s(r.status)) ? 'paid' : 'pending', notes: items, receipt_url: '', imported: true }), k);
       } else if (type === 'stock') {
-        const name = s(r.name), sku = s(r.sku), qty = amount(r.qty), k = sku ? 'b' + key(sku) : 'n' + key(name);
+        const name = s(r.name), sku = s(r.sku), qty = amount(r.qty), k = sku ? 'b' + key(sku) : 'n' + key(name), more = Object.fromEntries([['maker', s(r.maker)], ['ean', s(r.ean).replace(/\s/g, '')], ['loc', [s(r.hall), s(r.loc)].filter(Boolean).join(' / ')]].filter(([, v]) => v));
         if (!name || qty === null || qty < 0) bad(r, sku, name);
         else if (added.has(k)) {
           // The same article on two shelves of one list: the pieces are added, unlike an article that is there already.
           const first = added.get(k);
           first.qty = Math.round((first.qty + qty) * 100) / 100;
+          if (more.loc && !s(first.loc).split(', ').includes(more.loc)) first.loc = [first.loc, more.loc].filter(Boolean).join(', ');
+          for (const f of ['maker', 'ean']) if (!first[f] && more[f]) first[f] = more[f];
           out.merged = (out.merged || 0) + 1;
-        } else if (once(k)) put(make('i', { sku, name, qty, ...(amount(r.minQty) !== null ? { minQty: Math.max(0, amount(r.minQty)) } : {}), buy: amount(r.buy) || 0, sell: amount(r.sell) || 0 }), k); // an article that is there keeps its stock
+        } else if (known.has(k)) {
+          // Already here: the stock on the shelf counts, but a place, maker or barcode that is still empty is filled.
+          out.skip++;
+          const at = whose.get(k), put = Object.fromEntries(Object.entries(more).filter(([f]) => !s(at[f])));
+          if (Object.keys(put).length) {
+            const was = (out.fill ||= new Map()).get(at) || {};
+            out.fill.set(at, { ...put, ...was, ...(put.loc && was.loc && !was.loc.split(', ').includes(put.loc) ? { loc: was.loc + ', ' + put.loc } : {}) });
+          }
+        } else if (once(k)) put(make('i', { sku, name, qty, ...(amount(r.minQty) !== null ? { minQty: Math.max(0, amount(r.minQty)) } : {}), buy: amount(r.buy) || 0, sell: amount(r.sell) || 0, ...more }), k); // an article that is there keeps its stock
       } else if (type === 'appointments') {
         const v = car(r.plate), date = iso(r.date), time = (s(r.time).match(/^(\d{1,2})[:.](\d{2})/) || []).slice(1).map((x) => x.padStart(2, '0')).join(':');
         if (!date || !time || time > '23:59') bad(r, r.date, r.time);
@@ -439,6 +461,21 @@
           const status = (STATUS.find(([re]) => re.test(s(r.status))) || [0, 'intake'])[1], k = date ? 'd' + key(v.id, said, date) : 'o' + key(v.id, said), hours = amount(r.hours);
           if (once(k)) put(make('r', { vehicleId: v.id, complaint: said, description: [work, r.orderNo && 'Alte Auftragsnr. ' + s(r.orderNo)].filter(Boolean).join(' · '), jobs: [], parts: [], tech: s(r.tech), hours: hours > 0 ? hours : 1, status, ...(status === 'delivered' ? { noInvoiceReason: 'earlier' } : {}), km: number(r.km), fuel: 'half', photos: [], date: date || today }), k);
         }
+      } else if (type === 'tyres') {
+        // A set that lies in the workshop. The car and the customer are linked when they are known, else their names stay.
+        const v = car(r.plate), named = turned(s(r.customer)), numbered = byNo.get(s(r.custNo)), size = s(r.size).toUpperCase(), kind = plain(r.season);
+        const c = (numbered && akin([numbered.name, numbered.contact].join(' '), named) && numbered) || (named ? byName.get(plain(named)) : v && people?.customers.find((x) => x.id === v.customerId)) || null;
+        const season = /winter|^w$|شتو/.test(kind) ? 'w' : /ganz|allwetter|all|^g$|^a$|كل/.test(kind) ? 'a' : /sommer|summer|^s$|صيف/.test(kind) ? 's' : '', plate = s(r.plate).toUpperCase(), customerName = c?.companyName || c?.name || named;
+        // One cell may hold all four depths: "6/6/5,5/5".
+        const list = s(r.depth).split(/\s*[/|;]\s*/).map(amount), depths = ['VL', 'VR', 'HL', 'HR'].map((p, i) => (r['depth' + p] !== undefined ? amount(r['depth' + p]) : list.length === 4 ? list[i] : amount(r.depth)));
+        if (!size || !plate && !customerName || r.date !== undefined && !iso(r.date)) {
+          bad(r, plate, customerName);
+          continue;
+        }
+        const k = key(tight(plate) || customerName, season || 'w', size, r.hall, r.shelf);
+        if (!once(k)) continue;
+        put(make('ty', { type: 'set', number: '', status: 'in', vehicleId: v?.id || '', customerId: c?.id || '', customerName, plate: v?.plate || plate, season: season || 'w', rim: /alu/i.test(s(r.rim)) ? 'alu' : /stahl/i.test(s(r.rim)) ? 'stahl' : /ohne|nein/i.test(s(r.rim)) ? 'ohne' : '', brand: s(r.brand), profile: s(r.profile), size, dot: s(r.dot),
+          wheels: ['VL', 'VR', 'HL', 'HR'].map((pos, i) => ({ pos, ...(depths[i] !== null && depths[i] >= 0 && depths[i] < 30 ? { depth: depths[i] } : {}) })), warehouse: s(r.hall), shelf: s(r.shelf), date: iso(r.date) || today, note: s(r.note).slice(0, 500), imported: true }), k);
       } else if (type === 'invoices') {
         const no = s(r.invNo), date = iso(r.date), rate = r.rate !== undefined && amount(r.rate) !== null ? percent(r.rate) : null, lines = positions(r.lines);
         let gross = amount(r.gross), net = amount(r.net), tax = amount(r.tax);

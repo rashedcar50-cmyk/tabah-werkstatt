@@ -391,7 +391,7 @@ function globalSearch(q){
     customers: companyRows('customers').filter(c=>has(c.name)||has(c.phone)||has(c.email)),
     vehicles: companyRows('vehicles').filter(v=>has(v.plate)||has(v.vin)||has(v.make)||has(v.model)),
     repairs: companyRows('repairs').filter(r=>has(r.description)||has(r.status)||has(vehicleName(r.vehicleId))),
-    inventory: companyRows('inventory').filter(i=>has(i.sku)||has(i.name))
+    inventory: companyRows('inventory').filter(i=>has(i.sku)||has(i.name)||has(i.ean)||has(i.maker)||has(i.loc))
   };
 }
 function consumePartsFromRepair(r,add,selected){
@@ -624,9 +624,9 @@ function roleCan(section){
  if(section==='taxbook') return ['manager','accountant'].includes(r);
  if(section==='important') return false;   // archive of invoices and customer data: owner, manager, accountant only
  // Staff roles (owner 09.12.2026); the database enforces the same areas (supabase/staff/migration-staff.sql).
- if(r==='office') return ['dashboard','customers','vehicles','repairs','appointments','estimates','invoices','purchases','ttBelege','inventory','cashbook','help'].includes(section);
- if(r==='mechanic') return ['dashboard','customers','vehicles','repairs','appointments','help'].includes(section);
- if(r==='warehouse') return ['dashboard','inventory','purchases','ttBelege','integrations','help'].includes(section);
+ if(r==='office') return ['dashboard','customers','vehicles','repairs','appointments','estimates','invoices','purchases','ttBelege','inventory','tyres','cashbook','help'].includes(section);
+ if(r==='mechanic') return ['dashboard','customers','vehicles','repairs','appointments','tyres','help'].includes(section);
+ if(r==='warehouse') return ['dashboard','inventory','tyres','purchases','ttBelege','integrations','help'].includes(section);
  return false;
 }
 

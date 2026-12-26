@@ -15,6 +15,8 @@
     prefs: { roles: null, key: '_prefs', idOf: (r) => r.id, own: true },
     // Invoices of an earlier program (owner 26.12.2026): written once by the import, only read afterwards.
     oldinv: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'oldInvoices', idOf: (r) => r.id, refs: true, frozen: true },
+    // Tyres of customers that lie in the workshop, and its warehouses and shelves (js/reifenlager.js, owner 26.12.2026).
+    tyres: { roles: ['developer', 'manager', 'office', 'mechanic', 'warehouse'], key: 'tyreSets', idOf: (r) => r.id, refs: true },
     // The losing side of a clash in the journal (review A3, C01): kept in the account, never only on one device.
     clash: { roles: ['developer', 'manager', 'office', 'accountant'], key: 'docClashes', idOf: (r) => r.id },
   };

@@ -52,7 +52,7 @@ function customers(){
   db.vehicles.filter(v=>v.customerId===c.id).length,
   canEdit()?`<button class="btn small" onclick="editCustomer('${c.id}')">${t('edit')}</button>
   <button class="btn small primary" onclick="invoiceForCustomer('${c.id}')">${t('newInvoice')}</button>
-  <button class="btn small" onclick="invoicesForCustomer('${c.id}')">${t('invoicesOf')}</button>`+rowDeleteButton('customers',c):'—'
+  <button class="btn small" onclick="invoicesForCustomer('${c.id}')">${t('invoicesOf')}</button>`+(WP.Tyres?.button({customerId:c.id})||'')+rowDeleteButton('customers',c):'—'
  ]), 'customers');
  if(canEdit() && $('#add')) $('#add').onclick=()=>customerModal();
  if(canEdit() && $('#scanCust')) $('#scanCust').onclick=()=>openScheinWizard({onDone:(c,v)=>afterCustomerVehicle(c,v)});
@@ -312,6 +312,7 @@ function vehicleModal(prefill={}){
    <div class="field vf-newc" ${newCust?'':'hidden'}><label>${t('vfCity')}</label><input id="cuNewCity" autocomplete="off"></div>
   </div>
   <div id="cuErr" class="vf-err" hidden></div>
+  <div class="vf-btns" style="margin-top:8px">${prefill.id&&WP.OldInvoices?.button({vehicleId:prefill.id})||''}${prefill.id&&WP.Tyres?.button({vehicleId:prefill.id},true)||''}</div>
  </div>
  <div class="vf-sec vf-find">
   <div class="vf-h">${t('vfFind')}</div>
@@ -373,7 +374,6 @@ function vehicleModal(prefill={}){
    <div class="field vf-4"><label>${t('partsCat')}</label>
     <div class="vf-btns">
      <button type="button" class="btn small" id="partslinkBtn">PartsLink24</button>
-     ${prefill.id&&WP.OldInvoices?.button({vehicleId:prefill.id})||''}
      <button type="button" class="btn small" id="vehTeiltoolBtn" title="Teile für dieses Fahrzeug bei Teiltool24">🛒 Teiltool24</button>
     </div>
    </div>

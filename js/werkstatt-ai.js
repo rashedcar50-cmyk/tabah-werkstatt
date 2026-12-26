@@ -1874,7 +1874,8 @@
     // suppliers, stock, appointments, repair orders, and the data of the workshop itself.
     const BOOKS = { employees: ['👷', 'Mitarbeiter', 'موظفين', 'employees'], expenses: ['💶', 'Ausgaben', 'مصروفات', 'expenses'], purchases: ['🧾', 'Lieferantenrechnungen', 'فواتير موردين', 'purchases'], stock: ['📦', 'Lagerartikel', 'قطع بالمخزن', 'inventory'],
       appointments: ['📅', 'Termine', 'مواعيد', 'appointments'], repairs: ['🔧', 'Aufträge', 'طلبات شغل', 'repairs'],
-      invoices: ['🗄', 'alte Kundenrechnungen (Archiv)', 'فاتورة زبون قديمة (أرشيف)', 'oldInvoices'] };
+      invoices: ['🗄', 'alte Kundenrechnungen (Archiv)', 'فاتورة زبون قديمة (أرشيف)', 'oldInvoices'],
+      tyres: ['🛞', 'eingelagerte Reifensätze', 'طقم إطارات بالمستودع', 'tyreSets'] };
     const SHOP = { name: 'workshopName', owner: 'workshopOwner', address: 'workshopAddress', phone: 'workshopPhone', email: 'workshopEmail', taxNo: 'workshopSteuerNr', vatId: 'workshopTaxId' };
     const L = (de, ar) => (lang === 'ar' ? ar : de);
     async function listCard(rows, other = {}, shopData = null, waiting = [], spare = []) {
@@ -1904,7 +1905,7 @@
       const sp = shopData ? shopPut() : {};
       const warn = [[p.known, 'fileKnown'], [p.fills.length + p.links.length, 'fileFills'], [p.loose, 'fileLoose'], [p.bad, 'fileBad'], [p.odd, 'fileOdd']].filter(([x]) => x);
       const bookLines = Object.entries(b).map(([k, o]) => BOOKS[k][0] + ' ' + n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]) +
-        (o.skip ? ' · ✓ ' + n(o.skip) + ' ' + L('schon vorhanden', 'موجودين من قبل') : '') + (o.bad ? ' · ⚠ ' + n(o.bad) + ' ' + L('Zeilen unbrauchbar', 'أسطر ناقصة') : '') +
+        (o.fill?.size ? ' · ➕ ' + n(o.fill.size) + ' ' + L('werden ergänzt (Lagerplatz, EAN, Hersteller)', 'بينضافلهم مكان الرف وEAN والشركة') : '') + (o.skip ? ' · ✓ ' + n(o.skip) + ' ' + L('schon vorhanden', 'موجودين من قبل') : '') + (o.bad ? ' · ⚠ ' + n(o.bad) + ' ' + L('Zeilen unbrauchbar', 'أسطر ناقصة') : '') +
         (o.lost.length ? ' · ⚠ ' + L('kein Fahrzeug mit Kennzeichen: ', 'ما في سيارة بهاللوحة: ') + ltr([...new Set(o.lost)].slice(0, 6).join(', ')) : ''));
       if (b.invoices?.add.length) bookLines.push('🔒 ' + L('Archiv: nur zum Nachlesen, mit den alten Nummern. Zählt nicht zu Umsatz, offenen Posten oder Steuer.', 'الأرشيف للقراءة بس، بأرقامها القديمة. ما بيدخل بالمبيعات ولا بالمبالغ المفتوحة ولا بالضريبة.'));
       for (const o of Object.values(b)) {
@@ -1917,7 +1918,7 @@
       const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %'), workshopOwner: L('Inhaber', 'صاحب الورشة'), workshopSteuerNr: L('Steuernummer', 'الرقم الضريبي'), workshopTaxId: L('USt-IdNr.', 'رقم ضريبة المبيعات') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
       const named = String(shopData?.name || '').trim(), here = String((call('workshop') || {}).workshopName || '').trim();
       const nameLine = named && here && named.toLowerCase() !== here.toLowerCase() ? '🏠 ' + L('Name in der Datei: ', 'الاسم بالملف: ') + ltr(named) + ' · ' + L('im Programm bleibt: ', 'بالبرنامج بيضل: ') + ltr(here) : '';
-      const some = Object.values(b).some((o) => o.add.length) || shopLines.length;
+      const some = Object.values(b).some((o) => o.add.length || o.fill?.size) || shopLines.length;
       if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length && !some) {
         note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k)), ...bookLines].join('\n'));
         return sheetsNow();
@@ -1985,8 +1986,14 @@
         db.vehicles.push(...now.vehicles);
         // The rest against what is there at this moment, the vehicles of this import included. Each kind needs its right.
         const nowBooks = books(live('vehicles').concat(now.vehicles.filter((v) => !live('vehicles').includes(v))), now), told = [], denied = [], groups = [];
-        const may = { employees: () => call('isWorkshopOwner') === true, expenses: () => roleCan('expenses') === true, purchases: () => roleCan('purchases') === true, stock: () => roleCan('inventory') === true, appointments: () => roleCan('appointments') === true, repairs: () => roleCan('repairs') === true, invoices: () => roleCan('invoices') === true };
+        const may = { employees: () => call('isWorkshopOwner') === true, expenses: () => roleCan('expenses') === true, purchases: () => roleCan('purchases') === true, stock: () => roleCan('inventory') === true, appointments: () => roleCan('appointments') === true, repairs: () => roleCan('repairs') === true, invoices: () => roleCan('invoices') === true, tyres: () => roleCan('tyres') === true };
         for (const [k, o] of Object.entries(nowBooks)) {
+          // Articles that were here already get only what is still empty at them.
+          if (o.fill?.size && may[k]()) {
+            for (const [row, x] of o.fill) Object.assign(row, x, { updatedAt: at });
+            groups.push([[...o.fill.keys()], 'upsertInventoryCloud']);
+            told.push(BOOKS[k][0] + ' ' + n(o.fill.size) + ' ' + L('ergänzt', 'انضافلهم معلومات'));
+          }
           if (!o.add.length) continue;
           const label = n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]);
           if (!may[k]()) {
@@ -2009,6 +2016,13 @@
             // Every expense has its line in the journal, like one typed by hand.
             for (const x of o.add) db.journal.push({ id: W.id('j'), companyId: company, date: x.date, account: call('t', 'expenses'), debit: x.total_amount, credit: 0, note: x.note });
             groups.push([o.add, 'upsertExpenseCloud']);
+          } else if (k === 'tyres') {
+            for (const r of o.add) {
+              r.number = WP.Tyres.nextNo();
+              r.createdAt = at;
+              (db.tyreSets ||= []).push(r);
+              call('flushRows');
+            }
           } else if (k === 'invoices') (db.oldInvoices ||= []).push(...o.add); // goes to the account with the documents (js/doc-sync.js)
           else {
             const table = { purchases: 'purchases', stock: 'inventory', appointments: 'appointments' }[k];
@@ -2027,7 +2041,7 @@
         done(T('fileSaved') + (rows.length ? ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars') : '') + (told.length ? ' · ' + told.join(' · ') : '') +
           (denied.length ? '\n⚠ ' + L('Nicht eingetragen (keine Berechtigung oder Fehler): ', 'ما نزلوا (ما في صلاحية أو صار خطأ): ') + denied.join(lang === 'ar' ? '، ' : ', ') : ''));
         if (beside) call('render');
-        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups], !!nowBooks.invoices?.add.length).then(sheetsNow);
+        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups], !!(nowBooks.invoices?.add.length || nowBooks.tyres?.add.length)).then(sheetsNow);
       };
     }
     // Owners before their vehicles, vehicles before what belongs to them; new rows go in packets (js/cloud.js). What does

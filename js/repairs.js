@@ -101,6 +101,7 @@ function repairDesk(rid){
     <div><b>${esc(vehicleName(r.vehicleId))}</b><div class="muted">${esc(c?.name||'')} · ${esc(c?.phone||'')}</div>${(window.WP&&WP.Staff)?WP.Staff.actorLine(r):''}</div>
     ${v&&v.photo?`<img class="car-thumb" src="${v.photo}">`:''}
   </div>
+  ${WP.Tyres?.button({vehicleId:r.vehicleId})||''}
   <div class="steps">${sts.map(s=>`<button class="btn small ${r.status===s?'primary':''}" onclick="setRepairStatus('${r.id}','${s}')">${stLabel(s)}</button>`).join('')}</div>
   <div class="field"><label>${t('kmNow')}</label>
     <div class="toolbar"><input id="deskKm" class="latnum" inputmode="decimal" lang="de" value="${esc(r.km||'')}">
