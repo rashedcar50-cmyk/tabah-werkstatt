@@ -210,3 +210,19 @@ test('server: strict form, only known fields leave it, an answer that was cut of
   assert.equal(understood(answer(good, { status: 'incomplete' })), null);
   assert.equal(understood(answer({ kind: 'x' })), null);
 });
+
+test('every kind of list a second time: nothing is entered twice (test workshop 26.12.2026)', () => {
+  const cars = [{ id: 'v1', plate: 'HH-T 1', customerId: 'c1' }], mk = (_, x) => ({ id: 'n', ...x });
+  const lists = {
+    employees: [{ name: 'Max Muster', salary: '3100,00' }],
+    expenses: [{ date: '2026-12-04', note: 'Kaffee', gross: '23.40', rate: '7', method: 'Bar' }, { date: '2026-12-04', payee: 'Kiosk', gross: '5.00', method: 'bar' }, { date: '2026-12-01', note: 'Miete', gross: '1785', receiptNo: 'M-1', method: 'Bank' }],
+    purchases: [{ supplier: 'Teile GmbH', gross: '119', net: '100', date: '2026-12-01' }, { supplier: 'Teile GmbH', invoiceNo: 'T-1', gross: '119' }],
+    stock: [{ name: 'Filter', sku: 'F-1', qty: '4' }, { name: 'Lappen', qty: '9' }],
+    appointments: [{ plate: 'HH-T 1', date: '28.12.2026', time: '08:00', reason: 'Service' }],
+    repairs: [{ plate: 'HH-T 1', complaint: 'Klappert' }, { plate: 'HH-T 1', work: 'Räder' }],
+  };
+  for (const [kind, rows] of Object.entries(lists)) {
+    const first = D.book(kind, rows, [], cars, mk, '2026-12-26'), second = D.book(kind, rows, first.add, cars, mk, '2026-12-26');
+    assert.deepEqual([kind, first.add.length, second.add.length, second.skip], [kind, rows.length, 0, rows.length]);
+  }
+});
