@@ -1003,7 +1003,7 @@ function dashboard(){
    </section>`:''}
   </div>
  </div>
- ${low.length&&roleCan('inventory')?`<div class="alert tap" onclick="goPage('inventory')"><b>${t('stockAlert')}:</b> ${low.map(x=>esc(dLabel(x.name))+' ('+x.qty+')').join(' · ')}</div>`:''}
+ ${low.length&&roleCan('inventory')?`<div class="alert tap" onclick="goPage('inventory')"><b>${t('stockAlert')}:</b> ${low.slice(0,12).map(x=>esc(dLabel(x.name))+' ('+x.qty+')').join(' · ')}${low.length>12?' · +'+(low.length-12):''}</div>`:''}
  ${due.length&&roleCan('vehicles')?`<div class="alert tap" onclick="goPage('vehicles')"><b>${t('maintDue')}:</b> ${due.map(v=>esc(v.plate||v.vin)+' '+Number(v.km)+' km').join(' · ')}</div>`:''}
  ${cloudSyncBannerHtml()}
  ${(roleCan('settings')&&window.WP&&WP.Quality&&WP.Quality.workshopLegalGaps().length)?`<div class="alert tap" onclick="goPage('settings')"><b>${t('legalGaps')}:</b> ${esc(WP.Quality.workshopLegalGaps().join(', '))}</div>`:''}
@@ -1093,7 +1093,7 @@ function invoices(){
  const cust=filter && db.customers.find(c=>c.id===filter);
  const title=payFilter==='unpaid' ? (t('unpaidInvoices')||t('invoices')) : (cust?(t('invoicesOf')+' · '+(cust.companyName||cust.name)): t('invoices'));
  const ro=!canEdit();   // accountant: reads, prints and exports; issues or cancels nothing
- $('#content').innerHTML=head(title,ro?(filter||payFilter?`<div class="toolbar"><button class="btn" id="clrCust">${t('allInvoices')}</button></div>`:''):`<div class="toolbar"><button class="btn ok" id="scanInv">📷 ${t('scanSchein')}</button><button class="btn primary" id="inv">${t('createInvoice')}</button><button class="btn" id="bar">${t('cashSale')}</button>${filter||payFilter?`<button class="btn" id="clrCust">${t('allInvoices')}</button>`:''}</div>`)+
+ $('#content').innerHTML=head(title,ro?`<div class="toolbar">${filter||payFilter?`<button class="btn" id="clrCust">${t('allInvoices')}</button>`:''}${WP.OldInvoices?.button(filter?{customerId:filter}:{})||''}</div>`:`<div class="toolbar"><button class="btn ok" id="scanInv">📷 ${t('scanSchein')}</button><button class="btn primary" id="inv">${t('createInvoice')}</button><button class="btn" id="bar">${t('cashSale')}</button>${filter||payFilter?`<button class="btn" id="clrCust">${t('allInvoices')}</button>`:''}${WP.OldInvoices?.button(filter?{customerId:filter}:{})||''}</div>`)+
  listShareBar('invoices')+
  table([t('invoiceNo'),t('type'),t('vehicle'),t('total'),db.settings.uiLang==='ar'?'المتبقي':'Offen',t('payment'),t('design')],rows.map(x=>[
   esc(x.number||(x.lifecycle==='draft'?'—':x.id))+(x.lifecycle==='draft'?' <span class="badge bad">'+(db.settings.uiLang==='ar'?'مسودة':'ENTWURF')+'</span>':'')+(x.lifecycle==='void'?' <span class="badge">'+(db.settings.uiLang==='ar'?'ملغاة':'VERWORFEN')+'</span>':'')+(x.status==='storno'?' · STORNO'+(x.stornoBy?' ('+esc(x.stornoBy)+')':''):'')+(x.stornoOfNumber?' → '+esc(x.stornoOfNumber):'')+(x.replacedBy?' · ersetzt durch '+esc(x.replacedBy):'')+(x.replacesNumber?' · ersetzt '+esc(x.replacesNumber):''), esc(x.type||''), esc(vehicleName(x.vehicleId))||'—', money(x.total), x.number?money(WP.Payments.balance(x).openAmount):'—', esc(payLabel(x.payment||'-')),
@@ -1277,7 +1277,7 @@ function inventory(){
  const low=lowStock();
  $('#content').innerHTML=head(t('inventoryTitle'),`<button class="btn primary" id="add">${t('newPart')}</button>`)+
  listShareBar('inventory')+
- (low.length?`<div class="alert"><b>${t('underMin')}:</b> ${low.map(x=>esc(dLabel(x.name))+' ('+x.qty+' / '+t('limit')+' '+ minStock(x)+')').join(' · ')}</div>`:'')+
+ (low.length?`<div class="alert"><b>${t('underMin')}:</b> ${low.slice(0,12).map(x=>esc(dLabel(x.name))+' ('+x.qty+' / '+t('limit')+' '+ minStock(x)+')').join(' · ')}${low.length>12?' · +'+(low.length-12):''}</div>`:'')+
  table([t('skuCol'),t('colDesc')||'Bezeichnung',t('qty'),t('minQty'),t('buy'),t('sell'),t('status'),t('action')],rows.map(x=>{
    const lowFlag=isLowStock(x);
    return [esc(x.sku),esc(dLabel(x.name)),x.qty,minStock(x),money(x.buy),money(x.sell), lowFlag?`<span class="status warn">${t('shortStock')}</span>`:`<span class="status ok">${t('inStock')}</span>`,rowDeleteButton('inventory',x)];

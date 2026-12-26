@@ -1670,7 +1670,7 @@
         }
         if (message) add(log, 'div', message, 'wai-q');
       }
-      const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [], other = {};
+      const wait = add(log, 'div', T('fileReading'), 'wai-a'), mark = log.children.length, rows = [], cars = [], later = [], other = {}, spare = [];
       let shopData = null;
       let hidden = '';
       // "Read all files and enter everything" is an order, not a question: plain tables are then read here at once, and
@@ -1701,7 +1701,7 @@
           }
           // Plain headings need no service. Every sheet must be understood, else the service looks at all of them.
           const maps = c.sheets?.map((x) => sheets.tableOf(x.rows));
-          if (maps?.length && maps.every((m) => m?.sure || m?.type === 'invoices') && (!message || order)) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
+          if (maps?.length && maps.every((m) => m?.sure) && (!message || order)) got = { kind: 'customers', answer: '', tables: maps.map((m, i) => ({ sheet: i, ...m })), records: [] };
           got ||= await understand(c, f, message, (i, n) => wait.textContent = T('fileReading') + ' ' + ltr(i + ' / ' + n));
           if (got?.problem) problem = got.problem;
           if (!problem && got?.kind === 'customers' && c.sheets && !got.tables.length && (c.sheets.reduce((n, x) => n + x.rows.length, 0) > 40 || !got.records.length)) {
@@ -1741,7 +1741,12 @@
         if (c.more) note(T('filePages'));
         if (got.answer && (got.kind === 'other' || message && !order)) note(got.answer);
         if (got.kind === 'customers') {
-          for (const t of got.tables) if (c.sheets?.[t.sheet]) (!t.type || t.type === 'customers' ? rows : other[t.type] ||= []).push(...sheets.take(c.sheets[t.sheet].rows, t));
+          for (const t of got.tables) if (c.sheets?.[t.sheet]) {
+            // One by one: a list of many thousand lines is too long for a single call.
+            const into = !t.type || t.type === 'customers' ? rows : other[t.type] ||= [];
+            for (const r of sheets.take(c.sheets[t.sheet].rows, t)) into.push(r);
+            spare.push(...sheets.spare(c.sheets[t.sheet].rows, t));
+          }
           rows.push(...got.records);
         } else if (got.kind === 'workshop') shopData = { ...shopData, ...got.workshop };
         else if (got.kind === 'vehicle') cars.push([got, f]);
@@ -1768,7 +1773,7 @@
         await carFile(got, f, message);
         if (!current()) return true;
       }
-      if (rows.length || Object.keys(other).length || shopData) await listCard(rows, other, shopData, waiting);
+      if (rows.length || Object.keys(other).length || shopData) await listCard(rows, other, shopData, waiting, spare);
       // Papers with a way of their own: the program's reader and its form.
       for (const [kind, f] of later.slice(0, 1)) {
         paper = lastPaper = f;
@@ -1859,10 +1864,11 @@
     // Everything else a workshop keeps comes on the same card (owner 26.12.2026 00:15): staff and pay, expenses, invoices of
     // suppliers, stock, appointments, repair orders, and the data of the workshop itself.
     const BOOKS = { employees: ['👷', 'Mitarbeiter', 'موظفين', 'employees'], expenses: ['💶', 'Ausgaben', 'مصروفات', 'expenses'], purchases: ['🧾', 'Lieferantenrechnungen', 'فواتير موردين', 'purchases'], stock: ['📦', 'Lagerartikel', 'قطع بالمخزن', 'inventory'],
-      appointments: ['📅', 'Termine', 'مواعيد', 'appointments'], repairs: ['🔧', 'Aufträge', 'طلبات شغل', 'repairs'] };
+      appointments: ['📅', 'Termine', 'مواعيد', 'appointments'], repairs: ['🔧', 'Aufträge', 'طلبات شغل', 'repairs'],
+      invoices: ['🗄', 'alte Kundenrechnungen (Archiv)', 'فاتورة زبون قديمة (أرشيف)', 'oldInvoices'] };
     const SHOP = { name: 'workshopName', owner: 'workshopOwner', address: 'workshopAddress', phone: 'workshopPhone', email: 'workshopEmail', taxNo: 'workshopSteuerNr', vatId: 'workshopTaxId' };
     const L = (de, ar) => (lang === 'ar' ? ar : de);
-    async function listCard(rows, other = {}, shopData = null, waiting = []) {
+    async function listCard(rows, other = {}, shopData = null, waiting = [], spare = []) {
       const make = (kind, x) => ({ id: W.id(kind), companyId: company, ...x, updatedAt: new Date().toISOString() });
       const plan = () => sheets.plan(rows, { customers: live('customers'), vehicles: live('vehicles') }, make);
       const p = plan(), n = (x) => ltr(x.toLocaleString('de-DE'));
@@ -1873,8 +1879,8 @@
         for (const [got, f] of waiting) if (current()) await carFile(got, f, '');
       };
       const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
-      const books = (cars) => Object.fromEntries(Object.keys(BOOKS).filter((k) => other[k]?.length).map((k) => [k, sheets.book(k, other[k], k === 'employees' ? staff : live(BOOKS[k][3]), cars, make, today)]));
-      const b = books([...live('vehicles'), ...p.vehicles]);
+      const books = (cars, now) => Object.fromEntries(Object.keys(BOOKS).filter((k) => other[k]?.length).map((k) => [k, sheets.book(k, other[k], k === 'employees' ? staff : live(BOOKS[k][3]), cars, make, today, { customers: [...live('customers'), ...now.customers.filter((c) => !db.customers.includes(c))], numbers: now.numbers })]));
+      const b = books([...live('vehicles'), ...p.vehicles], p);
       // Data of the workshop: only what is still empty. Rate and margin only while no invoice was written here.
       const shopPut = () => {
         const w = call('workshop') || {}, put = {};
@@ -1891,8 +1897,14 @@
       const bookLines = Object.entries(b).map(([k, o]) => BOOKS[k][0] + ' ' + n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]) +
         (o.skip ? ' · ✓ ' + n(o.skip) + ' ' + L('schon vorhanden', 'موجودين من قبل') : '') + (o.bad ? ' · ⚠ ' + n(o.bad) + ' ' + L('Zeilen unbrauchbar', 'أسطر ناقصة') : '') +
         (o.lost.length ? ' · ⚠ ' + L('kein Fahrzeug mit Kennzeichen: ', 'ما في سيارة بهاللوحة: ') + ltr([...new Set(o.lost)].slice(0, 6).join(', ')) : ''));
-      // Invoices to customers of another program are no invoices of this one: they come as a read-only archive, not yet.
-      if (other.invoices?.length) bookLines.push('🧾 ' + n(other.invoices.length) + ' ' + L('alte Kundenrechnungen: werden noch nicht übernommen (kommen als Archiv zum Nachlesen, ohne neue Rechnungsnummern).', 'فواتير زبائن قديمة: لسا ما بتنزل (رح تنزل كأرشيف للقراءة، بدون أرقام فواتير جديدة).'));
+      if (b.invoices?.add.length) bookLines.push('🔒 ' + L('Archiv: nur zum Nachlesen, mit den alten Nummern. Zählt nicht zu Umsatz, offenen Posten oder Steuer.', 'الأرشيف للقراءة بس، بأرقامها القديمة. ما بيدخل بالمبيعات ولا بالمبالغ المفتوحة ولا بالضريبة.'));
+      for (const o of Object.values(b)) {
+        if (o.why.length) bookLines.push('⚠ ' + L('Unbrauchbar: ', 'ناقصة: ') + ltr(o.why.join(' ‖ ') + (o.bad > o.why.length ? ' …' : '')));
+        if (o.differ.length) bookLines.push('⚠ ' + L('Gleiche Nummer mit anderem Betrag, nur der erste Eintrag zählt: ', 'نفس الرقم بمبلغ مختلف، انحسب أول سطر بس: ') + ltr([...new Set(o.differ)].slice(0, 6).join(', ')));
+      }
+      if (p.oddOnes.length) bookLines.push('⚠ ' + L('Fahrgestellnummer prüfen: ', 'راجع رقم الشاسيه: ') + ltr(p.oddOnes.slice(0, 5).join(' ‖ ')));
+      if (p.clash.length) bookLines.push('⚠ ' + L('Kundennummer zweimal für verschiedene Personen, beide angelegt: ', 'رقم زبون مكرر لشخصين مختلفين، انضافوا التنين: ') + ltr([...new Set(p.clash)].slice(0, 6).join(', ')));
+      if (spare.length) bookLines.push('ℹ ' + L('Spalten ohne Feld im Programm, nicht übernommen: ', 'أعمدة ما إلها خانة بالبرنامج وما نزلت: ') + ltr([...new Set(spare)].slice(0, 15).join(', ')));
       const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %'), workshopOwner: L('Inhaber', 'صاحب الورشة'), workshopSteuerNr: L('Steuernummer', 'الرقم الضريبي'), workshopTaxId: L('USt-IdNr.', 'رقم ضريبة المبيعات') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
       const named = String(shopData?.name || '').trim(), here = String((call('workshop') || {}).workshopName || '').trim();
       const nameLine = named && here && named.toLowerCase() !== here.toLowerCase() ? '🏠 ' + L('Name in der Datei: ', 'الاسم بالملف: ') + ltr(named) + ' · ' + L('im Programm bleibt: ', 'بالبرنامج بيضل: ') + ltr(here) : '';
@@ -1963,8 +1975,8 @@
         db.customers.push(...now.customers);
         db.vehicles.push(...now.vehicles);
         // The rest against what is there at this moment, the vehicles of this import included. Each kind needs its right.
-        const nowBooks = books(live('vehicles').concat(now.vehicles.filter((v) => !live('vehicles').includes(v)))), told = [], denied = [], groups = [];
-        const may = { employees: () => call('isWorkshopOwner') === true, expenses: () => roleCan('expenses') === true, purchases: () => roleCan('purchases') === true, stock: () => roleCan('inventory') === true, appointments: () => roleCan('appointments') === true, repairs: () => roleCan('repairs') === true };
+        const nowBooks = books(live('vehicles').concat(now.vehicles.filter((v) => !live('vehicles').includes(v))), now), told = [], denied = [], groups = [];
+        const may = { employees: () => call('isWorkshopOwner') === true, expenses: () => roleCan('expenses') === true, purchases: () => roleCan('purchases') === true, stock: () => roleCan('inventory') === true, appointments: () => roleCan('appointments') === true, repairs: () => roleCan('repairs') === true, invoices: () => roleCan('invoices') === true };
         for (const [k, o] of Object.entries(nowBooks)) {
           if (!o.add.length) continue;
           const label = n(o.add.length) + ' ' + L(BOOKS[k][1], BOOKS[k][2]);
@@ -1988,7 +2000,8 @@
             // Every expense has its line in the journal, like one typed by hand.
             for (const x of o.add) db.journal.push({ id: W.id('j'), companyId: company, date: x.date, account: call('t', 'expenses'), debit: x.total_amount, credit: 0, note: x.note });
             groups.push([o.add, 'upsertExpenseCloud']);
-          } else {
+          } else if (k === 'invoices') (db.oldInvoices ||= []).push(...o.add); // goes to the account with the documents (js/doc-sync.js)
+          else {
             const table = { purchases: 'purchases', stock: 'inventory', appointments: 'appointments' }[k];
             (db[table] ||= []).push(...o.add);
             groups.push([o.add, { purchases: 'upsertPurchaseCloud', stock: 'upsertInventoryCloud', appointments: 'upsertAppointmentCloud' }[k]]);
@@ -2005,26 +2018,26 @@
         done(T('fileSaved') + (rows.length ? ' 👤 ' + n(now.customers.length) + ' ' + T('fileNewCust') + ' · 🚗 ' + n(now.vehicles.length) + ' ' + T('fileNewCars') : '') + (told.length ? ' · ' + told.join(' · ') : '') +
           (denied.length ? '\n⚠ ' + L('Nicht eingetragen (keine Berechtigung oder Fehler): ', 'ما نزلوا (ما في صلاحية أو صار خطأ): ') + denied.join(lang === 'ar' ? '، ' : ', ') : ''));
         if (beside) call('render');
-        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups]).then(sheetsNow);
+        toCloud([[[...now.customers, ...[...changed].filter((x) => live('customers').includes(x))], 'upsertCustomerCloud'], [[...now.vehicles, ...[...changed].filter((x) => live('vehicles').includes(x))], 'upsertVehicleCloud'], ...groups], !!nowBooks.invoices?.add.length).then(sheetsNow);
       };
     }
-    // Four at a time, owners before their vehicles. What does not arrive now is sent by the usual sync later.
-    async function toCloud(groups) {
+    // Owners before their vehicles, vehicles before what belongs to them; new rows go in packets (js/cloud.js). What does
+    // not arrive now is sent by the usual sync later.
+    async function toCloud(groups, papers) {
       const total = groups.reduce((x, [rows]) => x + rows.length, 0);
-      if (!total) return;
-      const line = add(log, 'div', '', 'wai-a'), people = groups.flatMap(([rows]) => rows), cars = [];
+      if (!total && !papers) return;
+      const line = add(log, 'div', '', 'wai-a'), people = groups.flatMap(([rows]) => rows);
+      const show = (n) => line.textContent = '☁️ ' + T('fileCloud') + ' ' + ltr(n + ' / ' + total);
+      const table = { upsertCustomerCloud: 'customers', upsertVehicleCloud: 'vehicles', upsertRepairCloud: 'repairs', upsertExpenseCloud: 'expenses', upsertPurchaseCloud: 'purchases', upsertInventoryCloud: 'inventory', upsertAppointmentCloud: 'appointments' };
       let sent = 0;
+      show(0);
       for (const [rows, send] of groups) {
-        const queue = [...rows];
-        await Promise.all([1, 2, 3, 4].map(async () => {
-          for (let row; (row = queue.shift());) {
-            if (same()) await Promise.resolve(call(send, row)).catch(() => {});
-            sent++;
-            line.textContent = '☁️ ' + T('fileCloud') + ' ' + ltr(sent + ' / ' + total);
-          }
-        }));
+        if (!rows.length || !same()) continue;
+        await Promise.resolve(call('upsertManyCloud', table[send], rows, W[send], (n) => show(sent + n))).catch(() => {});
+        sent += rows.length;
       }
-      const left = [...people, ...cars].filter((x) => !x.cloudId || x.syncError).length;
+      if (papers && same()) await Promise.resolve(WP.DocSync?.run()).catch(() => {});
+      const left = people.filter((x) => !x.cloudId || x.syncError).length;
       line.textContent = left ? '⚠ ' + ltr(String(left)) + ' ' + T('fileCloudLeft') : '☁️ ' + T('fileCloudDone');
     }
     // "Register customer and vehicle", written or spoken. The program's own reader, the program's own save.

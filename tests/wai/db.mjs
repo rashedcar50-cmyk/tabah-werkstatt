@@ -94,7 +94,7 @@ try {
   const files = Array.from(Deno.readDirSync('supabase/migrations')).map((f) => f.name).filter((f) =>
     f.endsWith('.sql')
   ).sort();
-  assert.equal(files.length, 50);
+  assert.equal(files.length, 51);
   for (const file of files.slice(0, 26)) {
     await setup.unsafe(await migration(file.slice(0, -4)));
   }
@@ -268,6 +268,7 @@ try {
   await setup.unsafe(await migration('0047_ocr_workshop'));
   await setup.unsafe(await migration('0048_review_a4'));
   await setup.unsafe(await migration('0050_maxi_owner'));
+  await setup.unsafe(await migration('0051_old_invoices'));
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const [r] = await sql`select has_any_column_privilege(${role},'werkstatt_ai_private.report','select,insert,update') as t,
       has_function_privilege(${role},'public.wai_report_v1(text,text,text,text)','execute') as f`;
@@ -279,7 +280,7 @@ try {
       assert.equal(row.n, 0);
     }
     await setup.end();
-    console.log('empty 0001–0050 with platform stubs, no default entitlement, signer, budget or capacity OK');
+    console.log('empty 0001–0051 with platform stubs, no default entitlement, signer, budget or capacity OK');
     Deno.exit(0);
   }
   assert.equal(Deno.args[1], 'forward');

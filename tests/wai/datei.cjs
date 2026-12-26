@@ -24,8 +24,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
         Object.assign(globalThis, { script: [], asked: [], uploads: [], inserted: [] });
         const nothing = () => new Proxy(() => {}, { get: (_, k) => k === 'then' ? (ok) => ok({ data: null, error: null }) : () => nothing() });
         let n = 0;
+        const refuse = (name, row) => name === 'inventory' && Array.isArray(row) && row.some((x) => x.sku === 'BAD');
         const table = (name) => {
-          const q = new Proxy({}, { get: (_, k) => k === 'upsert' ? (rows) => (inserted.push([name, rows]), q) : k === 'insert' ? (row) => (inserted.push([name, row]), { select: () => ({ single: () => Promise.resolve({ data: { id: name + ++n }, error: null }) }) }) : k === 'then' ? (ok) => ok({ data: null, error: null }) : () => q });
+          const q = new Proxy({}, { get: (_, k) => k === 'upsert' ? (rows) => (inserted.push([name, rows]), q) : k === 'insert' ? (row) => (inserted.push([name, row]), { select: () => ({ single: () => Promise.resolve({ data: { id: name + ++n }, error: null }), then: (ok) => ok(refuse(name, row) ? { data: null, error: { code: '23514', message: 'refused' } } : { data: [].concat(row).map((x) => ({ ...x, id: name + ++n })), error: null }) }) }) : k === 'then' ? (ok) => ok({ data: null, error: null }) : () => q });
           return q;
         };
         globalThis.supabaseClient = {
@@ -176,7 +177,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.deepEqual(await count(), [before[0] + 2, before[1] + 3, before[2]]);
       assert.deepEqual(await page.evaluate(() => db.vehicles.filter((x) => x.plate.startsWith('HH-X')).map((x) => [x.plate, customerName(x.customerId)])), [['HH-X 1', 'Hans Beispiel'], ['HH-X 2', 'Hans Beispiel'], ['HH-X 3', 'Erika Test']]);
       await page.waitForFunction(() => db.vehicles.every((x) => x.cloudId) && db.customers.every((x) => x.cloudId));
-      const sent = await page.evaluate(() => inserted.filter(([t]) => t === 'customers' || t === 'vehicles').map(([t, r]) => [t, r.plate || r.name, r.customer_id || '']));
+      const sent = await page.evaluate(() => inserted.flatMap(([t, r]) => [].concat(r).map((x) => [t, x])).filter(([t]) => t === 'customers' || t === 'vehicles').map(([t, r]) => [t, r.plate || r.name, r.customer_id || '']));
       assert.deepEqual(sent.map(([t]) => t), ['customers', 'customers', 'vehicles', 'vehicles', 'vehicles']);
       assert.ok(sent.slice(2).every(([, , c]) => c.startsWith('customers')), 'every vehicle knows its owner');
       // The same list again: nothing twice, no card.
@@ -208,7 +209,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const all = page.locator('.wai-confirm').last();
       await all.locator('.wai-list').waitFor();
       const shown = await all.innerText();
-      for (const part of lang === 'ar' ? ['2 موظفين', '1 مصروفات', '1 فواتير موردين', '1 قطع بالمخزن', '1 مواعيد', 'ZZ-ZZ 9', '1 طلبات شغل', '2 فواتير زبائن قديمة', '95', '30'] : ['2 Mitarbeiter', '1 Ausgaben', '1 Lieferantenrechnungen', '1 Lagerartikel', '1 Termine', 'ZZ-ZZ 9', '1 Aufträge', '2 alte Kundenrechnungen', '95', '30']) assert.ok(shown.replace(/[\u2066\u2069]/g, '').includes(part), part + ' in ' + shown);
+      for (const part of lang === 'ar' ? ['2 موظفين', '1 مصروفات', '1 فواتير موردين', '1 قطع بالمخزن', '1 مواعيد', 'ZZ-ZZ 9', '1 طلبات شغل', '2 فاتورة زبون قديمة', '95', '30'] : ['2 Mitarbeiter', '1 Ausgaben', '1 Lieferantenrechnungen', '1 Lagerartikel', '1 Termine', 'ZZ-ZZ 9', '1 Aufträge', '2 alte Kundenrechnungen', '95', '30']) assert.ok(shown.replace(/[\u2066\u2069]/g, '').includes(part), part + ' in ' + shown);
       assert.equal(await page.evaluate(() => asked.length), 1, 'only the paper without a table needs the service');
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + lang + '-alles.png' });
       await all.locator('button').first().click();
@@ -295,6 +296,45 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.deepEqual(names, ['Erna Eins', 'Zita Zwei', 'Dora Drei', 'Vera Vier', 'Fine Fuenf']);
       assert.deepEqual(await page.evaluate(() => [most, asked.length]), [2, 6]);
       await five.locator('button').nth(1).click();
+
+      // 6d. A whole workshop from another program (owner 26.12.2026): thousands of rows go to the account in packets, a packet
+      // the server refuses goes row by row, old invoices become an archive and nothing else.
+      const before8 = await page.evaluate(() => { WP.maxiWait = undefined; asked.length = 0; script.length = 0; inserted.length = 0; db.settings.maxiPractice = false;
+        const people = ['Kundennummer;Vorname;Nachname;Telefon;Kennzeichen;FIN;Marke'], stock = ['Artikelnummer;Bezeichnung;Bestand;Mindestbestand;EK;VK;Lagerplatz'], bills = ['Rechnungsnummer;Rechnungsdatum;Kundennummer;Kunde;Kennzeichen;Netto;MwSt;Brutto;Status;Positionen'];
+        for (let i = 0; i < 450; i++) {
+          people.push(['K-' + (7000 + i), 'Vor' + i, 'Nachname' + i, '040 77' + (1000 + i), 'ZZ-GR ' + (1000 + i), 'WVWZZZ1KZ6W1' + (10000 + i), 'VW'].join(';'));
+          bills.push(['RE-' + (100 + i), '15.03.2025', 'K-' + (7000 + i), 'Vor' + i + ' Nachname' + i, 'ZZ-GR ' + (1000 + i), '100,00', '19,00', '119,00', i % 9 ? 'bezahlt' : 'offen', 'Oelwechsel | Filter'].join(';'));
+        }
+        for (let i = 0; i < 1500; i++) stock.push(['ART' + i, 'Teil ' + i, i % 40, 3, '1.234,50', '2,00', 'R' + i].join(';'));
+        stock.push('BAD;Teil schlecht;1;1;1;1;X', 'BAD2;Teil ohne Bestand;;1;1;1;X');
+        pull([['kunden.csv', people.join('\n'), 'text/csv'], ['lager.csv', stock.join('\n'), 'text/csv'], ['re.csv', bills.join('\n'), 'text/csv']]);
+        script.push({ kind: 'customers', tables: [{ sheet: 0, head: 0, type: 'stock', fields: ['sku', 'name', 'qty', 'minQty', 'buy', 'sell'].map((field, column) => ({ column, field })) }] });
+        return [db.customers.length, db.vehicles.length, (db.inventory || []).length, db.journal.length, db.invoices.length, document.querySelectorAll('.wai-confirm').length]; });
+      await input.fill(lang === 'ar' ? 'سجّل كل شي' : 'Bitte eintragen');
+      await send();
+      await page.waitForFunction((k) => document.querySelectorAll('.wai-confirm').length > k, before8[5]);
+      const big = page.locator('.wai-confirm').last(), bigText = await big.innerText();
+      assert.match(bigText, /Lagerplatz/);
+      assert.match(bigText, /BAD2/);
+      await big.locator('button').nth(0).click();
+      await page.waitForFunction(() => db.oldInvoices?.length > 400 && ['customers', 'vehicles', 'inventory'].every((k) => db[k].every((x) => x.cloudId)), null, { timeout: 60000 });
+      assert.deepEqual(await page.evaluate(() => [db.customers.length, db.vehicles.length, db.inventory.length, db.journal.length, db.invoices.length]), [before8[0] + 450, before8[1] + 450, before8[2] + 1501, before8[3], before8[4]]);
+      assert.deepEqual(await page.evaluate(() => { const x = db.oldInvoices.find((r) => r.number === 'RE-109'), c = db.customers.find((r) => r.kdNr === 'K-7009'); return [db.oldInvoices.filter((r) => /^RE-/.test(r.number)).length, x.customerId === c.id, !!x.vehicleId, x.net, x.tax, x.gross, x.status, x.lines.length, db.inventory.find((r) => r.sku === 'ART7').buy,
+        new Set(db.inventory.map((r) => r.cloudId)).size === db.inventory.length, db.vehicles.every((v) => v.cloudId)]; }), [450, true, true, 100, 19, 119, 'open', 2, 1234.5, true, true]);
+      const calls = await page.evaluate(() => inserted.reduce((m, [name, row]) => ((m[name] ||= []).push(Array.isArray(row) ? row.length : 1), m), {}));
+      assert.ok(calls.customers.length <= 4 && calls.vehicles.length <= 4, JSON.stringify([calls.customers, calls.vehicles]));
+      assert.equal(Math.max(...calls.inventory), 200);
+      // The archive is found from the invoices page, can be searched, and a second import adds nothing.
+      await page.evaluate(() => { closeModal(); document.querySelector('.maxi-dock .wai-dockbar button:last-child')?.click(); goPage('invoices'); });
+      await page.locator('[data-old-invoices]').first().click();
+      await page.locator('#oiQ').fill('Nachname449');
+      await page.waitForFunction(() => document.querySelectorAll('#oiList [data-oi]').length === 1);
+      await page.locator('#oiList [data-oi]').click();
+      assert.match(await page.locator('#oiList').innerText(), /RE-549[^]*Oelwechsel/);
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + lang + '.png' });
+      await page.evaluate(() => { closeModal(); goPage('werkstattai'); });
+      await page.waitForFunction(() => document.querySelector('.wai'));
+      await page.waitForTimeout(400);
 
       // 7. Practice mode reads only. A file that cannot be read changes nothing. A question about a file is answered.
       await page.evaluate(() => { db.settings.maxiPractice = true; uploads.length = 0; pull([['d.txt', 'x', 'text/plain']]); script.push({ kind: 'vehicle', vehicle: { vin: 'WVWZZZ1KZ6W000001', seats: '5' } }); });

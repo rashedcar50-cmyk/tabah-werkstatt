@@ -90,7 +90,7 @@ module.exports=async function(assert, root){
         Object.assign(net.row,q._w,{updated_at:'t'+(net.writes.length+2)}); net.writes.push(q._w); return ok({data:[{id:5}],error:null}); } };
       return q; };
     const d={ console, db:{settings:{},repairs:[]}, session:{company:{id:'w'}}, saved:0, errors:[], window:{supabaseClient:{from}} };
-    d.save=()=>{ d.saved++; }; d.resolveCloudId=async()=>1; d.upsertVehicleCloud=()=>{};
+    d.save=()=>{ d.saved++; }; d.heldByImport=()=>false; d.resolveCloudId=async()=>1; d.upsertVehicleCloud=()=>{};
     d.markSyncError=(r,m)=>d.errors.push(m); d.markSyncOk=(r,t,sent)=>d.rememberSyncBase(t,r,sent);
     vm.createContext(d);
     vm.runInContext(['syncBaseKey','syncBase','syncFingerprint','syncMetadata','syncUntracked','syncFingerprints','syncLists','syncListKey','syncListKeys','mergeSyncList','rememberSyncBase','invoiceMergeMark'].map(k=>fn(read('js/core.js'),k)).join('\n')+'\n'+fn(cl,'captureSyncBase')+'\n'+fn(cl,'upsertRepairCloud'),d);

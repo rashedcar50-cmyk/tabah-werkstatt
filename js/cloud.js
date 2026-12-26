@@ -24,6 +24,68 @@ function onceInserted(row, write){
   _inserting.set(row, done);
   return run;
 }
+// A whole workshop from another program (owner 26.12.2026): thousands of new rows. One request per row took minutes, so
+// new rows go 200 at a time. Each keeps its own upsert function (same fields, same marks); only the insert itself is
+// collected here. While they are on their way no other round may insert the same rows a second time.
+const _importRows=new WeakSet();
+function heldByImport(row,bulk){ return !bulk && !!row && !row.cloudId && _importRows.has(row); }
+const BULK_CHECK={customers:'name',vehicles:'plate',inventory:'sku',repairs:'complaint',appointments:'title',purchases:'invoice_number',expenses:'description'};
+async function upsertManyCloud(table, rows, send, progress){
+  const sb=window.supabaseClient, cid=session?.company?.id, vins=new Map();
+  if(!sb || !cid) return;
+  const fresh=rows.filter(r=>!r.cloudId), known=rows.filter(r=>r.cloudId);
+  let done=0;
+  const step=n=>{ done+=n; try{ progress?.(done); }catch(e){} };
+  if(table==='vehicles'){
+    const list=[...new Set(fresh.map(v=>v.vin).filter(Boolean))];
+    for(let i=0;i<list.length;i+=100){
+      const {data,error}=await sb.from('vehicles').select('id,vin').eq('company_id',cid).in('vin',list.slice(i,i+100));
+      if(error) return;   // unknown whether they are there: the usual sync sends them one by one
+      (data||[]).forEach(r=>{ if(!vins.has(r.vin)) vins.set(r.vin,r.id); });
+    }
+  }
+  const waiting=new Map(), check=BULK_CHECK[table];
+  const flush=async key=>{
+    const part=waiting.get(key)||[]; waiting.delete(key);
+    if(!part.length) return;
+    let res;
+    try{ res=await sb.from(table).insert(part.map(p=>p.row)).select('id,'+check); }catch(e){ res={error:{message:e.message}}; }
+    const back=res.data;
+    if(!res.error && Array.isArray(back) && back.length===part.length && part.every((p,i)=>String(back[i][check]??'')===String(p.row[check]??''))){
+      part.forEach((p,i)=>p.done({data:{id:back[i].id},error:null}));
+      return;
+    }
+    if(!res.error && Array.isArray(back)){   // stored, but in another order: each finds its own by that value
+      const left=[...back];
+      part.forEach(p=>{ const i=left.findIndex(x=>String(x[check]??'')===String(p.row[check]??'')); p.done(i<0?{data:null,error:{message:'import: row not found again'}}:{data:{id:left.splice(i,1)[0].id},error:null}); });
+      return;
+    }
+    // Refused by the database: nothing of this part was stored. One faulty row must not hold back the other 199.
+    if(res.error?.code){ for(const p of part) p.done(await sb.from(table).insert(p.row).select('id').single()); return; }
+    part.forEach(p=>p.done({data:null,error:res.error||{message:'import'}}));
+  };
+  const bulk={
+    vin:v=>(v&&vins.get(v))||null,
+    insert:(t,row)=>new Promise(resolve=>{
+      const key=Object.keys(row).sort().join();
+      let part=waiting.get(key);
+      if(!part){ part=[]; waiting.set(key,part); setTimeout(()=>{ if(waiting.get(key)===part) flush(key); },25); }
+      part.push({row,done:resolve});
+      if(part.length>=200) flush(key);
+    })
+  };
+  fresh.forEach(r=>_importRows.add(r));
+  try{
+    for(let i=0;i<fresh.length;i+=400){
+      if(session?.company?.id!==cid) return;
+      const part=fresh.slice(i,i+400);
+      await Promise.all(part.map(r=>Promise.resolve(send(r,bulk)).catch(()=>{})));
+      step(part.length);
+    }
+  }finally{ fresh.forEach(r=>_importRows.delete(r)); }
+  const queue=[...known];
+  await Promise.all([1,2,3,4].map(async()=>{ for(let r;(r=queue.shift());){ if(session?.company?.id===cid) await Promise.resolve(send(r)).catch(()=>{}); step(1); } }));
+}
 async function resolveCloudId(table, localId, upsertFn){
   if(!localId) return null;
   const row = (db[table]||[]).find(x=>x.companyId===session?.company?.id && x.id===localId);
@@ -383,10 +445,10 @@ async function loadPurchasesFromCloud(pass){
   }catch(e){ window.WP?.Diagnostics?.record('sync','purchases',e); return false; }
 }
 
-async function upsertPurchaseCloud(p){
+async function upsertPurchaseCloud(p,bulk){
   try{
     const sb = window.supabaseClient;
-    if(!sb) return;
+    if(!sb || heldByImport(p,bulk)) return;
     const syncedAt = syncTimestamp(p);
     const sent=captureSyncBase('purchases',p);
     const row = {
@@ -410,7 +472,7 @@ async function upsertPurchaseCloud(p){
     if(p.cloudId){
       ({ error } = await sb.from('purchases').update(row).eq('id', p.cloudId).eq('company_id',row.company_id));
     } else {
-      const res = await sb.from('purchases').insert(row).select('id').single();
+      const res = bulk ? await bulk.insert('purchases',row) : await sb.from('purchases').insert(row).select('id').single();
       error = res.error;
       if(res.data?.id){
         p.cloudId = res.data.id;
@@ -455,17 +517,17 @@ async function loadCustomersFromCloud(pass){
   }catch(e){window.WP?.Diagnostics?.record('sync','customers',e)}
   return false;
 }
-function upsertCustomerCloud(c){ return onceInserted(c, upsertCustomerCloudNow); }
-async function upsertCustomerCloudNow(c){
+function upsertCustomerCloud(c,bulk){ return onceInserted(c, x=>upsertCustomerCloudNow(x,bulk)); }
+async function upsertCustomerCloudNow(c,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(c,bulk)) return;
     const sent=captureSyncBase('customers',c);
     const row=customerToRow(c);
     if(c.cloudId){
       const {error}=await sb.from('customers').update(row).eq('id',c.cloudId).eq('company_id',row.company_id);
       if(error){ markSyncError(c,error.message,'customers'); } else markSyncOk(c,'customers',sent,row.updated_at);
     } else {
-      const {data,error}=await sb.from('customers').insert(row).select('id').single();
+      const {data,error}=bulk ? await bulk.insert('customers',row) : await sb.from('customers').insert(row).select('id').single();
       if(!error && data?.id){ c.cloudId=data.id; markSyncOk(c,'customers',sent,row.updated_at); save(); }
       else if(error){ markSyncError(c,error.message,'customers'); }
     }
@@ -486,9 +548,9 @@ async function loadInventoryFromCloud(pass){
   }catch(e){window.WP?.Diagnostics?.record('sync','inventory',e)}
   return false;
 }
-async function upsertInventoryCloud(item){
+async function upsertInventoryCloud(item,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(item,bulk)) return;
     const sent=captureSyncBase('inventory',item);
     const row={updated_at:syncTimestamp(),sku:item.sku||'',name:item.name||'',qty:Number(item.qty||0),buy:Number(item.buy||0),sell:Number(item.sell||0),company_id:item.companyId||session?.company?.id||'de'};
     if(item.minQty!==undefined && item.minQty!==null && item.minQty!=='' && Number.isFinite(Number(item.minQty))) row.min_qty=Number(item.minQty);
@@ -498,7 +560,7 @@ async function upsertInventoryCloud(item){
       const {error}=await sb.from('inventory').update(row).eq('id',item.cloudId).eq('company_id',row.company_id);
       if(error){ markSyncError(item,error.message,'inventory'); } else markSyncOk(item,'inventory',sent,row.updated_at);
     } else {
-      const {data,error}=await sb.from('inventory').insert(row).select('id').single();
+      const {data,error}=bulk ? await bulk.insert('inventory',row) : await sb.from('inventory').insert(row).select('id').single();
       if(!error && data?.id){ item.cloudId=data.id; markSyncOk(item,'inventory',sent,row.updated_at); save(); }
       else if(error){ markSyncError(item,error.message,'inventory'); }
     }
@@ -536,10 +598,10 @@ async function loadVehiclesFromCloud(pass){
     return true;
   }catch(e){window.WP?.Diagnostics?.record('sync','vehicles',e);return false}
 }
-function upsertVehicleCloud(v){ return onceInserted(v, upsertVehicleCloudNow); }
-async function upsertVehicleCloudNow(v){
+function upsertVehicleCloud(v,bulk){ return onceInserted(v, x=>upsertVehicleCloudNow(x,bulk)); }
+async function upsertVehicleCloudNow(v,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(v,bulk)) return;
     const customerCloudId = await resolveCloudId('customers', v.customerId, upsertCustomerCloud);
     const yearNum = v.year!=null && String(v.year).trim()!=='' ? (parseInt(v.year,10)||null) : null;
     const sent=captureSyncBase('vehicles',v);
@@ -575,7 +637,8 @@ async function upsertVehicleCloudNow(v){
       // mergeByCompany() already applies on the PULL side (js/core.js),
       // extended here to the PUSH side where it was missing.
       let existingId=null;
-      if(v.vin){
+      if(bulk) existingId=bulk.vin(v.vin);
+      else if(v.vin){
         try{
           const {data:existing}=await cloudCompanyFilter(sb.from('vehicles').select('id').eq('vin', v.vin)).limit(1).maybeSingle();
           if(existing && existing.id) existingId=existing.id;
@@ -586,7 +649,7 @@ async function upsertVehicleCloudNow(v){
         if(error){ if(/factory_data/.test(error.message||'') && !window.__noFactoryData){ window.__noFactoryData=true; return upsertVehicleCloud(v); } markSyncError(v,error.message,'vehicles'); }
         else{ v.cloudId=existingId; markSyncOk(v,'vehicles',sent,row.updated_at); save(); }
       } else {
-        const {data,error}=await sb.from('vehicles').insert(row).select('id').single();
+        const {data,error}=bulk ? await bulk.insert('vehicles',row) : await sb.from('vehicles').insert(row).select('id').single();
         if(!error&&data?.id){ v.cloudId=data.id; markSyncOk(v,'vehicles',sent,row.updated_at); save(); }
         else if(error){ if(/factory_data/.test(error.message||'') && !window.__noFactoryData){ window.__noFactoryData=true; return upsertVehicleCloud(v); } markSyncError(v,error.message,'vehicles'); }
       }
@@ -628,9 +691,9 @@ async function loadRepairsFromCloud(pass){
     return true;
   }catch(e){window.WP?.Diagnostics?.record('sync','repairs',e);return false}
 }
-async function upsertRepairCloud(r){
+async function upsertRepairCloud(r,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(r,bulk)) return;
     const vehicleCloudId = await resolveCloudId('vehicles', r.vehicleId, upsertVehicleCloud);
     const sent=captureSyncBase('repairs',r);
     const row={company_id:r.companyId||'de',vehicle_id:vehicleCloudId!=null?String(vehicleCloudId):'',description:r.description||'',complaint:r.complaint||'',tech:r.tech||'',hours:Number(r.hours||0),status:r.status||'',km:Number(r.km||0)||null,fuel:r.fuel||'',jobs:JSON.stringify(r.jobs||[]),parts:JSON.stringify(r.parts||[]),photos:JSON.stringify((r.photos||[]).map(x=>({kind:x.kind,url:x.url}))),repair_date:r.date||new Date().toISOString().slice(0,10)};
@@ -676,7 +739,7 @@ async function upsertRepairCloud(r){
         markSyncOk(r,'repairs',sending); break;
       }
     } else {
-      const {data,error}=await sb.from('repairs').insert(row).select('id').single();
+      const {data,error}=bulk ? await bulk.insert('repairs',row) : await sb.from('repairs').insert(row).select('id').single();
       if(!error&&data?.id){ r.cloudId=data.id; markSyncOk(r,'repairs',sent); save(); }
       else if(error){ markSyncError(r,error.message,'repairs'); }
     }
@@ -703,9 +766,9 @@ async function loadAppointmentsFromCloud(pass){
     return true;
   }catch(e){window.WP?.Diagnostics?.record('sync','appointments',e);return false}
 }
-async function upsertAppointmentCloud(a){
+async function upsertAppointmentCloud(a,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(a,bulk)) return;
     const customerCloudId = await resolveCloudId('customers', a.customerId, upsertCustomerCloud);
     const vehicleCloudId = await resolveCloudId('vehicles', a.vehicleId, upsertVehicleCloud);
     const startAt = new Date((a.date||new Date().toISOString().slice(0,10))+'T'+(a.time||'00:00')+':00').toISOString();
@@ -718,7 +781,7 @@ async function upsertAppointmentCloud(a){
       const {error}=await sb.from('appointments').update(row).eq('id',a.cloudId).eq('company_id',row.company_id);
       if(error){ markSyncError(a,error.message,'appointments'); } else { a.updatedAt=syncedAt; markSyncOk(a,'appointments',sent); }
     } else {
-      const {data,error}=await sb.from('appointments').insert(row).select('id').single();
+      const {data,error}=bulk ? await bulk.insert('appointments',row) : await sb.from('appointments').insert(row).select('id').single();
       if(!error&&data?.id){ a.cloudId=data.id; a.updatedAt=syncedAt; markSyncOk(a,'appointments',sent); save(); }
       else if(error){ markSyncError(a,error.message,'appointments'); }
     }
@@ -904,9 +967,9 @@ function splitGross(total, rate){
   return {net, tax:Math.round((total-net)*100)/100, total:Math.round(total*100)/100};
 }
 function deleteExpenseCloud(x){ return deleteCloudRow('expenses',x); }
-async function upsertExpenseCloud(x){
+async function upsertExpenseCloud(x,bulk){
   try{
-    const sb=window.supabaseClient; if(!sb) return;
+    const sb=window.supabaseClient; if(!sb || heldByImport(x,bulk)) return;
     const syncedAt = syncTimestamp(x);
     const sent=captureSyncBase('expenses',x);
     const row={company_id:x.companyId||'de',category:x.category||'',description:x.note||x.description||'',expense_date:x.date||new Date().toISOString().slice(0,10),net_amount:expenseAmounts(x).net,tax_amount:expenseAmounts(x).tax,total_amount:expenseAmounts(x).total,payment_method:x.payment_method||'',receipt_number:x.receipt_number||'',metadata:{supplier_name:x.supplier_name||'',taxRate:x.taxRate===undefined?null:x.taxRate,receipt_url:x.receipt_url||'',cashOperation:x.cashOperation||'',cashPending:x.cashPending||null,noJournal:x.noJournal?true:undefined},notes:x.note||'',updated_at:syncedAt};
@@ -915,7 +978,7 @@ async function upsertExpenseCloud(x){
       const {error}=await sb.from('expenses').update(row).eq('id',x.cloudId).eq('company_id',row.company_id);
       if(error){ markSyncError(x,error.message,'expenses'); } else { x.updatedAt=syncedAt; markSyncOk(x,'expenses',sent); }
     } else {
-      const {data,error}=await sb.from('expenses').insert(row).select('id').single();
+      const {data,error}=bulk ? await bulk.insert('expenses',row) : await sb.from('expenses').insert(row).select('id').single();
       if(!error&&data?.id){ x.cloudId=data.id; x.updatedAt=syncedAt; markSyncOk(x,'expenses',sent); save(); }
       else if(error){ markSyncError(x,error.message,'expenses'); }
     }

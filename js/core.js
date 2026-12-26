@@ -50,6 +50,7 @@ const seed={
  employees:[],
  expenses:[],
  journal:[],
+ oldInvoices:[],   // invoices of an earlier program, to read only (js/old-invoices.js)
  audit:[],
  settings:{theme:'light',font:16,uiLang:'de',invoiceSeq:311,auftragSeq:1,lastBackup:'',hourlyRate:100,workshopName:'Autoteile und Autoservice Tabah UG (haftungsbeschränkt)',workshopBrand:'TABAH AUTO',workshopAddress:'Hans-Koch-Ring 12, 21493 Schwarzenbek',workshopPhone:'016096585124',workshopEmail:'teiltool.de@gmail.com',workshopTaxId:'DE369361489',workshopSteuerNr:'22 290/41079',workshopCourt:'Amtsgericht Lübeck',workshopOwner:'Rashid Tabah',workshopBank:'Raiffeisenbank eG',workshopIban:'DE36230631290000273384',workshopAccountHolder:'Autoservice und Autoteile UG (haftungsbeschränkt)',workshopHrb:'25248 HL',workshopBic:'GENODEF1RLB',workshopSitz:'Schwarzenbek',paymentDays:0,invoiceTpl:'modern',printPaper:'A4',printMargin:'8mm',printColor:true,katyUser:'',katyPass:'',katyUrl:'https://www.matthies.de/software/katy.html',henryUrl:'https://henry.matthies.de/',vincarioKey:'',vincarioSecret:'',openaiKey:''}
 };
@@ -80,7 +81,7 @@ function load(source){
   const merged={...base,...raw};
   // Empty lists stay empty: a new workshop starts without sample data, and sample rows that older
   // versions put on a device (ids like c_demo1) are removed so they never reach a workshop's cloud.
-  ['customers','vehicles','repairs','invoices','purchases','inventory','employees','expenses','appointments','estimates','journal'].forEach(k=>{
+  ['customers','vehicles','repairs','invoices','purchases','inventory','employees','expenses','appointments','estimates','journal','oldInvoices'].forEach(k=>{
    if(!Array.isArray(merged[k])) merged[k]=[];
    merged[k]=merged[k].filter(r=>!(r&&/^(c|v|r|ap|i|p|inv|e|x)_demo\d+$/.test(String(r.id||''))));
   });
@@ -431,7 +432,7 @@ function save(immediate){
 // first tab). Now each tab merges what another tab wrote, in place:
 // rows it does not have are added, a row both have keeps the newer version,
 // number counters never go backwards.
-const MERGE_LISTS=['customers','vehicles','repairs','invoices','purchases','inventory','employees','expenses','appointments','estimates','journal','audit','archive','companies'];
+const MERGE_LISTS=['customers','vehicles','repairs','invoices','purchases','inventory','employees','expenses','appointments','estimates','journal','oldInvoices','audit','archive','companies'];
 function mergeDbInto(mine, theirs){
   if(!mine || !theirs || typeof theirs!=='object') return 0;
   let changed=0;
