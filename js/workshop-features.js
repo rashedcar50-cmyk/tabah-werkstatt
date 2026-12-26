@@ -48,12 +48,12 @@
   // Werkstatt AI (P1-3-FIX): fail closed. Only after this workshop's row was read successfully and the owner
   // stored no section choice, or the workshop has a running Maxi package. A failed or pending read hides it.
   // With chosen sections Maxi still reaches only those: every command asks roleCan.
-  const aiAllowed=()=>{ const cid=cidNow(); allowed('werkstattai');
+  const aiAllowed=()=>{ const cid=cidNow(); allowed('werkstattai'); if(state.loading) state.missed=true;
     return !!cid && cid===state.cid && state.loaded && !state.loading && state.ok===true && (state.list===null || state.maxi===true); };
 
   // Maxi for the manager of a workshop with a running package (owner 23.12.2026). The server counts and refuses anyway
   // (migration 0036); this only shows the button. Anything unclear hides it.
-  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); return !!cid && cid===state.cid && state.loaded && state.maxi===true && (session.user.role==='manager' || state.staff===true); };
+  const maxiOpen=()=>{ const cid=cidNow(); allowed('werkstattai'); if(state.loading) state.missed=true; return !!cid && cid===state.cid && state.loaded && state.maxi===true && (session.user.role==='manager' || state.staff===true); };
   async function readMaxi(sb, cid){
     try{
       if(WP.features?.werkstattAI!==true || !session.user.role || session.user.role==='developer') return false;
@@ -77,7 +77,10 @@
     }catch(e){ state.cid=cid; state.list=null; state.ok=false; }   // table not there yet or offline: nothing hidden
     state.maxi=await maxi;
     state.loaded=true; state.loading=false;
-    return before!==JSON.stringify([state.cid,state.list,state.maxi]);
+    // The program was drawn while this read was running, so without Maxi: draw again although nothing changed against
+    // the read before (test workshop 26.12.2026: a running package and no button, until the next page).
+    const missed=state.missed===true; state.missed=false;
+    return before!==JSON.stringify([state.cid,state.list,state.maxi]) || (missed && state.maxi===true);
   }
 
   const lang=()=>{ try{ return (db.settings||{}).uiLang==='ar'?'ar':'de'; }catch(x){ return 'de'; } };
@@ -107,6 +110,14 @@
   const label=k=>{ const f=FEATURES.find(x=>x[0]===k); return f?(lang()==='ar'?f[2]:f[1]):k; };
 
   WP.Features={FEATURES, KEYS, ALWAYS, clean, allowedBy, allowed, chosen, aiAllowed, maxiOpen, load, pickerHtml, bindPicker, readPicker, label, state};
+  // A package that the owner has just opened appears when the user comes back to the program, without a reload.
+  let looked=0;
+  if(W.document&&document.addEventListener) document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState!=='visible'||state.loading||state.maxi||!state.loaded||!cidNow()||Date.now()-looked<30000) return;
+    if(!session.user||session.user.role==='developer') return;
+    looked=Date.now();
+    load().then(changed=>{ if(changed && typeof render==='function') try{ render(); }catch(e){} });
+  });
   if(WP.hook) WP.hook('afterLogin', function(){ load().then(changed=>{ if(changed && typeof render==='function') try{ render(); }catch(e){} }); });
   if(typeof module!=='undefined' && module.exports) module.exports=WP.Features;
 })(typeof window!=='undefined'?window:globalThis);
