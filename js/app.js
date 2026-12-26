@@ -473,8 +473,27 @@ function bindShellEvents(){
  if($('#shopBtnTop')) $('#shopBtnTop').onclick=()=>{ closeMobileMenus(); openPartsShop(); };
  if($('#backBtn')) $('#backBtn').onclick=()=>{ closeMobileMenus(); goBack(); };
  const lo=$('#logout');
- if(lo) lo.onclick=()=>WP.Fenster?WP.Fenster.leaving(signOut):signOut();
- async function signOut(){audit('logout'); try{ if(WP.Team&&WP.Team.autoClockOut) await WP.Team.autoClockOut(); }catch(e){} try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
+ if(lo) lo.onclick=()=>WP.Fenster?WP.Fenster.leaving(askSignOut):askSignOut();
+ // One sign-in per tab (js/auth.js): when the same account is open in another tab, the user says whether only this
+ // tab leaves or the account is signed out everywhere on this device (owner 26.12.2026).
+ async function askSignOut(){
+   let n=0; try{ n=WP.AuthTab?await WP.AuthTab.others():0; }catch(e){}
+   if(!n) return signOut(false);
+   const ar=db.settings.uiLang==='ar', tx=(de,a)=>ar?a:de;
+   document.querySelectorAll('.ask-overlay').forEach(x=>x.remove());
+   const box=document.createElement('div'); box.className='ask-overlay';
+   box.innerHTML=`<div class="ask-box" role="dialog"><h3>${tx('Dieses Konto ist noch in einem anderen Tab offen','هالحساب مفتوح بتبويب تاني كمان')}</h3>
+     <p>${tx('Nur diesen Tab abmelden: der andere Tab arbeitet weiter, und hier können Sie sich mit einem anderen Konto anmelden.','خروج من هالتبويب بس: التبويب التاني بيضل شغّال، وهون فيك تدخل بحساب تاني.')}</p>
+     <div class="ask-actions" style="flex-wrap:wrap"><button type="button" class="btn ghost" id="soNo">${t('cancelBtn')}</button>
+     <button type="button" class="btn bad" id="soAll">${tx('Überall abmelden','خروج من كل التبويبات')}</button>
+     <button type="button" class="btn primary" id="soHere">${tx('Nur diesen Tab','هالتبويب بس')}</button></div></div>`;
+   document.body.appendChild(box);
+   box.querySelector('#soNo').onclick=()=>box.remove();
+   box.querySelector('#soAll').onclick=()=>{ box.remove(); signOut(false); };
+   box.querySelector('#soHere').onclick=()=>{ box.remove(); signOut(true); };
+ }
+ // onlyHere: the person stays signed in (and clocked in) in the other tab; nothing of the device is cleared.
+ async function signOut(onlyHere){audit('logout'); try{ if(!onlyHere&&WP.Team&&WP.Team.autoClockOut) await WP.Team.autoClockOut(); }catch(e){} try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ if(onlyHere) WP.AuthTab.leave(); else await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(!onlyHere&&typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(!onlyHere&&typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
  if($('#company')) $('#company').onchange=e=>{
    const next=visibleCompanies().find(c=>c.id===e.target.value);
    if(!next) return;
@@ -1450,7 +1469,8 @@ function simpleModal(title,fields,onSave){
   try{
     if(window.supabase && window.SUPABASE_URL && window.SUPABASE_KEY){
       window._wpInviteHash = /type=invite/.test(location.hash||'');
-      window.supabaseClient = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY);
+      // One sign-in per tab (js/auth.js, WP.AuthTab): a tab never follows the account of another tab.
+      window.supabaseClient = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY, window.WP&&WP.AuthTab?WP.AuthTab.options():undefined);
       // Cloud identity fix (2026-11-08): the SDK fires this event only
       // after it has itself validated a recovery link's token against
       // the server (signature + expiry) -- never for an ordinary

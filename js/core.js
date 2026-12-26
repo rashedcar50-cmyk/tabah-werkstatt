@@ -356,7 +356,8 @@ async function initializeStorage(){
             rev.onsuccess=()=>done({data:data.result,revision:rev.result});
           });
           if(next.revision<=revision || pendingWrites || _saveTimer || storageFailed || window.WP?.Payments?.posting?.()) return;
-          db=load(next.data); revision=next.revision; publishDatabase();
+          const own=ownPrefs();
+          db=load(next.data); revision=next.revision; keepOwnPrefs(own); publishDatabase();
           if(session?.company) session.company=db.companies.find(c=>c.id===session.company.id)||session.company;
           _mergedFromOtherTab=true; showMergedIfIdle();
         }catch(e){ storageError('Änderungen aus einem anderen Tab konnten nicht geladen werden.'); }
@@ -366,6 +367,18 @@ async function initializeStorage(){
   }catch(e){
     return storageError('Lokale Daten konnten nicht geöffnet oder übernommen werden. Bitte Speicher prüfen und erneut laden.');
   }
+}
+// Two tabs can belong to two people (one sign-in per tab, js/auth.js): language, font, Maxi's face and the other
+// personal settings (js/doc-sync.js, PREFS) of this tab's person stay when the tab of somebody else has saved.
+function ownPrefs(){
+  const me=String((typeof session!=='undefined'&&session&&session.authId)||''), keys=window.WP?.DocSync?.PREFS||[];
+  if(!me || !db?.settings || String(db.settings.prefsOwner||'')!==me) return null;
+  return {me, keys, values:Object.fromEntries(keys.filter(k=>db.settings[k]!==undefined).map(k=>[k,db.settings[k]]))};
+}
+function keepOwnPrefs(own){
+  if(!own || !db?.settings || String(db.settings.prefsOwner||'')===own.me) return;
+  own.keys.forEach(k=>{ if(k in own.values) db.settings[k]=own.values[k]; else delete db.settings[k]; });
+  db.settings.prefsOwner=own.me;
 }
 async function persistNow(){
   _saveTimer=null;
