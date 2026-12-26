@@ -251,6 +251,27 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.ok(steps.slice(1).every(([e, part, own]) => e === 'customers' && part === '1' && own), JSON.stringify(steps));
       await page.evaluate(() => { script.length = 0; });
 
+      // 6b. As a new workshop does it (test 26.12.2026): a list, and the data sheet of a vehicle of that same list, with an
+      // order in words, while practice is still on. The list needs no service, no remark that other files are missing,
+      // the sheet goes into the vehicle of the list and never makes a second one, one tap ends practice and enters.
+      await page.evaluate(() => { db.settings.maxiPractice = true; globalThis.dispatchEvent(new Event('maxi-mode')); asked.length = 0;
+        pull([['liste.csv', 'Name;Kennzeichen;Fahrgestellnummer;Telefon;Marke\nMira Probe;ZZ-QX 77;WVWZZZ1KZ6W000891;040 777;VW\nNils Probe;ZZ-QX 78;WVWZZZ1KZ6W000892;040 778;VW', 'text/csv'], ['blatt.txt', 'FIN WVWZZZ1KZ6W000891 Sitze 5', 'text/plain']]);
+        script.push({ kind: 'vehicle', answer: 'Die anderen Dateien fehlen.', vehicle: { vin: 'WVWZZZ1KZ6W000891', seats: '5' } }); });
+      const cards6 = await page.locator('.wai-confirm').count(), cars6 = await page.evaluate(() => db.vehicles.length);
+      await input.fill(lang === 'ar' ? 'اقرأ كل الملفات وسجّل كل معلومة بمكانها' : 'Lies alle Dateien und trage alles ein');
+      await send();
+      await page.waitForFunction((n) => document.querySelectorAll('.wai-confirm').length > n, cards6);
+      const both = page.locator('.wai-confirm').last();
+      await both.locator('.wai-list').waitFor();
+      assert.equal(await page.locator('.wai-confirm').count(), cards6 + 1, 'no card for a new vehicle');
+      assert.match(await both.innerText(), /blatt\.txt/);
+      assert.equal(await page.evaluate(() => asked.length), 1, 'only the sheet needs the service');
+      assert.ok(!(await page.locator('.wai-log').innerText()).includes('Die anderen Dateien fehlen.'));
+      await both.locator('button').nth(2).click();
+      await page.waitForFunction(() => db.vehicles.find((x) => x.plate === 'ZZ-QX 77')?.seats === '5');
+      assert.deepEqual(await page.evaluate(() => [db.vehicles.length, db.settings.maxiPractice, db.vehicles.find((x) => x.plate === 'ZZ-QX 77').factoryData.files.length, !!db.customers.find((c) => c.name === 'Mira Probe')]), [cars6 + 2, false, 1, true]);
+      await page.evaluate(() => { closeModal(); });
+
       // 7. Practice mode reads only. A file that cannot be read changes nothing. A question about a file is answered.
       await page.evaluate(() => { db.settings.maxiPractice = true; uploads.length = 0; pull([['d.txt', 'x', 'text/plain']]); script.push({ kind: 'vehicle', vehicle: { vin: 'WVWZZZ1KZ6W000001', seats: '5' } }); });
       await send();
