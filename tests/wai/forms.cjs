@@ -105,7 +105,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.ok(!/Name \/ Firma|الاسم \/ الشركة/.test(head), head);
       assert.equal(await page.locator('#content .alert').count(), 0, 'no warning for 1 of 0');
       await page.locator('#add').click();
-      await fill({ f_sku: 'S1', f_name: 'Luftfilter', f_qty: '2', f_minQty: '0', f_buy: '12,50', f_sell: '1.019,90' });
+      await fill({ pt_sku: 'S1', pt_name: 'Luftfilter', pt_qty: '2', pt_minQty: '0', pt_buy: '12,50', pt_sell: '1.019,90' });
       await page.locator('#msave').click();
       await page.waitForFunction(() => db.inventory.length === 2);
       assert.deepEqual(await page.evaluate(() => (({ qty, minQty, buy, sell }) => [qty, minQty, buy, sell])(db.inventory[1])), [2, 0, 12.5, 1019.9]);

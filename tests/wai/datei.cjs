@@ -300,7 +300,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       // 6d. A whole workshop from another program (owner 26.12.2026): thousands of rows go to the account in packets, a packet
       // the server refuses goes row by row, old invoices become an archive and nothing else.
       const before8 = await page.evaluate(() => { WP.maxiWait = undefined; asked.length = 0; script.length = 0; inserted.length = 0; db.settings.maxiPractice = false;
-        const people = ['Kundennummer;Vorname;Nachname;Telefon;Kennzeichen;FIN;Marke'], stock = ['Artikelnummer;Bezeichnung;Bestand;Mindestbestand;EK;VK;Lagerplatz'], bills = ['Rechnungsnummer;Rechnungsdatum;Kundennummer;Kunde;Kennzeichen;Netto;MwSt;Brutto;Status;Positionen'];
+        const people = ['Kundennummer;Vorname;Nachname;Telefon;Kennzeichen;FIN;Marke'], stock = ['Artikelnummer;Bezeichnung;Bestand;Mindestbestand;EK;VK;Lagerplatz;Suchbegriff'], bills = ['Rechnungsnummer;Rechnungsdatum;Kundennummer;Kunde;Kennzeichen;Netto;MwSt;Brutto;Status;Positionen'];
         for (let i = 0; i < 450; i++) {
           people.push(['K-' + (7000 + i), 'Vor' + i, 'Nachname' + i, '040 77' + (1000 + i), 'ZZ-GR ' + (1000 + i), 'WVWZZZ1KZ6W1' + (10000 + i), 'VW'].join(';'));
           bills.push(['RE-' + (100 + i), '15.03.2025', 'K-' + (7000 + i), 'Vor' + i + ' Nachname' + i, 'ZZ-GR ' + (1000 + i), '100,00', '19,00', '119,00', i % 9 ? 'bezahlt' : 'offen', 'Oelwechsel | Filter'].join(';'));
@@ -313,13 +313,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await send();
       await page.waitForFunction((k) => document.querySelectorAll('.wai-confirm').length > k, before8[5]);
       const big = page.locator('.wai-confirm').last(), bigText = await big.innerText();
-      assert.match(bigText, /Lagerplatz/);
+      assert.match(bigText, /Suchbegriff/, 'a column without a field is told');
       assert.match(bigText, /BAD2/);
       await big.locator('button').nth(0).click();
       await page.waitForFunction(() => db.oldInvoices?.length > 400 && ['customers', 'vehicles', 'inventory'].every((k) => db[k].every((x) => x.cloudId)), null, { timeout: 60000 });
       assert.deepEqual(await page.evaluate(() => [db.customers.length, db.vehicles.length, db.inventory.length, db.journal.length, db.invoices.length]), [before8[0] + 450, before8[1] + 450, before8[2] + 1501, before8[3], before8[4]]);
-      assert.deepEqual(await page.evaluate(() => { const x = db.oldInvoices.find((r) => r.number === 'RE-109'), c = db.customers.find((r) => r.kdNr === 'K-7009'); return [db.oldInvoices.filter((r) => /^RE-/.test(r.number)).length, x.customerId === c.id, !!x.vehicleId, x.net, x.tax, x.gross, x.status, x.lines.length, db.inventory.find((r) => r.sku === 'ART7').buy,
-        new Set(db.inventory.map((r) => r.cloudId)).size === db.inventory.length, db.vehicles.every((v) => v.cloudId)]; }), [450, true, true, 100, 19, 119, 'open', 2, 1234.5, true, true]);
+      assert.deepEqual(await page.evaluate(() => { const x = db.oldInvoices.find((r) => r.number === 'RE-109'), c = db.customers.find((r) => r.kdNr === 'K-7009'); return [db.oldInvoices.filter((r) => /^RE-/.test(r.number)).length, x.customerId === c.id, !!x.vehicleId, x.net, x.tax, x.gross, x.status, x.lines.length, db.inventory.find((r) => r.sku === 'ART7').buy + db.inventory.find((r) => r.sku === 'ART7').loc,
+        new Set(db.inventory.map((r) => r.cloudId)).size === db.inventory.length, db.vehicles.every((v) => v.cloudId)]; }), [450, true, true, 100, 19, 119, 'open', 2, '1234.5R7', true, true]);
       const calls = await page.evaluate(() => inserted.reduce((m, [name, row]) => ((m[name] ||= []).push(Array.isArray(row) ? row.length : 1), m), {}));
       assert.ok(calls.customers.length <= 4 && calls.vehicles.length <= 4, JSON.stringify([calls.customers, calls.vehicles]));
       assert.equal(Math.max(...calls.inventory), 200);

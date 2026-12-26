@@ -129,7 +129,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       const kinds = {
         vehicle: [() => vehicleModal(), '#pl', 'HH-XY 9'], order: [() => repairModal(), '#rc', 'klappert'], expense: [() => expenseModal(), '#xSupp', 'Vermieter'],
         purchase: [() => purchaseManualModal(), '#p_supplier', 'Lieferant X'], scan: [() => scanPurchaseDocument(), null], photo: [() => addVehiclePhoto('v1'), null],
-        appointment: [() => appointmentModal(), '#an', 'Inspektion'], part: [() => partModal(), '#f_name', 'Öl'], journal: [() => journalModal(), '#f_note', 'Miete'],
+        appointment: [() => appointmentModal(), '#an', 'Inspektion'], part: [() => partModal(), '#pt_name', 'Öl'], journal: [() => journalModal(), '#f_note', 'Miete'],
         employee: [() => WP.Team && teamModal('emp', null), '#tmName', 'Ali'], schein: [() => openScheinWizard({ resume: { license_plate: 'HH-ZZ 1', brand: 'Opel' } }), '#w_make', 'Opel Astra'],
         payment: [() => { db.invoices[0].number = 'RE-9'; db.invoices[0].lifecycle = undefined; Object.assign(db.invoices[0], { total: 100, net: 84.03, payment: 'open' }); paymentModal('i1'); }, null],
       };
