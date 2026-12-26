@@ -58,6 +58,74 @@
     save(); // js/doc-sync.js sends it
   }
 
+  // ---- costs ---- (owner 26.12.2026 19:47) Two prices including VAT that the user sets: storage, and mounting when the
+  // tyres are fetched. Whether they are paid is never typed: it is what the invoice says that was written for them
+  // (invoice.tyreSet = "<set>|fee+mount"), so a cancelled invoice opens the cost again by itself.
+  const COST = [['fee', 'Einlagerung', 'التخزين'], ['mount', 'Montage bei Abholung', 'التركيب عند الاستلام']];
+  const price = (v) => { const t = s(v); if (!t) return null; const n = Number(W.latNum(t)); return Number.isFinite(n) && n >= 0 && n < 100000 ? Math.round(n * 100) / 100 : NaN; };
+  const eur = (n) => Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+  const mayBill = () => roleCan('invoices') === true && W.canEdit() === true;
+  function bill(x, k) {
+    if (roleCan('invoices') !== true) return x.bills?.[k] || null; // a mechanic sees what the office last knew
+    const C = WP.InvoiceLifecycle, inv = companyRows('invoices').find((i) => { const [set, what] = String(i.tyreSet || '').split('|'); return set === x.id && String(what).split('+').includes(k) && C.isIssued(i) && !C.isCancelled(i) && !C.isStornoDoc(i); });
+    if (!inv) return null;
+    const open = WP.Payments.balance(inv).openAmount, last = WP.Payments.history(inv).at(-1);
+    return { number: inv.number, paid: !(open > 0), date: String(last?.date || inv.date || '').slice(0, 10), method: last?.method || inv.payment || '' };
+  }
+  const due = (x) => COST.filter(([k]) => x[k] > 0 && !bill(x, k)?.paid);
+  const owed = (x) => due(x).reduce((n, [k]) => n + x[k], 0);
+  // Kept at the set for the roles that do not see invoices.
+  function noteBills(x) {
+    if (roleCan('invoices') !== true) return;
+    const now = Object.fromEntries(COST.map(([k]) => [k, bill(x, k)]).filter(([, b]) => b));
+    if (JSON.stringify(now) !== JSON.stringify(x.bills || {})) { x.bills = now; put(x); }
+  }
+  const billed = (inv) => { const x = find(String(inv.tyreSet).split('|')[0]); if (x) noteBills(x); if (session.page === 'tyres') page(); };
+  // Net prices of the lines so that the invoice ends exactly at the sum that was agreed.
+  function lines(x, items) {
+    const text = [s(x.number), plateOf(x), SEASON[x.season]?.[0]].filter(Boolean).join(', '), want = Math.round(items.reduce((n, [, g]) => n + g, 0) * 100), rows = items.map(([k, g]) => ({ sku: '', name: (k === 'fee' ? 'Einlagerung Reifen' : 'Montage Reifen') + ' (' + text + ')', qty: 1, price: Math.round(g / 1.19 * 100) / 100, tax: 19, kind: 'labor' }));
+    const total = () => Math.round(W.computeInvoiceTotals(rows, 0, undefined, true).total * 100), start = Math.round(rows[0].price * 100);
+    // Some sums cannot be reached from net prices and 19 % (45,00 € gives 44,99 or 45,01): then the cent is the customer's.
+    let best = null;
+    for (const step of [0, -1, 1, -2, 2]) {
+      rows[0].price = (start + step) / 100;
+      const gap = want - total();
+      if (gap >= 0 && (!best || gap < best.gap)) best = { gap, price: rows[0].price };
+    }
+    if (best) rows[0].price = best.price;
+    return rows;
+  }
+  // The price as an invoice can say it.
+  const exact = (g) => (g > 0 ? Math.round(W.computeInvoiceTotals(lines({}, [['fee', g]]), 0, undefined, true).total * 100) / 100 : g);
+  const told = (g, e) => { if (g !== e) toast(L('Wegen der MwSt-Rundung: ', 'بسبب تقريب الضريبة صار: ') + eur(e)); return e; };
+  function pay(x) {
+    if (!mayBill()) return toast(L('Dafür fehlt die Berechtigung für Rechnungen', 'ما عندك صلاحية الفواتير'));
+    const cash = roleCan('cashbook') && W.cashStatus?.().enabled, first = due(x).length ? due(x).map(([k]) => k) : COST.filter(([k]) => !bill(x, k)).map(([k]) => k);
+    modal(L('Bezahlen und Rechnung schreiben', 'دفع وكتابة فاتورة') + ' · ' + esc(x.number), `<p><b>${esc(who(x))}</b> · ${ltr(plateOf(x))}</p>${COST.map(([k, de, a]) => { const b = bill(x, k); return `<div class="toolbar" style="align-items:center"><label style="display:flex;gap:8px;align-items:center;flex:1;min-width:190px"><input type="checkbox" id="tp_${k}" style="width:auto;min-height:0" ${b ? 'disabled' : first.includes(k) && (x.status === 'out' || k === 'fee' || x[k] > 0 && x.status === 'out') ? 'checked' : ''}>${L(de, a)}</label>${b ? `<span class="status ${b.paid ? 'ok' : 'warn'}">${L('Rechnung', 'فاتورة')} ${ltr(b.number)} · ${b.paid ? L('bezahlt', 'مدفوعة') : L('offen', 'مفتوحة')}</span>` : `<input id="tp_${k}v" inputmode="decimal" dir="ltr" style="max-width:130px" value="${x[k] > 0 ? esc(Number(x[k]).toFixed(2).replace('.', ',')) : ''}" aria-label="${L(de, a)} €"> €`}</div>`; }).join('')}
+      <p class="hint">${L('Preise inklusive 19 % MwSt. Es öffnet sich die fertige Rechnung, ausgestellt wird sie mit Ihrem Tippen.', 'الأسعار مع ضريبة 19%. بتنفتح الفاتورة جاهزة، وبتصدر لما تضغط إنت.')}</p>
+      <div class="toolbar"><button type="button" class="btn primary" data-pay="cash" ${cash ? '' : 'disabled style="opacity:.45"'}>💶 ${L('Bar', 'كاش')}</button><button type="button" class="btn primary" data-pay="card">💳 ${L('Karte', 'بطاقة')}</button><button type="button" class="btn" data-pay="bank">🏦 ${L('Überweisung', 'تحويل بنكي')}</button></div>${cash ? '' : `<p class="hint">⚠ ${L('Barzahlung geht erst, wenn Kasse und TSE in den Einstellungen aktiv sind.', 'الدفع الكاش بيشتغل بس لما يتفعّل الصندوق وجهاز TSE بالإعدادات.')}</p>`}`);
+    for (const b of D.querySelectorAll('#modalRoot [data-pay]')) b.onclick = () => {
+      const items = [];
+      for (const [k] of COST) {
+        if (!$('#tp_' + k)?.checked) continue;
+        const g = price($('#tp_' + k + 'v').value);
+        if (!(g > 0)) return toast(L('Betrag prüfen', 'راجع المبلغ'));
+        items.push([k, g]);
+      }
+      if (!items.length) return toast(L('Bitte auswählen, was bezahlt wird', 'اختار شو عم يندفع'));
+      for (const it of items) x[it[0]] = it[1] = told(it[1], exact(it[1]));
+      put(x);
+      closeModal();
+      W.invoiceDesigner('invoice', ownerOf(x)?.id || '', null, x.vehicleId || '', { lines: lines(x, items), tax: 19, discount: 0, tyreSet: x.id + '|' + items.map(([k]) => k).join('+'), serviceDate: todayISO() });
+      if ($('#pay')) $('#pay').value = b.dataset.pay;
+      if (!ownerOf(x) && $('#fcustName') && who(x)) { $('#fcustName').value = who(x); $('#fcustName').dispatchEvent(new W.Event('input')); }
+    };
+  }
+  // In the window of the invoice: invoice and sheet on paper together.
+  const invoiceBar = (inv) => { const x = find(String(inv.tyreSet).split('|')[0]); return x ? `<div class="toolbar" style="margin:0 0 8px"><button type="button" class="btn small primary" data-tyre-both="${esc(inv.id)}">🖨️ ${x.status === 'out' ? L('Rechnung und Abholschein', 'الفاتورة مع ورقة الاستلام') : L('Rechnung und Annahmeschein', 'الفاتورة مع ورقة الإيداع')}</button></div>` : ''; };
+  const both = (inv, x) => W.printDocMarkup('invoices', inv.id, W.buildDocHTML('invoices', inv.id) + `<div style="break-before:page">${sheet(x, x.status === 'out')}</div>`);
+  function printBoth(id) { const inv = companyRows('invoices').find((i) => i.id === id), x = inv && find(String(inv.tyreSet).split('|')[0]); if (x) W.printPage(both(inv, x)); }
+
   // ---- places ----
   // "1-20", "A1-A12", "01-10", "A, B, Fenster": one entry for every shelf.
   function spread(text) {
@@ -129,7 +197,7 @@
     return table([L('Nummer', 'الرقم'), L('Lager / Regal', 'المستودع / الرف'), L('Kunde', 'الزبون'), L('Fahrzeug', 'السيارة'), L('Reifen', 'الإطارات'), L('Profil (min.)', 'المداس (الأقل)'), L('Baujahr', 'سنة الصنع'), view.tab === 'out' ? L('Abgeholt', 'الاستلام') : L('Seit', 'من تاريخ'), ''], rows.map((x) => [
       `<button type="button" class="btn small ty-one" data-tyre="${esc(x.id)}">${ltr(x.number)}</button>`, '<b class="ty-one">' + ltr(place(x) || '–') + '</b>', esc(who(x) || '–'), '<span class="ty-one">' + ltr(plateOf(x) || '–') + '</span>',
       (SEASON[x.season]?.[2] || '') + ' ' + esc(SEASON[x.season] ? L(SEASON[x.season][0], SEASON[x.season][1]) : '') + '<br>' + ltr(label(x) || '–'), tread(x), ltr([...new Set(wheels(x).map((w) => yearOf(w.dot)).filter(Boolean))].join(', ') || '–') + (old(x) ? ' ⚠' : ''),
-      ltr(day(view.tab === 'out' ? x.outDate : x.date)), (view.tab === 'in' ? `<button type="button" class="btn small ok" data-tyre-out="${esc(x.id)}">${L('Ausgeben', 'تسليم')}</button>` : '') + (x.signIn || x.signOut ? ' ✍' : ''),
+      ltr(day(view.tab === 'out' ? x.outDate : x.date)), (view.tab === 'in' ? `<button type="button" class="btn small ok" data-tyre-out="${esc(x.id)}">${L('Ausgeben', 'تسليم')}</button>` : '') + (x.signIn || x.signOut ? ' ✍' : '') + (owed(x) ? `<div class="status warn ty-one">${ltr(eur(owed(x)))} ${L('offen', 'غير مدفوع')}</div>` : '') + (x.due && view.tab === 'in' ? `<div class="muted ty-one">📅 ${ltr(day(x.due))}</div>` : ''),
     ]), 'tyres');
   }
   function drawPlan() {
@@ -141,9 +209,10 @@
     }).join('') : `<div class="card muted">${L('Noch kein Lager angelegt. Über «Lager und Regale» anlegen.', 'لسا ما في مستودع. ضيفه من «المستودعات والرفوف».')}</div>`;
   }
   D?.addEventListener('click', (e) => {
-    const b = e.target.closest?.('[data-tyre],[data-tyre-out],[data-tyres-of]');
+    const b = e.target.closest?.('[data-tyre],[data-tyre-out],[data-tyres-of],[data-tyre-both]');
     if (!b) return;
     e.stopPropagation();
+    if (b.dataset.tyreBoth) return printBoth(b.dataset.tyreBoth);
     if (b.dataset.tyre) return tyreView(find(b.dataset.tyre));
     if (b.dataset.tyreOut) return handOut(find(b.dataset.tyreOut));
     const f = JSON.parse(b.dataset.tyresOf);
@@ -242,7 +311,9 @@
       <div class="span2"><div class="ty-car" dir="ltr">${wheels(now).map((w, i) => `<fieldset class="ty-wheel" dir="${ar() ? 'rtl' : 'ltr'}"><legend><b>${w.pos}</b> ${L(WHEELS[i][1], WHEELS[i][2])}</legend>${BOX.map(([k, de, a, more]) => `<div class="field"><label for="ty${w.pos}${k}">${L(de, a)}</label><input id="ty${w.pos}${k}" value="${esc(k === 'depth' ? mm(w.depth) : w[k] || '')}" ${more}></div>`).join('')}<button type="button" class="btn small" data-ty-copy="${w.pos}">${L('Für alle vier übernehmen', 'نسخ للأربعة')}</button></fieldset>`).join('')}</div><p class="hint">${L('«Übernehmen» kopiert Größe, Marke, Profil und DOT. Die Profiltiefe wird an jedem Rad gemessen.', '«نسخ» بينقل القياس والماركة والموديل وسنة الصنع. عمق المداس بينقاس لكل إطار لحاله.')}</p></div>
       ${f(L('Lager', 'المستودع'), 'tyHall', hall, 'list="tyHs" autocomplete="off"')}${f(L('Regal', 'الرف'), 'tyShelf', shelf, 'list="tyRs" autocomplete="off"')}
       <datalist id="tyHs">${[...new Set(plan().map((h) => h.name).filter(Boolean))].map((h) => `<option value="${esc(h)}">`).join('')}</datalist><datalist id="tyRs"></datalist><div class="span2 hint" id="tyFull"></div>
-      ${f(L('Eingelagert am', 'تاريخ الإيداع'), 'tyDate', String(now.date || '').slice(0, 10), 'type="date"')}${f(L('Bemerkung (Radschrauben, Kappen, Schäden)', 'ملاحظة (براغي، غطيان، أضرار)'), 'tyNote', now.note)}</div>`, () => {
+      ${f(L('Eingelagert am', 'تاريخ الإيداع'), 'tyDate', String(now.date || '').slice(0, 10), 'type="date"')}${f(L('Abholung geplant am', 'تاريخ التسليم المتوقع'), 'tyDue', String(now.due || '').slice(0, 10), 'type="date"')}
+      ${f(L('Kosten Einlagerung € (inkl. MwSt)', 'تكلفة التخزين € (مع الضريبة)'), 'tyFee', now.fee === undefined || now.fee === null ? '' : Number(now.fee).toFixed(2).replace('.', ','), 'inputmode="decimal" dir="ltr"' + (x && bill(x, 'fee') ? ' disabled' : ''))}${f(L('Kosten Montage bei Abholung € (inkl. MwSt)', 'تكلفة التركيب عند الاستلام € (مع الضريبة)'), 'tyMount', now.mount === undefined || now.mount === null ? '' : Number(now.mount).toFixed(2).replace('.', ','), 'inputmode="decimal" dir="ltr"' + (x && bill(x, 'mount') ? ' disabled' : ''))}
+      ${f(L('Bemerkung (Radschrauben, Kappen, Schäden)', 'ملاحظة (براغي، غطيان، أضرار)'), 'tyNote', now.note)}</div>`, () => {
       const v = carFrom($('#tyCar').value), typed = s($('#tyCust').value), holder = v && companyRows('customers').find((k) => k.id === v.customerId);
       const c = custFrom(typed) || (holder && (!typed || plain(typed) === plain(nameOf(holder))) ? holder : null);
       const customerName = c ? nameOf(c) : s($('#tyCust').value), plate = v ? v.plate || v.vin : s($('#tyCar').value).toUpperCase();
@@ -258,11 +329,13 @@
       if (!four.some((w) => w.size || w.brand || w.depth !== undefined)) return toast(L('Bitte mindestens ein Rad ausfüllen', 'عبّي إطار واحد على الأقل'));
       const warehouse = s($('#tyHall').value), shelfNow = s($('#tyShelf').value);
       if (!warehouse || !shelfNow) return toast(L('Lager und Regal fehlen', 'ناقص المستودع والرف'));
+      const fee = price($('#tyFee').value), mount = price($('#tyMount').value);
+      if (Number.isNaN(fee) || Number.isNaN(mount)) return toast(L('Betrag prüfen', 'راجع المبلغ'));
       const row = x && find(x.id) || { id: id('ty'), companyId: session.company.id, type: 'set', number: nextNo(), status: 'in', createdAt: new Date().toISOString(), createdBy: session.user?.name || '' };
       // A link that changed takes the number of the account with it (js/doc-sync.js).
       if ((v?.id || '') !== (row.vehicleId || '') || plate !== s(row.plate)) delete row.vehicleCloud;
       if ((c?.id || '') !== (row.customerId || '') || customerName !== s(row.customerName)) delete row.customerCloud;
-      Object.assign(row, { vehicleId: v?.id || '', customerId: c?.id || '', customerName, plate, season: $('#tySeason').value, rim: $('#tyRim').value, wheels: four, warehouse, shelf: shelfNow, date: $('#tyDate').value || todayISO(), note: s($('#tyNote').value) });
+      Object.assign(row, { vehicleId: v?.id || '', customerId: c?.id || '', customerName, plate, season: $('#tySeason').value, rim: $('#tyRim').value, wheels: four, warehouse, shelf: shelfNow, date: $('#tyDate').value || todayISO(), due: $('#tyDue').value || '', fee: told(fee, exact(fee)), mount: told(mount, exact(mount)), note: s($('#tyNote').value) });
       for (const k of OWN) delete row[k]; // now said at each wheel
       put(row);
       audit(x ? 'tyres.update' : 'tyres.in', row.number + ' ' + place(row));
@@ -301,26 +374,29 @@
   }
 
   // ---- one set: look at it, sign, print, hand out ----
-  const snap = (x) => { const c = ownerOf(x), v = carOf(x); return { number: x.number, customer: who(x), address: s(c?.address), phone: s(c?.phone), plate: plateOf(x), car: [v?.make, v?.model].filter(Boolean).join(' '), season: x.season, rim: s(x.rim), wheels: wheels(x).map((w) => ({ pos: w.pos, brand: [w.brand, w.profile].filter(Boolean).join(' '), size: w.size, dot: w.dot, depth: w.depth ?? null, note: s(w.note) })), place: place(x), date: s(x.date), outDate: s(x.outDate), note: s(x.note) }; };
-  const core = (d) => JSON.stringify([d.customer, d.plate, d.season, d.rim, d.wheels, d.note]); // moving to another shelf is no change of the goods
+  const snap = (x) => { const c = ownerOf(x), v = carOf(x); return { number: x.number, customer: who(x), address: s(c?.address), phone: s(c?.phone), plate: plateOf(x), car: [v?.make, v?.model].filter(Boolean).join(' '), season: x.season, rim: s(x.rim), wheels: wheels(x).map((w) => ({ pos: w.pos, brand: [w.brand, w.profile].filter(Boolean).join(' '), size: w.size, dot: w.dot, depth: w.depth ?? null, note: s(w.note) })), place: place(x), date: s(x.date), outDate: s(x.outDate), due: s(x.due), fee: x.fee ?? null, mount: x.mount ?? null, note: s(x.note) }; };
+  const core = (d) => JSON.stringify([d.customer, d.plate, d.season, d.rim, d.wheels, d.note, d.fee ?? null, d.mount ?? null, d.due || '']); // moving to another shelf is no change of the goods
   const changed = (x, sign) => !!sign?.doc && core(sign.doc) !== core(snap(x));
   const drawing = (g) => { const n = (v) => Math.round(Number(v)) || 0, flat = (g?.strokes || []).flat(), xs = flat.filter((_, i) => i % 2 === 0).map(n), ys = flat.filter((_, i) => i % 2).map(n), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8; return flat.length ? `<svg viewBox="${x0} ${y0} ${Math.max(...xs) - x0 + 8} ${Math.max(...ys) - y0 + 8}" style="width:60mm;max-width:100%;height:20mm" preserveAspectRatio="xMinYMax meet"><path d="${g.strokes.map((l) => l.reduce((o, v, i) => o + (i % 2 ? ' ' + n(v) : (i ? 'L' : 'M') + n(v)), '') + (l.length === 2 ? 'l1 1' : '')).join('')}" fill="none" stroke="#10243c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ''; };
   function tyreView(x) {
     if (!x || !may()) return;
     const line = (n, v) => (v ? `<p>${n}: <b>${v}</b></p>` : ''), signed = (g, n) => (g ? `<div class="card" style="margin-top:8px"><div class="muted">✍ ${n} · ${esc(g.name || '')} · ${ltr(day(g.at) + ' ' + new Date(g.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }))}</div>${drawing(g)}${changed(x, g) ? `<div class="status warn">${L('Danach geändert. Auf dem Blatt steht, was unterschrieben wurde.', 'تعدّل بعد التوقيع. الورقة بتضل متل ما انوقّعت.')}</div>` : ''}</div>` : '');
     const out = x.status === 'out';
+    noteBills(x);
     modal('🛞 ' + esc(x.number) + ' · ' + esc(out ? L('abgeholt', 'مستلَم') : place(x)), `<div class="toolbar">
       ${out ? '' : `<button type="button" class="btn ok" id="tvOut">${L('Ausgeben', 'تسليم للزبون')}</button><button type="button" class="btn primary" id="tvSign">✍ ${L('Annahme unterschreiben', 'توقيع الإيداع')}</button><button type="button" class="btn" id="tvFar">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button>`}
       ${out && !x.signOut ? `<button type="button" class="btn primary" id="tvSignOut">✍ ${L('Empfang unterschreiben', 'توقيع الاستلام')}</button><button type="button" class="btn" id="tvFarOut">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button>` : ''}
+      ${mayBill() && COST.some(([k]) => !bill(x, k)) ? `<button type="button" class="btn ${owed(x) ? 'primary' : ''}" id="tvPay">💶 ${L('Bezahlen und Rechnung', 'دفع وفاتورة')}</button>` : ''}
       <button type="button" class="btn" id="tvPrint">🖨️ ${L('Annahmeschein', 'ورقة الإيداع')}</button>${out ? `<button type="button" class="btn" id="tvPrintOut">🖨️ ${L('Abholschein', 'ورقة الاستلام')}</button>` : `<button type="button" class="btn" id="tvLabel">🏷️ ${L('Etiketten', 'لصاقات')}</button>`}
       <button type="button" class="btn" id="tvEdit">${t('edit')}</button>${out ? `<button type="button" class="btn" id="tvBack">${L('Wieder einlagern', 'رجوع للمستودع')}</button>` : ''}${(x.signIn || x.signOut) && !isWorkshopOwner() ? '' : `<button type="button" class="btn bad" id="tvDel">${t('deleteBtn')}</button>`}</div>
       ${line(L('Kunde', 'الزبون'), esc(who(x)) + (ownerOf(x) ? (ownerOf(x).phone ? ' · ' + ltr(ownerOf(x).phone) : '') : who(x) ? ` <span class="status warn">${L('nicht verknüpft', 'مو مربوط')}</span>` : ''))}${line(L('Fahrzeug', 'السيارة'), plateOf(x) ? ltr([plateOf(x), carOf(x)?.make, carOf(x)?.model].filter(Boolean).join(' ')) + (carOf(x) ? '' : ` <span class="status warn">${L('nicht verknüpft', 'مو مربوط')}</span>`) : '')}
-      ${line(L('Reifen', 'الإطارات'), esc((SEASON[x.season] ? SEASON[x.season][2] + ' ' + L(SEASON[x.season][0], SEASON[x.season][1]) : '') + (x.rim ? ' ' + L(RIM[x.rim]?.[0] || '', RIM[x.rim]?.[1] || '') : '')) + ' · ' + ltr(label(x)))}${line(L('Lager / Regal', 'المستودع / الرف'), ltr(place(x)))}${line(L('Eingelagert am', 'تاريخ الإيداع'), ltr(day(x.date)))}${line(L('Abgeholt am', 'تاريخ الاستلام'), x.outDate ? ltr(day(x.outDate)) : '')}${line(L('Bemerkung', 'ملاحظة'), esc(x.note || ''))}
+      ${line(L('Reifen', 'الإطارات'), esc((SEASON[x.season] ? SEASON[x.season][2] + ' ' + L(SEASON[x.season][0], SEASON[x.season][1]) : '') + (x.rim ? ' ' + L(RIM[x.rim]?.[0] || '', RIM[x.rim]?.[1] || '') : '')) + ' · ' + ltr(label(x)))}${line(L('Lager / Regal', 'المستودع / الرف'), ltr(place(x)))}${line(L('Eingelagert am', 'تاريخ الإيداع'), ltr(day(x.date)))}${line(L('Abgeholt am', 'تاريخ الاستلام'), x.outDate ? ltr(day(x.outDate)) : '')}${line(L('Abholung geplant am', 'تاريخ التسليم المتوقع'), !out && x.due ? ltr(day(x.due)) : '')}${COST.map(([k, de, a]) => { const b = bill(x, k); return x[k] > 0 || b ? line(L(de, a), ltr(eur(x[k])) + ' · ' + (b ? `<span class="status ${b.paid ? 'ok' : 'warn'}">${b.paid ? L('bezahlt', 'تم الدفع') : L('noch offen', 'غير مدفوعة')} · ${ltr(b.number)}</span>` : `<span class="status warn">${L('noch nicht bezahlt', 'لم يتم الدفع')}</span>`)) : ''; }).join('')}${line(L('Bemerkung', 'ملاحظة'), esc(x.note || ''))}
       <div class="table-wrap"><table><thead><tr><th></th><th>${L('Profiltiefe', 'عمق المداس')}</th><th>${L('Größe', 'القياس')}</th><th>${L('Marke', 'الماركة')}</th><th>DOT</th><th>${L('Zustand', 'الحالة')}</th></tr></thead><tbody>${wheels(x).map((w) => `<tr><td><b>${w.pos}</b></td><td>${ltr(w.depth === undefined ? '–' : mm(w.depth) + ' mm')}</td><td>${ltr(w.size || '–')}</td><td>${ltr([w.brand, w.profile].filter(Boolean).join(' ') || '–')}</td><td>${ltr(w.dot || '–')}</td><td>${esc(w.note || '')}</td></tr>`).join('')}</tbody></table></div>
       ${worn(x) ? `<p class="status ${worn(x) === 'bad' ? 'bad' : 'warn'}">⚠ ${worn(x) === 'bad' ? L('Profil unter dem gesetzlichen Minimum von 1,6 mm.', 'المداس تحت الحد القانوني 1,6 مم.') : L('Wenig Profil: Kunden auf neue Reifen ansprechen.', 'المداس قليل: احكي مع الزبون عن إطارات جديدة.')}</p>` : ''}${old(x) ? `<p class="status warn">⚠ ${L('Reifen 10 Jahre oder älter.', 'الإطارات عمرها 10 سنين أو أكتر.')}</p>` : ''}
       ${signed(x.signIn, L('Annahme', 'الإيداع'))}${signed(x.signOut, L('Empfang', 'الاستلام'))}`);
     const on = (q, go) => { const b = D.querySelector('#modalRoot ' + q); if (b) b.onclick = go; };
     on('#tvEdit', () => tyreModal(x));
+    on('#tvPay', () => pay(x));
     on('#tvOut', () => handOut(x));
     on('#tvPrint', () => W.exportPrint('tyres', 'in:' + x.id));
     on('#tvPrintOut', () => W.exportPrint('tyres', 'out:' + x.id));
@@ -450,7 +526,7 @@
   }
   function handOut(x) {
     if (!x) return;
-    modal(L('Reifen ausgeben', 'تسليم الإطارات') + ' · ' + esc(x.number), `<p><b>${esc(who(x))}</b> · ${ltr(plateOf(x))}<br>${ltr(label(x))}<br>📍 <b>${ltr(place(x))}</b></p>${changed(x, x.signIn) ? `<p class="status warn">${L('Die Daten wurden nach der Annahme geändert.', 'البيانات تعدّلت بعد الإيداع.')}</p>` : ''}
+    modal(L('Reifen ausgeben', 'تسليم الإطارات') + ' · ' + esc(x.number), `<p><b>${esc(who(x))}</b> · ${ltr(plateOf(x))}<br>${ltr(label(x))}<br>📍 <b>${ltr(place(x))}</b></p>${changed(x, x.signIn) ? `<p class="status warn">${L('Die Daten wurden nach der Annahme geändert.', 'البيانات تعدّلت بعد الإيداع.')}</p>` : ''}${owed(x) ? `<p class="status warn">💶 ${L('Noch nicht bezahlt: ', 'لسا ما اندفع: ')}${ltr(eur(owed(x)))}</p>` : ''}${mayBill() && COST.some(([k]) => !bill(x, k)) ? `<div class="toolbar"><button type="button" class="btn ${owed(x) ? 'primary' : ''}" id="toPay">💶 ${L('Zuerst bezahlen und Rechnung', 'أول شي دفع وفاتورة')}</button></div>` : ''}
       <div class="toolbar"><button type="button" class="btn primary" id="toSign">✍ ${L('Kunde unterschreibt hier', 'الزبون بيوقّع هون')}</button><button type="button" class="btn" id="toFar">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button><button type="button" class="btn" id="toPaper">🖨️ ${L('Auf Papier unterschreiben', 'توقيع على الورقة')}</button></div>`);
     const give = () => { x.status = 'out'; x.outDate = todayISO(); };
     $('#toSign').onclick = async () => {
@@ -460,6 +536,7 @@
       redraw(x);
     };
     $('#toFar').onclick = () => far(x, 'signOut');
+    if ($('#toPay')) $('#toPay').onclick = () => pay(x);
     $('#toPaper').onclick = () => { give(); put(x); audit('tyres.out', x.number); redraw(x); W.exportPrint('tyres', 'out:' + x.id); };
   }
   // The field to sign in: finger, mouse, pen, pen display or a signature tablet that the computer sees as a pen or mouse.
@@ -470,7 +547,7 @@
       const box = D.createElement('div');
       box.className = 'ask-overlay ty-sign';
       if (german) box.dir = 'ltr';
-      box.innerHTML = `<div class="ask-box" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(who(x))} · ${ltr(plateOf(x))} · ${esc(SEASON[x.season] ? L(SEASON[x.season][0], SEASON[x.season][1]) : '')}</p><table class="ty-what" dir="ltr">${wheels(x).map((w) => `<tr><td><b>${w.pos}</b></td><td>${esc(one(w))}</td><td>${w.depth === undefined ? '' : esc(mm(w.depth)) + ' mm'}</td><td>${esc(w.note || '')}</td></tr>`).join('')}</table>${x.note ? `<p>${esc(x.note)}</p>` : ''}<canvas aria-label="${esc(L('Unterschriftsfeld', 'مكان التوقيع'))}"></canvas>
+      box.innerHTML = `<div class="ask-box" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(who(x))} · ${ltr(plateOf(x))} · ${esc(SEASON[x.season] ? L(SEASON[x.season][0], SEASON[x.season][1]) : '')}</p><table class="ty-what" dir="ltr">${wheels(x).map((w) => `<tr><td><b>${w.pos}</b></td><td>${esc(one(w))}</td><td>${w.depth === undefined ? '' : esc(mm(w.depth)) + ' mm'}</td><td>${esc(w.note || '')}</td></tr>`).join('')}</table>${x.note ? `<p>${esc(x.note)}</p>` : ''}${COST.some(([k]) => x[k] > 0) ? `<p>${COST.filter(([k]) => x[k] > 0).map(([k, de, a]) => esc(L(de, a)) + ': <b>' + ltr(eur(x[k])) + '</b>').join(' · ')}</p>` : ''}<canvas aria-label="${esc(L('Unterschriftsfeld', 'مكان التوقيع'))}"></canvas>
         <div class="field"><label>${L('Name in Druckschrift', 'الاسم')}</label><input value="${esc(who(x))}" maxlength="120"></div><div class="ask-actions"><button type="button" class="btn ghost" data-k="no">${german ? 'Abbrechen' : t('cancelBtn')}</button><button type="button" class="btn" data-k="clear">${L('Löschen', 'مسح')}</button><button type="button" class="btn primary" data-k="ok">${L('Unterschrift übernehmen', 'اعتماد التوقيع')}</button></div></div>`;
       D.body.append(box);
       const c = box.querySelector('canvas'), g = c.getContext('2d'), strokes = [];
@@ -529,13 +606,23 @@
   const grid = 'border:1px solid #99a;padding:4px 6px;text-align:start;vertical-align:top';
   const cells = (tag, a) => '<tr>' + a.map((c) => `<${tag} style="${grid}">${c}</${tag}>`).join('') + '</tr>';
   const letter = () => { const w = workshop() || {}; return `<div style="border-bottom:2px solid #0B2A4A;padding-bottom:6px;margin-bottom:10px"><b style="font-size:18px;color:#0B2A4A">${esc(w.workshopName || session.company?.name || '')}</b><br><span style="font-size:11px">${esc([w.workshopAddress, w.workshopPhone, w.workshopEmail].filter(Boolean).join(' · '))}</span></div>`; };
+  // Amount, paid or paid on collection; what the user did not set stays an empty line to fill in by hand.
+  // A price that came or changed after the signature is shown as such, the signature never seems to cover it.
+  function costs(x, d, out, signature) {
+    const box = (on) => (on ? '☒' : '☐'), rows = COST.map(([k, de]) => {
+      const b = bill(x, k), sum = x[k] ?? d[k] ?? null, set = sum !== null, was = d[k] ?? null, later = signature && set && was !== sum ? `<br><small>${was === null ? 'nach der Unterschrift ergänzt' : 'unterschrieben: ' + esc(eur(was))}</small>` : '';
+      return cells('td', [de, set ? `<b>${esc(eur(sum))}</b>${later}` : '<span style="display:inline-block;min-width:26mm;border-bottom:1px solid #333">&nbsp;</span> €',
+        set && !(sum > 0) ? 'kostenlos' : `${box(b?.paid)} bezahlt${b?.paid ? ' am ' + esc(day(b.date)) : ''}<br>${box(set && !b?.paid)} ${b && !b.paid ? 'offen' : out ? 'noch nicht bezahlt' : 'noch nicht bezahlt, Zahlung bei Abholung'}`, b ? esc(b.number) : '']);
+    });
+    return `<table style="margin-top:10px">${cells('th', ['Kosten (inkl. 19 % MwSt)', 'Betrag', 'Zahlung', 'Rechnung'])}${rows.join('')}</table>${out ? '' : `<p><b>Abholung geplant am:</b> ${x.due || d.due ? esc(day(x.due || d.due)) : '<span style="display:inline-block;min-width:35mm;border-bottom:1px solid #333">&nbsp;</span>'}</p>`}`;
+  }
   function sheet(x, out) {
     const g = out ? x.signOut : x.signIn, d = g?.doc || snap(x), kind = SEASON[d.season]?.[0] || '';
-    return `<div class="print-doc" dir="ltr" lang="de" style="text-align:left">${letter()}<h1 style="font-size:20px">${out ? 'Abholschein Reifen' : 'Einlagerungsschein Reifen'} ${esc(d.number)}</h1>
+    return `<div class="print-doc" dir="ltr" lang="de" style="text-align:left;padding:0 1mm">${letter()}<h1 style="font-size:20px">${out ? 'Abholschein Reifen' : 'Einlagerungsschein Reifen'} ${esc(d.number)}</h1>
       <table style="margin-bottom:10px">${cells('td', ['<b>Kunde</b><br>' + [d.customer, d.address, d.phone].filter(Boolean).map(esc).join('<br>'), '<b>Fahrzeug</b><br>' + [d.plate, d.car].filter(Boolean).map(esc).join('<br>'), '<b>Eingelagert am</b><br>' + esc(day(d.date)) + (out ? '<br><b>Abgeholt am</b><br>' + esc(day(d.outDate)) : '') + '<br><b>Lager / Regal</b><br>' + esc(d.place)])}</table>
       <p><b>${esc([kind, RIM[d.rim]?.[0] !== '–' ? RIM[d.rim]?.[0] : ''].filter(Boolean).join(' '))}</b></p>
       <table>${cells('th', ['Position', 'Marke / Profil', 'Größe', 'DOT / Baujahr', 'Profiltiefe', 'Zustand'])}${d.wheels.map((w) => cells('td', [w.pos + ' · ' + ((WHEELS.find(([p]) => p === w.pos) || [])[1] || ''), esc(w.brand), esc(w.size), esc(w.dot), w.depth === null ? '' : esc(mm(w.depth)) + ' mm', esc(w.note)])).join('')}</table>
-      ${d.note ? `<p><b>Bemerkung:</b> ${esc(d.note)}</p>` : ''}<p style="margin-top:14px">${out ? 'Die oben genannten Reifen habe ich heute erhalten.' : 'Die oben genannten Reifen wurden zur Einlagerung übergeben. Zustand und Profiltiefe wie angegeben.'}</p>
+      ${d.note ? `<p><b>Bemerkung:</b> ${esc(d.note)}</p>` : ''}${costs(x, d, out, g)}<p style="margin-top:14px">${out ? 'Die oben genannten Reifen habe ich heute erhalten.' : 'Die oben genannten Reifen wurden zur Einlagerung übergeben. Zustand und Profiltiefe wie angegeben.'}</p>
       <div style="display:flex;gap:16mm;margin-top:14mm;align-items:flex-end"><div style="flex:1">${g ? drawing(g) : '<div style="height:20mm"></div>'}<div style="border-top:1px solid #333;font-size:11px;padding-top:3px">${g ? esc(g.name) + ', ' + esc(new Date(g.at).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' })) + ' · elektronisch unterschrieben' : 'Datum, Unterschrift Kunde'}</div></div>
       <div style="flex:1"><div style="height:20mm"></div><div style="border-top:1px solid #333;font-size:11px;padding-top:3px">Datum, Unterschrift Werkstatt</div></div></div></div>`;
   }
@@ -553,7 +640,7 @@
     if (what === 'label') return `<div class="print-doc" dir="ltr" style="display:grid;grid-template-columns:1fr 1fr;gap:6mm">${wheels(x).map((w) => `<div style="border:2px solid #000;border-radius:3mm;padding:5mm;text-align:center;break-inside:avoid"><div style="font-size:34px;font-weight:800">${esc(place(x))}</div><div style="font-size:11px">Lager / Regal</div><div style="font-size:26px;font-weight:700">${esc(plateOf(x) || who(x))}</div><div style="font-size:15px">${esc(who(x))}</div><div style="font-size:40px;font-weight:800">${w.pos}</div><div style="font-size:13px">${esc([SEASON[x.season]?.[0], one(w)].filter(Boolean).join(' · '))}<br>${esc(x.number)} · ${esc(day(x.date))}</div></div>`).join('')}</div>`;
     return sheet(x, what === 'out');
   }
-  WP.Tyres = { page, button, paper, spread, plan, yearOf, wheels, place, stored, nextNo, free, WHEELS };
+  WP.Tyres = { page, button, paper, spread, plan, yearOf, wheels, place, stored, nextNo, free, billed, invoiceBar, both, lines, WHEELS };
   Object.assign(W, { tyreModal, tyreHallModal });
   (WP.pages ||= {}).tyres = page;
 })(window);

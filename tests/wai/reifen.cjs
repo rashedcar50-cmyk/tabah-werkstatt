@@ -113,6 +113,34 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       assert.ok(paper[0].includes('HH-AB 123') && paper[0].includes('HH-CD 4') && !paper[0].includes('<b id="evil">'));
       assert.ok(paper[1].includes('HH-AB 123') && !paper[1].includes('HH-CD 4'));
       assert.equal(paper[2].split('Halle Süd / 3').length, 5);
+      // Costs: empty lines as long as nothing is set; storage is paid by card now, mounting is paid on collection.
+      await page.evaluate(() => { globalThis.pages = []; globalThis.printPage = (h) => pages.push(h); });
+      const inSheet = () => page.evaluate((id) => WP.Tyres.paper('in:' + id), x.id);
+      assert.match(await inSheet(), /Einlagerung<[^]*border-bottom[^]*☐ bezahlt[^]*☐ noch nicht bezahlt, Zahlung bei Abholung/);
+      await page.evaluate((id) => { closeModal(); tyreModal(db.tyreSets.find((r) => r.id === id)); }, x.id);
+      for (const [k, v] of [['#tyFee', '49,90'], ['#tyMount', '40'], ['#tyDue', '2027-04-15']]) await page.fill(k, v);
+      await save();
+      assert.match(await inSheet(), /49,90\s€[^]*nach der Unterschrift[^]*☐ bezahlt[^]*☒ noch nicht bezahlt, Zahlung bei Abholung[^]*40,00\s€[^]*Abholung geplant am:<\/b> 15\.04\.2027/);
+      await shot('kosten');
+      await page.evaluate(() => { globalThis.reserveInvoiceNumber = (o) => { o.numberSource = 'server'; return Promise.resolve('RE-TEST-0001'); }; globalThis.supabaseClient = null; }); // the counter of the server
+      await root$.locator('#tvPay').click();
+      assert.equal(await root$.locator('[data-pay=cash]').isDisabled(), true, 'no cash without the signed register');
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#tp_fee').checked, document.querySelector('#tp_mount').checked]), [true, false]);
+      await shot('zahlen');
+      await root$.locator('[data-pay=card]').click();
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#pay').value, document.querySelector('#henryGross').textContent, document.querySelector('#fcustName').value]), ['card', '49,90', 'Max Muster']);
+      await save();
+      await page.locator('#askYes').click();
+      await page.waitForFunction(() => db.invoices.some((i) => i.tyreSet && i.number));
+      await page.locator('[data-tyre-both]').click();
+      const paid = await page.evaluate(() => { const i = db.invoices.find((k) => k.tyreSet); return [i.total, i.payment, WP.Payments.balance(i).openAmount, i.number, pages[0].includes('Einlagerungsschein') && pages[0].includes(i.number) && pages[0].includes('class="rechnung'), db.tyreSets.find((r) => r.fee).bills.fee.paid]; });
+      assert.deepEqual([paid[0], paid[1], paid[2], paid[4], paid[5]], [49.9, 'card', 0, true, true]);
+      assert.ok((await inSheet()).includes('☒ bezahlt am') && (await inSheet()).includes(paid[3]));
+      // A cancelled invoice opens the cost again. The mechanic sees the state without seeing invoices.
+      assert.deepEqual(await page.evaluate((id) => { const i = db.invoices.find((k) => k.tyreSet), u = session.user, seen = () => (WP.Tyres.paper('in:' + id).match(/☒ bezahlt/g) || []).length, out = [seen()]; u.role = 'mechanic'; out.push(seen()); u.role = 'manager'; i.status = 'storno'; flushRows(); out.push(seen()); delete i.status; flushRows(); return out; }, x.id), [1, 1, 0]);
+      // The invoice ends at the agreed sum; where 19 % cannot give it (45,00), one cent less, never more.
+      assert.equal(await page.evaluate(() => { let bad = 0; for (let a = 1; a < 160; a++) for (const b of [0, 9.99, 40, 49.9, 35.55, 120]) { const g = [['fee', a + (a % 7) / 10]].concat(b ? [['mount', b]] : []), want = Math.round(g.reduce((n, [, v]) => n + v, 0) * 100); if (Math.round(computeInvoiceTotals(WP.Tyres.lines({ number: 'x' }, g), 0, undefined, true).total * 100) - want < -1 || Math.round(computeInvoiceTotals(WP.Tyres.lines({ number: 'x' }, g), 0, undefined, true).total * 100) > want) bad++; } return [bad, ...[50, 60, 49.9, 45].map((v) => computeInvoiceTotals(WP.Tyres.lines({}, [['fee', v]]), 0, undefined, true).total)].join(); }), '0,50,60,49.9,44.99');
+      await page.evaluate(() => { closeModal(); });
       // At the vehicle and the customer the place is shown. Handing out with a signature frees the shelf.
       await page.evaluate(() => vehicleModal(db.vehicles[0]));
       assert.match(await root$.locator('[data-tyres-of]').innerText(), /Halle Süd \/ 3/);

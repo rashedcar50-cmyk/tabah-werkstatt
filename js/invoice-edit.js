@@ -477,7 +477,7 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
     const wasDraft=!!(existing && existing.lifecycle==='draft');
     const obj={id:existing?existing.id:id('i'),cloudId:existing&&existing.cloudId,companyId:session.company.id,vehicleId:$('#fv').value,km:veh.km||existing&&existing.km||'',customerId:custIdFinal,parts,labor,discount,tax,net,total,date:existing?existing.date:new Date().toISOString(),
       type:kind==='bar'?'Barverkauf':'Rechnung', payment:payMethod, paid:payMethod==='card',
-      number:existing?existing.number:'', calc:invCalcExact?2:undefined, lines, repairId:existing?existing.repairId:(template&&template.repairId)||undefined, auftrag:existing?existing.auftrag:(template&&template.auftrag)||undefined, updatedAt:new Date().toISOString()};
+      number:existing?existing.number:'', calc:invCalcExact?2:undefined, lines, repairId:existing?existing.repairId:(template&&template.repairId)||undefined, auftrag:existing?existing.auftrag:(template&&template.auftrag)||undefined, tyreSet:existing?existing.tyreSet:(template&&template.tyreSet)||undefined, updatedAt:new Date().toISOString()};
     if(!existing){ const sd=$('#fsd')&&$('#fsd').value; if(sd) obj.serviceDate=sd; if(template&&template.km) obj.km=template.km; }
     if(wasDraft){ obj.serviceDate=existing.serviceDate; obj.draftAt=existing.draftAt; if(existing.source) obj.source=existing.source; }
     const arUi=db.settings.uiLang==='ar';
@@ -598,6 +598,7 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
       save(); closeModal(); render();
       const settle=(!existing||wasDraft) && !payLater && ['cash','bank'].includes(obj.payment);
       if(settle) await settleOnIssue(obj);
+      if(obj.tyreSet) WP.Tyres?.billed(obj);   // storage or mounting of tyres (js/reifenlager.js)
       setTimeout(()=>previewInvoice(obj.id), 200);
     };
     const issueOnce=async ()=>{
@@ -852,10 +853,10 @@ function relatedDocsBar(iid){
   const L=window.WP&&WP.InvoiceLifecycle;
   const inv=(db.invoices||[]).find(x=>x.id===iid);
   if(!L || !inv) return '';
-  const docs=L.relatedDocs(db.invoices, inv);
-  if(docs.length<2) return '';
+  const docs=L.relatedDocs(db.invoices, inv), tyres=inv.tyreSet&&WP.Tyres?.invoiceBar(inv)||'';
+  if(docs.length<2) return tyres;
   const label={invoice:'Rechnung', storno:'Stornorechnung', replacement:'Neue Rechnung (Korrektur)'};
-  return `<div class="toolbar rel-docs" style="flex-wrap:wrap;gap:6px;margin:0 0 8px"><span style="align-self:center;font-weight:600">Zugehörige Belege:</span>`+
+  return tyres+`<div class="toolbar rel-docs" style="flex-wrap:wrap;gap:6px;margin:0 0 8px"><span style="align-self:center;font-weight:600">Zugehörige Belege:</span>`+
     docs.map(d=>`<button type="button" class="btn small${d.id===iid?' primary':''}" ${d.id===iid?'disabled':''} onclick="previewInvoice('${d.id}')">${esc(label[L.docRole(d)])} ${esc(d.number||'')}${d.status==='storno'?' · storniert':''}</button>`).join('')+`</div>`;
 }
 // Closing an invoice that is not saved (owner 06.12.2026: the parts of a Teiltool cart were lost with one tap on

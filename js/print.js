@@ -208,6 +208,9 @@ function exportPrint(type, id){
   let page='';
   try{ page=printDocMarkup(type,id); }
   catch(e){ console.error(e); return toast((e&&e.message)||t('printFail')); }
+  printPage(page);
+}
+function printPage(page){
   const iframe=getPrintFrame();
   let done=false;
   const go=()=>{
