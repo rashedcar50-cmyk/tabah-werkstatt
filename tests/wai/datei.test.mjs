@@ -295,6 +295,10 @@ test('tyre lists: a set for every line, four depths in one cell, linked by plate
   assert.deepEqual([a.vehicleId, a.customerId, a.customerName, a.plate, a.season, a.size, a.warehouse, a.shelf, a.date, a.wheels.map((w) => w.pos + w.depth).join(' ')], ['v1', 'c1', 'Hans Probe', 'ZZ-R 1', 'w', '205/55 R16', 'A', '12', '2026-04-02', 'VL6 VR6.5 HL5 HR5']);
   assert.deepEqual([b.vehicleId, b.customerName, b.plate, b.season, b.wheels[3].depth, b.date], ['', 'Eva Klein', 'XX-Y 9', 's', 4, '2026-12-26']);
   assert.equal(D.book('tyres', rows, out.add, cars, make, '', people).add.length, 0);
+  // Two customers of one name: the owner of the car is meant, in tyre lists and in old invoices.
+  const twins = { customers: [{ id: 'c8', name: 'Hans Probe' }, { id: 'c1', name: 'Hans Probe' }] };
+  assert.equal(D.book('tyres', [{ plate: 'ZZ-R 1', customer: 'Hans Probe', size: '205/55 R16', shelf: '1' }], [], cars, make, '', twins).add[0].customerId, 'c1');
+  assert.deepEqual(D.book('invoices', [{ invNo: '1', date: '01.02.2026', plate: 'ZZ-R 1', customer: 'Hans Probe', gross: '5' }, { invNo: '2', date: '01.02.2026', customer: 'Hans Probe', gross: '5' }], [], cars, make, '', twins).add.map((x) => x.customerId), ['c1', '']);
   const shelf = [['Artikelnummer', 'Bezeichnung', 'Hersteller', 'Bestand', 'Lagerplatz', 'EAN'], ['X1', 'Filter', 'Norka', '4', 'A1-1', '400'], ['X1', 'Filter', '', '3', 'C9', ''], ['X2', 'Kerze', 'Norka', '1', 'B2', '']], s = D.tableOf(shelf), list = D.take(shelf, s);
   assert.deepEqual([s.sure, D.spare(shelf, s)], [true, []]);
   assert.deepEqual(D.book('stock', list, [], [], make, '').add.map((x) => [x.qty, x.loc, x.maker, x.ean]), [[7, 'A1-1, C9', 'Norka', '400'], [1, 'B2', 'Norka', undefined]]);

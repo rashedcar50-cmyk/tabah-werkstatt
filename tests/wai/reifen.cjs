@@ -105,6 +105,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.locator('[data-ty-tab=plan]').click();
       assert.equal(await page.locator('.ty-shelf.full').count(), 2);
       await shot('plan');
+      // Only the name was kept with the set, and two customers have it: the owner of the car, with address and phone.
+      assert.deepEqual(await page.evaluate(() => { const at = { companyId: session.company.id }; db.customers.push({ id: 'c9', ...at, name: 'Max Muster', phone: '0999' }); db.tyreSets.push({ id: 'x9', ...at, type: 'set', number: 'RL-26-0099', status: 'in', vehicleId: 'v1', customerId: '', customerName: 'Max Muster', season: 's', warehouse: '7', shelf: 'B', date: '2026-12-01', wheels: [] }); flushRows();
+        const p = WP.Tyres.paper('in:x9'), out = [p.includes('Weg 1'), p.includes('0160 111'), p.includes('0999'), WP.Tyres.button({ customerId: 'c1' }).includes('(2)'), WP.Tyres.button({ customerId: 'c9' })]; db.customers.pop(); db.tyreSets.pop(); flushRows(); return out; }), [true, true, false, true, '']);
       // Lists: all, and one customer alone.
       const paper = await page.evaluate((id) => [WP.Tyres.paper(''), WP.Tyres.paper('customer:' + id), WP.Tyres.paper('label:' + id)], x.id);
       assert.ok(paper[0].includes('HH-AB 123') && paper[0].includes('HH-CD 4') && !paper[0].includes('<b id="evil">'));
