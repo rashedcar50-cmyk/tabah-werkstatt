@@ -150,6 +150,87 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       console.log('reifen ' + lang + ' ' + width + ': OK');
       await page.close();
     }
+    // Two devices of one workshop: the computer asks, the tablet shows the field by itself, the signature comes back.
+    const store = new Map();
+    let tick = 0;
+    const device = async (width, height, touch) => {
+      const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', hasTouch: touch }), page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', (e) => { throw e; });
+      await page.route('**/*', (r) => {
+        const url = new URL(r.request().url()), file = path.join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+        if (url.host !== 'app.invalid' || !file.startsWith(root) || !fs.existsSync(file) || url.pathname.endsWith('sw.js')) return r.abort();
+        return r.fulfill({ body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'text/plain' });
+      });
+      await page.exposeFunction('serverRead', () => [...store.values()]);
+      await page.exposeFunction('serverPut', (kind, rows) => {
+        const done = [], refused = [];
+        for (const r of rows) {
+          const old = store.get(kind + r.id);
+          if ((old?.rev || 0) !== (r.rev || 0)) { refused.push(r.id); continue; }
+          const row = { kind, id: r.id, data: r.data, deleted: !!r.deleted, rev: (old?.rev || 0) + 1, updated_at: new Date(Date.UTC(2026, 11, 26) + ++tick * 1000).toISOString() };
+          store.set(kind + r.id, row);
+          done.push({ id: r.id, rev: row.rev });
+        }
+        return { done, refused };
+      });
+      await page.goto('https://app.invalid/');
+      await page.waitForFunction(() => typeof globalThis.goPage === 'function' && globalThis.WP?.Tyres);
+      await page.evaluate(() => {
+        WP.signWait = 150;
+        const query = () => { const tests = []; let single = 0; const q = { select: () => q, order: () => q, range: () => q, limit: (n) => (single = n, q), eq: (k, v) => (k !== 'company_id' && tests.push((r) => r[k] === v), q), gte: (k, v) => (tests.push((r) => r[k] >= v), q), in: (k, v) => (tests.push((r) => v.includes(r[k])), q),
+          not: () => (tests.push((r) => r.data.ask != null), q), then: (ok, no) => serverRead().then((all) => { const data = all.filter((r) => tests.every((t) => t(r))); return { data: single ? data.slice(0, single) : data, error: null }; }).then(ok, no) }; return q; };
+        const none = { select: () => none, eq: () => none, then: (ok) => ok({ data: null, error: { message: 'x' } }) };
+        globalThis.supabaseClient = { from: (t) => t === 'workshop_docs' ? query() : new Proxy(none, { get: (o, k) => o[k] || (() => none) }), rpc: (name, a) => name === 'workshop_docs_put' ? serverPut(a.p_kind, a.p_rows).then((data) => ({ data, error: null })) : Promise.resolve({ data: null, error: { message: 'x' } }), auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
+        const company = db.companies[0], at = { companyId: company.id };
+        db.settings.uiLang = 'de';
+        db.customers = [{ id: 'c1', ...at, cloudId: 12, name: 'Max Muster' }];
+        db.vehicles = [{ id: 'v1', ...at, cloudId: 11, customerId: 'c1', plate: 'HH-AB 123' }];
+        db.tyreSets = [];
+        session = { authId: 'u1', user: { id: 'u1', name: 'Test', email: 't@example.org', role: 'manager' }, company, page: 'tyres' };
+        render(true);
+      });
+      return page;
+    };
+    const desk = await device(1200, 800, false), tab = await device(810, 1080, true);
+    await desk.evaluate(async () => { db.tyreSets.push({ id: 't1', companyId: session.company.id, type: 'set', number: 'RL-26-0001', status: 'in', vehicleId: 'v1', customerId: 'c1', season: 'w', warehouse: 'A', shelf: '1', date: '2026-12-26', wheels: [{ pos: 'VL', size: '205/55 R16', depth: 6 }] }); save(); await WP.DocSync.run(true); render(true); });
+    await tab.locator('#tyPad').click();
+    await tab.locator('.ty-pad').waitFor();
+    await desk.locator('[data-tyre=t1]').click();
+    await desk.locator('#tvFar').click();
+    await desk.locator('.ty-wait').waitFor();
+    // Taken back at the computer: the field on the tablet disappears again.
+    await tab.locator('.ty-sign canvas').waitFor();
+    assert.match(await tab.locator('.ty-sign').innerText(), /Reifen übergeben[^]*HH-AB 123[^]*205\/55 R16[^]*6 mm/);
+    if (process.env.SHOT) await tab.screenshot({ path: process.env.SHOT + 'tablet.png' });
+    await desk.locator('.ty-wait button').click();
+    await tab.locator('.ty-sign').waitFor({ state: 'detached' });
+    const draw = async () => { const b = await tab.locator('.ty-sign canvas').boundingBox(); await tab.mouse.move(b.x + 30, b.y + 80); await tab.mouse.down(); for (let i = 1; i < 20; i++) await tab.mouse.move(b.x + 30 + i * 12, b.y + 80 + (i % 2 ? 40 : -30)); await tab.mouse.up(); await tab.locator('.ty-sign [data-k=ok]').click(); };
+    await desk.waitForFunction(() => !db.tyreSets[0].ask && !document.querySelector('.ty-wait'));
+    await desk.locator('#tvFar').click();
+    await tab.locator('.ty-sign canvas').waitFor();
+    await draw();
+    await desk.waitForFunction(() => db.tyreSets[0].signIn && !document.querySelector('.ty-wait'));
+    assert.deepEqual(await desk.evaluate(() => [db.tyreSets[0].status, db.tyreSets[0].signIn.name, 'ask' in db.tyreSets[0], db.tyreSets.length, document.querySelector('#modalRoot').innerText.includes('Annahme · Max Muster')]), ['in', 'Max Muster', false, 1, true]);
+    // The same way for handing out. After a restart the tablet is again the screen to sign on, holding the button ends it.
+    await tab.evaluate(() => { document.querySelector('.ty-pad').remove(); });
+    await tab.waitForTimeout(500);
+    await tab.evaluate(() => { goPage('tyres'); });
+    await tab.locator('.ty-pad').waitFor();
+    await desk.locator('#tvOut').click();
+    await desk.locator('#toFar').click();
+    await tab.locator('.ty-sign canvas').waitFor();
+    assert.match(await tab.locator('.ty-sign').innerText(), /Reifen erhalten/);
+    await draw();
+    await desk.waitForFunction(() => db.tyreSets[0].status === 'out' && db.tyreSets[0].signOut);
+    const hold = await tab.locator('.ty-pad button').boundingBox();
+    await tab.mouse.move(hold.x + 20, hold.y + 10);
+    await tab.mouse.down();
+    await tab.waitForTimeout(2300);
+    await tab.mouse.up();
+    await tab.locator('.ty-pad').waitFor({ state: 'detached' });
+    assert.equal(await tab.evaluate(() => sessionStorage.getItem('tabahPad')), null);
+    console.log('reifen two devices: OK');
   } finally {
     await browser.close();
   }

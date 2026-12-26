@@ -96,7 +96,7 @@
   function page() {
     if (!may()) return;
     const inside = stored(), tab = (k, text) => `<button type="button" class="btn small ${view.tab === k ? 'primary' : ''}" data-ty-tab="${k}">${text}</button>`;
-    $('#content').innerHTML = head(L('Reifenlager', 'مستودع الإطارات (Reifenlager)'), `<div class="toolbar"><button class="btn primary" id="tyNew">${L('Reifen einlagern', 'إيداع إطارات')}</button><button class="btn" id="tyHalls">${L('Lager und Regale', 'المستودعات والرفوف')}</button></div>`) +
+    $('#content').innerHTML = head(L('Reifenlager', 'مستودع الإطارات (Reifenlager)'), `<div class="toolbar"><button class="btn primary" id="tyNew">${L('Reifen einlagern', 'إيداع إطارات')}</button><button class="btn" id="tyHalls">${L('Lager und Regale', 'المستودعات والرفوف')}</button><button class="btn" id="tyPad">✍ ${L('Dieses Gerät zum Unterschreiben', 'خلّي هالجهاز للتوقيع')}</button></div>`) +
       `<div class="share-bar"><button class="btn small" onclick="exportPrint('tyres','')">🖨️ ${L('Ganze Liste drucken', 'طباعة القائمة الكاملة')}</button><button class="btn small" id="tyPrintOne">🖨️ ${L('Liste eines Kunden', 'قائمة زبون واحد')}</button></div>
       <p class="muted">${inside.length} ${L('Sätze eingelagert', 'طقم محفوظ')}${halls().length ? ' · ' + free() + ' ' + L('Plätze frei', 'مكان فاضي') : ''}</p>
       <div class="steps">${tab('in', L('Eingelagert', 'محفوظة') + ' (' + inside.length + ')')}${tab('out', L('Abgeholt', 'مستلَمة') + ' (' + (sets().length - inside.length) + ')')}${tab('plan', L('Lagerplan', 'مخطط المستودع'))}</div>
@@ -104,6 +104,8 @@
     $('#tyNew').onclick = () => tyreModal(null, view.vehicle ? { vehicleId: view.vehicle } : view.customer ? { customerId: view.customer } : {});
     $('#tyHalls').onclick = () => tyreHallModal();
     $('#tyPrintOne').onclick = () => printOne();
+    $('#tyPad').onclick = () => pad();
+    try { if (W.sessionStorage.getItem('tabahPad') === session.company.id) pad(); } catch { /* no storage */ }
     for (const b of D.querySelectorAll('[data-ty-tab]')) b.onclick = () => { view.tab = b.dataset.tyTab; page(); };
     if (view.tab === 'plan') return drawPlan();
     const filter = view.vehicle ? companyRows('vehicles').find((v) => v.id === view.vehicle)?.plate : view.customer ? nameOf(companyRows('customers').find((c) => c.id === view.customer) || {}) : '';
@@ -301,8 +303,8 @@
     const line = (n, v) => (v ? `<p>${n}: <b>${v}</b></p>` : ''), signed = (g, n) => (g ? `<div class="card" style="margin-top:8px"><div class="muted">✍ ${n} · ${esc(g.name || '')} · ${ltr(day(g.at) + ' ' + new Date(g.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }))}</div>${drawing(g)}${changed(x, g) ? `<div class="status warn">${L('Danach geändert. Auf dem Blatt steht, was unterschrieben wurde.', 'تعدّل بعد التوقيع. الورقة بتضل متل ما انوقّعت.')}</div>` : ''}</div>` : '');
     const out = x.status === 'out';
     modal('🛞 ' + esc(x.number) + ' · ' + esc(out ? L('abgeholt', 'مستلَم') : place(x)), `<div class="toolbar">
-      ${out ? '' : `<button type="button" class="btn ok" id="tvOut">${L('Ausgeben', 'تسليم للزبون')}</button><button type="button" class="btn primary" id="tvSign">✍ ${L('Annahme unterschreiben', 'توقيع الإيداع')}</button>`}
-      ${out && !x.signOut ? `<button type="button" class="btn primary" id="tvSignOut">✍ ${L('Empfang unterschreiben', 'توقيع الاستلام')}</button>` : ''}
+      ${out ? '' : `<button type="button" class="btn ok" id="tvOut">${L('Ausgeben', 'تسليم للزبون')}</button><button type="button" class="btn primary" id="tvSign">✍ ${L('Annahme unterschreiben', 'توقيع الإيداع')}</button><button type="button" class="btn" id="tvFar">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button>`}
+      ${out && !x.signOut ? `<button type="button" class="btn primary" id="tvSignOut">✍ ${L('Empfang unterschreiben', 'توقيع الاستلام')}</button><button type="button" class="btn" id="tvFarOut">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button>` : ''}
       <button type="button" class="btn" id="tvPrint">🖨️ ${L('Annahmeschein', 'ورقة الإيداع')}</button>${out ? `<button type="button" class="btn" id="tvPrintOut">🖨️ ${L('Abholschein', 'ورقة الاستلام')}</button>` : `<button type="button" class="btn" id="tvLabel">🏷️ ${L('Etiketten', 'لصاقات')}</button>`}
       <button type="button" class="btn" id="tvEdit">${t('edit')}</button>${out ? `<button type="button" class="btn" id="tvBack">${L('Wieder einlagern', 'رجوع للمستودع')}</button>` : ''}${(x.signIn || x.signOut) && !isWorkshopOwner() ? '' : `<button type="button" class="btn bad" id="tvDel">${t('deleteBtn')}</button>`}</div>
       ${line(L('Kunde', 'الزبون'), esc(who(x)) + (ownerOf(x) ? (ownerOf(x).phone ? ' · ' + ltr(ownerOf(x).phone) : '') : who(x) ? ` <span class="status warn">${L('nicht verknüpft', 'مو مربوط')}</span>` : ''))}${line(L('Fahrzeug', 'السيارة'), plateOf(x) ? ltr([plateOf(x), carOf(x)?.make, carOf(x)?.model].filter(Boolean).join(' ')) + (carOf(x) ? '' : ` <span class="status warn">${L('nicht verknüpft', 'مو مربوط')}</span>`) : '')}
@@ -318,6 +320,8 @@
     on('#tvLabel', () => W.exportPrint('tyres', 'label:' + x.id));
     on('#tvSign', () => signFor(x, 'signIn'));
     on('#tvSignOut', () => signFor(x, 'signOut'));
+    on('#tvFar', () => far(x, 'signIn'));
+    on('#tvFarOut', () => far(x, 'signOut'));
     on('#tvBack', () => { x.status = 'in'; delete x.outDate; delete x.signOut; put(x); audit('tyres.back', x.number); redraw(x); });
     on('#tvDel', () => askConfirm(L('Reifensatz löschen?', 'حذف الطقم؟'), x.number + ' · ' + who(x), () => { db.tyreSets = db.tyreSets.filter((k) => k !== x); save(); audit('tyres.delete', x.number); closeModal(); if (session.page === 'tyres') page(); toast(t('deleted')); }));
   }
@@ -326,45 +330,142 @@
     if (x[field]) { const ok = await new Promise((go) => askConfirm(L('Neu unterschreiben?', 'توقيع من جديد؟'), L('Die bisherige Unterschrift wird ersetzt.', 'التوقيع القديم بينشال.'), () => go(true))); if (!ok) return; }
     const g = await sign(field === 'signIn' ? L('Reifen übergeben', 'إيداع الإطارات') : L('Reifen erhalten', 'استلام الإطارات'), x);
     if (!g || !find(x.id)) return false;
-    x[field] = { ...g, doc: snap(x) };
-    put(x);
-    audit('tyres.' + field, x.number);
+    signed(x, field, g);
     redraw(x);
     return true;
+  }
+  // The signature takes along what it was given for. Signing for the receipt hands the set out.
+  function signed(x, field, g) {
+    if (field === 'signOut' && x.status !== 'out') Object.assign(x, { status: 'out', outDate: todayISO() });
+    x[field] = { ...g, doc: snap(x) };
+    delete x.ask;
+    put(x);
+    audit('tyres.' + field, x.number);
+  }
+
+  // ---- signing on another device (owner 26.12.2026 19:16: any device, iPad or tablet) ----
+  // The computer asks, a tablet or phone of the same workshop that waits for signatures shows the field by itself, and the
+  // signature is back at the computer a moment later. The question travels with the set in the account, nothing else is
+  // opened to the outside: the other device is signed in to the same workshop.
+  const LIFE = 30 * 60000, rows = () => W.supabaseClient?.from('workshop_docs').select('id,data').eq('company_id', session.company.id).eq('kind', 'tyres').eq('deleted', false);
+  const sync = async (pull) => {
+    let ok = true;
+    for (let i = 0; i < 2; i++) ok = await WP.DocSync.run(pull); // the first may have begun before the change
+    return ok !== false;
+  };
+  const rest = (ms) => new Promise((go) => setTimeout(go, ms));
+  async function far(x, field) {
+    const at = new Date().toISOString();
+    x.ask = { what: field, at };
+    put(x);
+    const box = D.createElement('div');
+    box.className = 'ask-overlay ty-wait';
+    box.innerHTML = `<div class="ask-box" role="dialog"><h3>📱 ${L('Warte auf die Unterschrift …', 'ناطر التوقيع …')}</h3><p>${L('Auf dem Tablet oder Handy: Reifenlager öffnen und «Dieses Gerät zum Unterschreiben» antippen. Das Feld erscheint dort von selbst.', 'على التابلت أو الموبايل: افتح مستودع الإطارات واضغط «خلّي هالجهاز للتوقيع». المربع بيطلع هونيك لحاله.')}</p><div class="ask-actions"><button type="button" class="btn ghost">${t('cancelBtn')}</button></div></div>`;
+    D.body.append(box);
+    let off = false;
+    box.querySelector('button').onclick = () => { off = true; box.remove(); };
+    if (!await sync(false)) toast(L('Keine Verbindung: es wird weiter versucht', 'ما في اتصال، عم نجرّب'));
+    while (!off && box.isConnected && Date.now() - Date.parse(at) < LIFE) {
+      await rest(WP.signWait ?? 2000);
+      const r = await rows()?.eq('id', x.id).limit(1).then((k) => k, () => null), there = r?.data?.[0]?.data;
+      if (there && there.ask?.at !== at && there[field]) {
+        await sync(true);
+        break;
+      }
+    }
+    const now = find(x.id);
+    box.remove();
+    if (!now) return;
+    if (now.ask?.at === at) { delete now.ask; put(now); sync(false); }
+    if (now[field] && !now.ask && !off) { toast(L('Unterschrift ist da', 'وصل التوقيع')); redraw(now); }
+  }
+  // The device in front of the customer: nothing of the program is to be seen, only what he signs.
+  const keep = (on) => { try { on ? W.sessionStorage.setItem('tabahPad', session.company.id) : W.sessionStorage.removeItem('tabahPad'); } catch { /* no storage */ } };
+  async function pad() {
+    if (D.querySelector('.ty-pad')) return;
+    keep(true); // a restart of the program (a new version) leads back to this screen, never to the data in front of a customer
+    const cid = session.company.id, w = workshop() || {}, box = D.createElement('div');
+    box.className = 'ty-pad';
+    box.dir = 'ltr';
+    box.innerHTML = `<div><h1>${esc(w.workshopName || session.company.name || '')}</h1><p>✍ Bitte warten, hier wird gleich unterschrieben.</p><p class="muted" dir="auto">${ar() ? 'هالشاشة بتنطر. بس يطلب الكمبيوتر توقيع بيطلع المربع هون.' : ''}</p></div><button type="button" class="btn ghost">${L('Beenden: 2 Sekunden halten', 'للخروج: اضغط ثانيتين')}</button>`;
+    D.body.append(box);
+    let open = true, hold = null, lock = null;
+    const awake = async () => { try { lock = await W.navigator.wakeLock?.request('screen'); } catch { /* the device decides */ } };
+    const seen = () => { if (!D.hidden && open) awake(); };
+    D.addEventListener('visibilitychange', seen);
+    awake();
+    const b = box.querySelector('button');
+    b.onpointerdown = () => { hold = setTimeout(() => { open = false; keep(false); }, 2000); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold);
+    b.oncontextmenu = (e) => e.preventDefault();
+    const asked = async () => (await rows()?.not('data->ask', 'is', null).limit(20).then((r) => r, () => null))?.data?.filter((r) => r.data?.ask?.at && Math.abs(Date.now() - Date.parse(r.data.ask.at)) < LIFE).sort((p, q) => String(p.data.ask.at).localeCompare(String(q.data.ask.at)));
+    const done = new Set();
+    while (open && box.isConnected && session?.company?.id === cid) {
+      const next = D.hidden ? null : (await asked())?.find((r) => !done.has(r.id + r.data.ask.at));
+      if (next) {
+        await sync(true);
+        const x = find(next.id), ask = x?.ask;
+        if (ask) {
+          let gone = false;
+          // Taken back at the computer: the field disappears.
+          const watch = setInterval(async () => {
+            const l = await asked();
+            if (l && !l.some((r) => r.id === x.id && r.data.ask.at === ask.at)) { gone = true; D.querySelector('.ty-sign [data-k=no]')?.click(); }
+          }, WP.signWait ?? 2500);
+          const g = await sign(ask.what === 'signIn' ? 'Reifen übergeben' : 'Reifen erhalten', x, true);
+          clearInterval(watch);
+          done.add(x.id + ask.at);
+          const now = find(x.id);
+          if (g && !gone && now?.ask?.at === ask.at) {
+            signed(now, ask.what, g);
+            const ok = await sync(false), p = box.querySelector('p');
+            p.textContent = ok ? '✔ Vielen Dank!' : '✔ Vielen Dank! Wird gesendet, sobald die Verbindung da ist.';
+            setTimeout(() => { p.textContent = '✍ Bitte warten, hier wird gleich unterschrieben.'; }, 5000);
+          }
+        }
+      }
+      await rest(WP.signWait ?? 2500);
+    }
+    D.removeEventListener('visibilitychange', seen);
+    lock?.release?.().catch(() => {});
+    D.querySelectorAll('.ty-sign').forEach((n) => n.remove());
+    box.remove();
+    if (session?.company && session.page === 'tyres') page();
   }
   function handOut(x) {
     if (!x) return;
     modal(L('Reifen ausgeben', 'تسليم الإطارات') + ' · ' + esc(x.number), `<p><b>${esc(who(x))}</b> · ${ltr(plateOf(x))}<br>${ltr(label(x))}<br>📍 <b>${ltr(place(x))}</b></p>${changed(x, x.signIn) ? `<p class="status warn">${L('Die Daten wurden nach der Annahme geändert.', 'البيانات تعدّلت بعد الإيداع.')}</p>` : ''}
-      <div class="toolbar"><button type="button" class="btn primary" id="toSign">✍ ${L('Kunde unterschreibt hier', 'الزبون بيوقّع هون')}</button><button type="button" class="btn" id="toPaper">🖨️ ${L('Auf Papier unterschreiben', 'توقيع على الورقة')}</button></div>`);
+      <div class="toolbar"><button type="button" class="btn primary" id="toSign">✍ ${L('Kunde unterschreibt hier', 'الزبون بيوقّع هون')}</button><button type="button" class="btn" id="toFar">📱 ${L('Auf anderem Gerät unterschreiben', 'توقيع على جهاز تاني')}</button><button type="button" class="btn" id="toPaper">🖨️ ${L('Auf Papier unterschreiben', 'توقيع على الورقة')}</button></div>`);
     const give = () => { x.status = 'out'; x.outDate = todayISO(); };
     $('#toSign').onclick = async () => {
       const g = await sign(L('Reifen erhalten', 'استلام الإطارات'), x);
       if (!g || !find(x.id)) return;
-      give();
-      x.signOut = { ...g, doc: snap(x) };
-      put(x);
-      audit('tyres.out', x.number);
+      signed(x, 'signOut', g);
       redraw(x);
     };
+    $('#toFar').onclick = () => far(x, 'signOut');
     $('#toPaper').onclick = () => { give(); put(x); audit('tyres.out', x.number); redraw(x); W.exportPrint('tyres', 'out:' + x.id); };
   }
   // The field to sign in: finger, mouse, pen, pen display or a signature tablet that the computer sees as a pen or mouse.
-  function sign(title, x) {
+  function sign(title, x, german) {
+    const L = german ? (de) => de : (de, a) => (ar() ? a : de);
     return new Promise((done) => {
       D.querySelectorAll('.ty-sign').forEach((n) => n.remove());
       const box = D.createElement('div');
       box.className = 'ask-overlay ty-sign';
-      box.innerHTML = `<div class="ask-box" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(who(x))} · ${ltr([plateOf(x), label(x)].filter(Boolean).join(' · '))}</p><canvas aria-label="${esc(L('Unterschriftsfeld', 'مكان التوقيع'))}"></canvas>
-        <div class="field"><label>${L('Name in Druckschrift', 'الاسم')}</label><input value="${esc(who(x))}" maxlength="120"></div><div class="ask-actions"><button type="button" class="btn ghost" data-k="no">${t('cancelBtn')}</button><button type="button" class="btn" data-k="clear">${L('Löschen', 'مسح')}</button><button type="button" class="btn primary" data-k="ok">${L('Unterschrift übernehmen', 'اعتماد التوقيع')}</button></div></div>`;
+      if (german) box.dir = 'ltr';
+      box.innerHTML = `<div class="ask-box" role="dialog" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(who(x))} · ${ltr(plateOf(x))} · ${esc(SEASON[x.season] ? L(SEASON[x.season][0], SEASON[x.season][1]) : '')}</p><table class="ty-what" dir="ltr">${wheels(x).map((w) => `<tr><td><b>${w.pos}</b></td><td>${esc(one(w))}</td><td>${w.depth === undefined ? '' : esc(mm(w.depth)) + ' mm'}</td><td>${esc(w.note || '')}</td></tr>`).join('')}</table>${x.note ? `<p>${esc(x.note)}</p>` : ''}<canvas aria-label="${esc(L('Unterschriftsfeld', 'مكان التوقيع'))}"></canvas>
+        <div class="field"><label>${L('Name in Druckschrift', 'الاسم')}</label><input value="${esc(who(x))}" maxlength="120"></div><div class="ask-actions"><button type="button" class="btn ghost" data-k="no">${german ? 'Abbrechen' : t('cancelBtn')}</button><button type="button" class="btn" data-k="clear">${L('Löschen', 'مسح')}</button><button type="button" class="btn primary" data-k="ok">${L('Unterschrift übernehmen', 'اعتماد التوقيع')}</button></div></div>`;
       D.body.append(box);
       const c = box.querySelector('canvas'), g = c.getContext('2d'), strokes = [];
-      let line = null, points = 0;
+      let line = null, points = 0, pen = false;
       c.width = Math.round(c.clientWidth || 600);
       c.height = Math.round(c.clientHeight || 220);
       Object.assign(g, { lineWidth: 3, lineCap: 'round', lineJoin: 'round', strokeStyle: '#10243c' });
       const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * c.width / r.width), Math.round((e.clientY - r.top) * c.height / r.height)]; };
       c.onpointerdown = (e) => {
-        if (line || e.button > 0 || points > 6000) return;
+        if (e.pointerType === 'pen') pen = true;
+        if (line || e.button > 0 || points > 6000 || pen && e.pointerType === 'touch') return; // the hand that rests beside the pen
         e.preventDefault();
         c.setPointerCapture?.(e.pointerId);
         const p = at(e);
