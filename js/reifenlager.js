@@ -364,7 +364,9 @@
     D.body.append(box);
     let off = false, up = false;
     box.querySelector('button').onclick = () => { off = true; box.remove(); };
-    if (!await sync(false)) toast(L('Keine Verbindung: es wird weiter versucht', 'ما في اتصال، عم نجرّب'));
+    // Sent: from now on a set without the question has been answered. (Not sent while its customer is not in the account yet.)
+    if (await sync(false)) up = WP.DocSync.encode('tyres', x) !== null;
+    else toast(L('Keine Verbindung: es wird weiter versucht', 'ما في اتصال، عم نجرّب'));
     while (!off && box.isConnected && Date.now() - Date.parse(at) < LIFE) {
       await rest(WP.signWait ?? 2000);
       const r = await rows()?.eq('id', x.id).limit(1).then((k) => k, () => null), there = r?.data?.[0]?.data;
