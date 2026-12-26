@@ -162,8 +162,9 @@ async function serve(deps, request, token) {
     try {
       const response = b.action === 'start'
         ? await deps.call('live/sessions', JSON.stringify({ session: session(b.lang, b.face, b.memory, b.begin ?? 'new'), transport: { type: 'webrtc', sdp: b.sdp } }), 'application/json')
+        // A short text is read in seconds. One that hangs is given up early and asked again (26.12.2026: 100 seconds lost).
         : paper
-        ? await deps.call('responses', JSON.stringify((b.action === 'read' ? reading : question)(b, b.file && await dataUrl(b.file))), 'application/json', 100000)
+        ? await deps.call('responses', JSON.stringify((b.action === 'read' ? reading : question)(b, b.file && await dataUrl(b.file))), 'application/json', b.action === 'read' && !b.file && (b.doc?.length ?? 0) < 5000 ? 45000 : 100000)
         : await deps.call('audio/transcriptions', form(b));
       if (![200, 201].includes(response.status)) {
         const why = await response.json().catch(() => null);

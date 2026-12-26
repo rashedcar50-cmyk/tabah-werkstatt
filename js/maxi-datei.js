@@ -194,7 +194,9 @@
     return null;
   }
   const take = (rows, map) =>
-    rows.slice(map.head + 1).map((r) => Object.fromEntries(map.fields.map(({ column, field }) => [field, s(r[column])]).filter(([, v]) => v && !/^(?:-+|n\/?a|null|undefined)$/i.test(v)))).filter((r) => Object.keys(r).length);
+    rows.slice(map.head + 1).map((r) => Object.fromEntries(map.fields.map(({ column, field }) => [field, s(r[column])]).filter(([, v]) => v && !/^(?:-+|n\/?a|null|undefined)$/i.test(v)))).filter((r) => Object.keys(r).length && !(Object.keys(r).length < 5 && Object.values(r).some((v) => SUM.test(v))));
+  // The line under a table that adds it up is no entry.
+  const SUM = /^(?:zwischen|gesamt|end)?summe:?$|^(?:insgesamt|gesamt|total|übertrag):?$/i;
   // What the server sees of a table: all of a small one, the beginning of a large one.
   function sample(sheets, max = 24000) {
     const small = sheets.reduce((n, x) => n + x.rows.length, 0) <= 40, out = [];

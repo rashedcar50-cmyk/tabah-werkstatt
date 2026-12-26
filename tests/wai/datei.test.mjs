@@ -226,3 +226,8 @@ test('every kind of list a second time: nothing is entered twice (test workshop 
     assert.deepEqual([kind, first.add.length, second.add.length, second.skip], [kind, rows.length, 0, rows.length]);
   }
 });
+
+test('the line that adds a table up is no entry, a payee with such a name is', () => {
+  const rows = [['Datum', 'Empfänger', 'Beschreibung', 'Betrag'], ['01.10.2026', 'Halle', 'Miete', '100'], ['02.10.2026', 'Total Tankstelle', 'Diesel', '50'], ['', '', 'Summe', '150'], ['', 'Gesamt:', '', '150']];
+  assert.deepEqual(D.take(rows, D.tableOf(rows)).map((x) => x.gross), ['100', '50']);
+});

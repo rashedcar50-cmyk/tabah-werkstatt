@@ -342,3 +342,16 @@ test('live: the offer leaves at once, it does not wait for a search of addresses
     if (old.nav) Object.defineProperty(globalThis, 'navigator', old.nav);
   }
 });
+
+test('reading a short text is given up after 45 seconds, a long one or a picture has 100', async () => {
+  const waits = [];
+  const answer = JSON.stringify({ kind: 'other', answer: 'ok', vehicle: {}, extra: [], tables: [], records: [], workshop: {} });
+  const over = { deps: { call: (_p, _b, _t, wait) => (waits.push(wait), Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: answer }] }], usage: { input_tokens: 1, output_tokens: 1 } })) } };
+  for (const [doc, photo] of [['kurz', false], ['x'.repeat(9000), false], ['', true]]) {
+    const b = new FormData();
+    for (const [k, v] of Object.entries({ action: 'read', company_id: 'abc', request_id: id, lang: 'de', message: 'Lies', name: 'a.txt', ...(doc ? { doc } : {}) })) b.set(k, v);
+    if (photo) b.set('file', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], 'seite.jpg', { type: 'image/jpeg' }));
+    await fixture(over).send(b);
+  }
+  assert.deepEqual(waits, [45000, 100000, 100000]);
+});

@@ -1577,7 +1577,7 @@
       for (let i = 0; i < pieces.length; i++) {
         if (pieces.length > 1) tell(i + 1, pieces.length);
         const photo = c.pages && await small(pieces[i]);
-        let data = null;
+        let data = null, full = 0;
         for (let n = 0; n < 3 && !data; n++) {
           const body = new FormData(), id = crypto.randomUUID();
           const parts = { action: 'read', company_id: company, request_id: id, lang, message: (message || T('paperWhat')).slice(0, 1500), name: f.name.slice(0, 200), doc: photo ? '' : pieces[i], expect: got?.kind === 'customers' ? 'customers' : '', part: wish ? '1' : '', parent: wish || '' };
@@ -1592,6 +1592,11 @@
               wish = wish && steps >= 10 ? null : id;
               steps = 0;
             }
+          } else if (r?.problem === 'limit' && full++ < 8) {
+            // Ten requests a minute (0029): many files wait their turn, none is left out.
+            n--;
+            await new Promise((next) => setTimeout(next, WP.maxiWait ?? 9000));
+            if (!current() || halted) return null;
           } else if (r?.problem && r.problem !== 'unavailable') return { problem: r.problem };
         }
         if (!data) return { problem: 'fileFail' }; // a list with a hole is not entered
@@ -1676,7 +1681,12 @@
       send.disabled = true;
       stop.hidden = false;
       if (!phone.active()) setState('thinking');
-      for (const f of all) {
+      // Two files at a time (the server takes two requests of one person), one beside a voice conversation.
+      // What was read is worked through below in the order of the files.
+      const reads = [];
+      let next = 0, ready = 0;
+      const progress = () => wait.textContent = T('fileReading') + (all.length > 1 ? ' ' + ltr(ready + ' / ' + all.length) : '');
+      const readOne = async (f) => {
         let c = null, got = null, problem = '';
         try {
           c = await sheets.open(f);
@@ -1685,7 +1695,7 @@
           const maker = sheets.pl24(c);
           if (maker) {
             const read = await understand(c, f, message, () => {});
-            if (!current()) return true;
+            if (!current()) return null;
             got = { kind: 'vehicle', answer: '', extra: read?.kind === 'vehicle' ? read.extra : [], data: maker.data, vehicle: { ...maker.vehicle, ...(read?.kind === 'vehicle' ? read.vehicle : {}) } };
             for (const [k, v] of Object.entries(maker.vehicle)) got.vehicle[k] ||= v;
           }
@@ -1708,6 +1718,20 @@
           console.error('datei', e);
           problem = 'fileFail';
         }
+        ready++;
+        if (all.length > 1) progress();
+        return { c, got, problem };
+      };
+      const worker = async () => {
+        while (next < all.length && current() && !halted) {
+          const at = next++;
+          reads[at] = await readOne(all[at]);
+        }
+      };
+      if (all.length > 1) progress();
+      await Promise.all(phone.active() || all.length < 2 ? [worker()] : [worker(), worker()]);
+      for (let at = 0; at < all.length; at++) {
+        const f = all[at], { c, got, problem } = reads[at] || {};
         if (!current()) return true;
         if (halted) break;
         if (problem || !got) {
@@ -1869,7 +1893,9 @@
         (o.lost.length ? ' · ⚠ ' + L('kein Fahrzeug mit Kennzeichen: ', 'ما في سيارة بهاللوحة: ') + ltr([...new Set(o.lost)].slice(0, 6).join(', ')) : ''));
       // Invoices to customers of another program are no invoices of this one: they come as a read-only archive, not yet.
       if (other.invoices?.length) bookLines.push('🧾 ' + n(other.invoices.length) + ' ' + L('alte Kundenrechnungen: werden noch nicht übernommen (kommen als Archiv zum Nachlesen, ohne neue Rechnungsnummern).', 'فواتير زبائن قديمة: لسا ما بتنزل (رح تنزل كأرشيف للقراءة، بدون أرقام فواتير جديدة).'));
-      const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
+      const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %'), workshopOwner: L('Inhaber', 'صاحب الورشة'), workshopSteuerNr: L('Steuernummer', 'الرقم الضريبي'), workshopTaxId: L('USt-IdNr.', 'رقم ضريبة المبيعات') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));
+      const named = String(shopData?.name || '').trim(), here = String((call('workshop') || {}).workshopName || '').trim();
+      const nameLine = named && here && named.toLowerCase() !== here.toLowerCase() ? '🏠 ' + L('Name in der Datei: ', 'الاسم بالملف: ') + ltr(named) + ' · ' + L('im Programm bleibt: ', 'بالبرنامج بيضل: ') + ltr(here) : '';
       const some = Object.values(b).some((o) => o.add.length) || shopLines.length;
       if (!p.customers.length && !p.vehicles.length && !p.fills.length && !p.links.length && !some) {
         note([T('fileNone'), ...warn.map(([x, k]) => n(x) + ' ' + T(k)), ...bookLines].join('\n'));
@@ -1882,6 +1908,7 @@
       if (rows.length) add(card, 'div', '👤 ' + n(p.customers.length) + ' ' + T('fileNewCust') + '  ·  🚗 ' + n(p.vehicles.length) + ' ' + T('fileNewCars'));
       for (const line of bookLines) add(card, 'div', line);
       if (shopLines.length) add(card, 'div', '🏠 ' + L('Daten der Werkstatt: ', 'بيانات الورشة: ') + shopLines.join(lang === 'ar' ? '، ' : ', '));
+      if (nameLine) add(card, 'div', nameLine);
       for (const [, f, name] of waiting) add(card, 'div', '📄 ' + ltr(f.name) + ' ← ' + L('kommt danach in das Fahrzeug ', 'بينزل بعدها جوّا السيارة ') + ltr(name));
       for (const [x, k] of warn) add(card, 'div', (/Bad|Odd|Loose/.test(k) ? '⚠ ' : '✓ ') + n(x) + ' ' + T(k));
       const box = add(card, 'div', '', 'wai-list');

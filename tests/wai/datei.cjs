@@ -41,6 +41,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
               if (b.action !== 'read') return Promise.resolve({ data: { state: 'warm', commands: [], steps: [], sources: [], answer: '' } });
               asked.push(b);
               const next = script.shift();
+              if (next?.limit) return Promise.resolve({ data: null, error: { context: { status: 429, json: () => Promise.resolve({ code: 'LIMIT' }) } } });
+              if (next?.slow) {
+                globalThis.running = (globalThis.running || 0) + 1;
+                globalThis.most = Math.max(globalThis.most || 0, running);
+                return new Promise((r) => setTimeout(() => {
+                  running--;
+                  r({ data: { kind: 'customers', answer: '', vehicle: {}, extra: [], tables: [], records: [{ name: b.doc.trim(), phone: '040 1' }] } });
+                }, 150));
+              }
               return Promise.resolve(next ? { data: { kind: 'other', answer: '', vehicle: {}, extra: [], tables: [], records: [], ...next } } : { data: null, error: { context: { status: 503 } } });
             },
           },
@@ -271,6 +280,21 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => db.vehicles.find((x) => x.plate === 'ZZ-QX 77')?.seats === '5');
       assert.deepEqual(await page.evaluate(() => [db.vehicles.length, db.settings.maxiPractice, db.vehicles.find((x) => x.plate === 'ZZ-QX 77').factoryData.files.length, !!db.customers.find((c) => c.name === 'Mira Probe')]), [cars6 + 2, false, 1, true]);
       await page.evaluate(() => { closeModal(); });
+
+      // 6c. Many files: two at a time, one refused for the moment (ten requests a minute) comes again, none is left out,
+      // and the card names them in the order of the files.
+      await page.evaluate(() => { WP.maxiWait = 50; asked.length = 0; script.length = 0;
+        script.push({ slow: 1 }, { slow: 1 }, { limit: 1 }, { slow: 1 }, { slow: 1 }, { slow: 1 });
+        pull(['Erna Eins', 'Zita Zwei', 'Dora Drei', 'Vera Vier', 'Fine Fuenf'].map((x, i) => [i + '.txt', x, 'text/plain'])); });
+      const cards7 = await page.locator('.wai-confirm').count();
+      await input.fill(lang === 'ar' ? 'سجّل كل شي' : 'Bitte eintragen');
+      await send();
+      await page.waitForFunction((n) => document.querySelectorAll('.wai-confirm').length > n, cards7);
+      const five = page.locator('.wai-confirm').last();
+      const names = (await five.innerText()).match(/Erna Eins|Zita Zwei|Dora Drei|Vera Vier|Fine Fuenf/g);
+      assert.deepEqual(names, ['Erna Eins', 'Zita Zwei', 'Dora Drei', 'Vera Vier', 'Fine Fuenf']);
+      assert.deepEqual(await page.evaluate(() => [most, asked.length]), [2, 6]);
+      await five.locator('button').nth(1).click();
 
       // 7. Practice mode reads only. A file that cannot be read changes nothing. A question about a file is answered.
       await page.evaluate(() => { db.settings.maxiPractice = true; uploads.length = 0; pull([['d.txt', 'x', 'text/plain']]); script.push({ kind: 'vehicle', vehicle: { vin: 'WVWZZZ1KZ6W000001', seats: '5' } }); });
