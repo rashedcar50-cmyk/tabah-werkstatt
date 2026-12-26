@@ -1902,6 +1902,7 @@
         if (o.why.length) bookLines.push('⚠ ' + L('Unbrauchbar: ', 'ناقصة: ') + ltr(o.why.join(' ‖ ') + (o.bad > o.why.length ? ' …' : '')));
         if (o.differ.length) bookLines.push('⚠ ' + L('Gleiche Nummer mit anderem Betrag, nur der erste Eintrag zählt: ', 'نفس الرقم بمبلغ مختلف، انحسب أول سطر بس: ') + ltr([...new Set(o.differ)].slice(0, 6).join(', ')));
       }
+      if (p.oddOnes.length) bookLines.push('⚠ ' + L('Fahrgestellnummer prüfen: ', 'راجع رقم الشاسيه: ') + ltr(p.oddOnes.slice(0, 5).join(' ‖ ')));
       if (p.clash.length) bookLines.push('⚠ ' + L('Kundennummer zweimal für verschiedene Personen, beide angelegt: ', 'رقم زبون مكرر لشخصين مختلفين، انضافوا التنين: ') + ltr([...new Set(p.clash)].slice(0, 6).join(', ')));
       if (spare.length) bookLines.push('ℹ ' + L('Spalten ohne Feld im Programm, nicht übernommen: ', 'أعمدة ما إلها خانة بالبرنامج وما نزلت: ') + ltr([...new Set(spare)].slice(0, 15).join(', ')));
       const shopLines = Object.entries(sp).map(([k, x]) => (({ hourlyRate: L('Stundensatz', 'سعر الساعة'), partsMarkup: L('Aufschlag auf Teile %', 'نسبة الربح على القطع %'), workshopOwner: L('Inhaber', 'صاحب الورشة'), workshopSteuerNr: L('Steuernummer', 'الرقم الضريبي'), workshopTaxId: L('USt-IdNr.', 'رقم ضريبة المبيعات') })[k] || call('t', { workshopName: 'wsLegal', workshopAddress: 'address', workshopPhone: 'phone', workshopEmail: 'email' }[k] || '') || k.replace('workshop', '')) + ': ' + ltr(String(x)));

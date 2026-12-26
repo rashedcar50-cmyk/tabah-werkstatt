@@ -290,7 +290,7 @@
   };
   const MONTHS = [/^jan/, /^feb/, /^m(?:a|ae)r/, /^apr/, /^ma[iy]/, /^jun/, /^jul/, /^aug/, /^sep/, /^o[kc]t/, /^nov/, /^de[zc]/];
   const iso = (v) => {
-    const t = s(v), a = t.match(/^(\d{4})-(\d{2})-(\d{2})/), b = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+    const t = s(v).replace(/^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\p{L}*\.?,?\s+/iu, ''), a = t.match(/^(\d{4})-(\d{2})-(\d{2})/), b = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
     const c = t.match(/^(\d{1,2})\.?\s*(\p{L}{3,9})\.?\s*(\d{4})/u), e = t.match(/^(20\d{2})(\d{2})(\d{2})$/), month = c && MONTHS.findIndex((m) => m.test(plain(c[2]))) + 1;
     const out = a ? a[0] : b ? (b[3].length === 2 ? '20' + b[3] : b[3]) + '-' + b[2].padStart(2, '0') + '-' + b[1].padStart(2, '0') : month ? c[3] + '-' + String(month).padStart(2, '0') + '-' + c[1].padStart(2, '0') : e ? e.slice(1).join('-') : /^[2-6]\d{4}$/.test(t) ? day(+t).split('.').reverse().join('-') : '';
     // The 31st of February is a typing error: such a line is shown to the user, the server would refuse it.
@@ -404,7 +404,7 @@
         }
         if (net === null) net = tax !== null ? Math.round((total - tax) * 100) / 100 : rate !== null ? Math.round(total / (1 + rate / 100) * 100) / 100 : total;
         tax = Math.round((total - net) * 100) / 100;
-        const items = s(r.items), k = no ? 'b' + key(supplier, no) : 'n' + key(supplier, cents(total), date);
+        const items = positions(r.items).map((x) => (x.qty !== undefined ? x.qty + ' × ' : '') + x.text).join(', ').slice(0, 2000), k = no ? 'b' + key(supplier, no) : 'n' + key(supplier, cents(total), date);
         if (no && again(k, total, (first) => { if (items && !first.notes.includes(items)) first.notes = s(first.notes + (first.notes ? ', ' : '') + items).slice(0, 2000); }, no)) continue;
         if (once(k)) put(make('p', { supplier, invoice_number: no, date: date || today, total_amount: total, subtotal: net, tax_amount: tax, taxRate: [0, 7, 19].find((x) => Math.abs(net * x / 100 - tax) < 0.02), payment_status: total < 0 || PAID.test(s(r.status)) ? 'paid' : 'pending', notes: items, receipt_url: '', imported: true }), k);
       } else if (type === 'stock') {
@@ -496,11 +496,11 @@
     const said = ' ' + tight(message) + ' ', named = vehicles.filter((v) => tight(v.plate).length > 3 && (tight(v.plate) === tight(info.plate) || said.includes(tight(v.plate))));
     return named.filter((v) => !info.vin || blank(v.vin));
   }
-  const FIRM = /\b(?:gmbh|ug|ag|kg|ohg|e\.?k\.?|gbr|mbh|ltd|e\.?v\.?)(?![\p{L}])/iu, EMAIL = /^\S+@\S+\.\S+$/, LAND = { deutschland: 'DE', germany: 'DE', osterreich: 'AT', austria: 'AT', schweiz: 'CH', polen: 'PL', niederlande: 'NL', danemark: 'DK', frankreich: 'FR', belgien: 'BE' };
+  const FIRM = /\b(?:gmbh|ug|ag|kg|ohg|e\.?k\.?|gbr|mbh|ltd|e\.?v\.?)(?![\p{L}])/iu, EMAIL = /^\S+@\S+\.\S+$/, LAND = { d: 'DE', deutschland: 'DE', germany: 'DE', osterreich: 'AT', austria: 'AT', schweiz: 'CH', polen: 'PL', niederlande: 'NL', danemark: 'DK', frankreich: 'FR', belgien: 'BE' };
   // "Müller, Hans" is Hans Müller.
   const turned = (v) => { const m = s(v).match(/^(\p{L}[\p{L}' -]*), (\p{L}[\p{L}'. -]*)$/u); return m && !FIRM.test(v) ? m[2] + ' ' + m[1] : v; };
   function person(f) {
-    const human = caps(s([f.first, f.last].filter(Boolean).join(' ') || turned(f.name))), firm = s(f.company), call = plain(f.salutation);
+    const human = caps(s([f.first, f.last].map((x) => caps(s(x))).filter(Boolean).join(' ') || turned(f.name))), firm = s(f.company), call = plain(f.salutation);
     const firmOnly = !firm && FIRM.test(human), company = firm || (firmOnly || call === 'firma' ? human : '');
     const address = s(f.address) || [s(f.street), [s(f.zip), s(f.city)].filter(Boolean).join(' ')].filter(Boolean).join(', '), land = s(f.country);
     return {
@@ -584,7 +584,7 @@
       index(byPlate, tight(v.plate), now);
     });
     const changes = [...fills].filter(([, x]) => Object.keys(x).length);
-    return { numbers, clash, customers, vehicles, links, fills: changes, known: known.size, bad: bad.length, loose: vehicles.filter((v) => !v.customerId).length, odd: vehicles.filter((v) => v.vin && !VIN.test(v.vin)).length };
+    return { numbers, clash, customers, vehicles, links, fills: changes, known: known.size, bad: bad.length, loose: vehicles.filter((v) => !v.customerId).length, odd: vehicles.filter((v) => v.vin && !VIN.test(v.vin)).length, oddOnes: vehicles.filter((v) => v.vin && !VIN.test(v.vin)).map((v) => (v.plate || '?') + ' ' + v.vin) };
   }
   // A page of partslink24 is known without any service (js/pl24-import.js).
   function pl24(c) {
