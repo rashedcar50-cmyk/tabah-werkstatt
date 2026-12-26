@@ -26,7 +26,13 @@
   const halls = () => all().filter((x) => x.type === 'lager').sort((a, b) => by(a.name, b.name));
   const stored = () => sets().filter((x) => x.status !== 'out');
   const find = (id) => all().find((x) => x.id === id);
-  const carOf = (x) => companyRows('vehicles').find((v) => v.id === x.vehicleId), ownerOf = (x) => companyRows('customers').find((c) => c.id === x.customerId);
+  const carOf = (x) => companyRows('vehicles').find((v) => v.id === x.vehicleId), ownerOf = (x) => {
+    const people = companyRows('customers'), mine = people.find((c) => c.id === x.customerId);
+    if (mine) return mine;
+    // Only the name was kept (two customers of one name in a list): the owner of the car is the one that is meant.
+    const c = people.find((k) => k.id === carOf(x)?.customerId);
+    return c && (!s(x.customerName) || [c.name, c.companyName, c.contact].some((n) => plain(n) === plain(x.customerName))) ? c : undefined;
+  };
   const nameOf = (c) => c.companyName || c.name || '';
   const who = (x) => (ownerOf(x) ? nameOf(ownerOf(x)) : s(x.customerName)), plateOf = (x) => carOf(x)?.plate || s(x.plate);
   const place = (x) => [s(x.warehouse), s(x.shelf)].filter(Boolean).join(' / ');
@@ -89,7 +95,7 @@
   const view = { tab: 'in', q: '', season: '', customer: '', vehicle: '' };
   function hits() {
     const want = plain(view.q);
-    return sets().filter((x) => (view.tab === 'out' ? x.status === 'out' : x.status !== 'out') && (!view.season || x.season === view.season) && (!view.customer || x.customerId === view.customer || carOf(x)?.customerId === view.customer) && (!view.vehicle || x.vehicleId === view.vehicle) &&
+    return sets().filter((x) => (view.tab === 'out' ? x.status === 'out' : x.status !== 'out') && (!view.season || x.season === view.season) && (!view.customer || ownerOf(x)?.id === view.customer) && (!view.vehicle || x.vehicleId === view.vehicle) &&
       (!want || plain([x.number, who(x), plateOf(x), label(x), x.warehouse, x.shelf, place(x), wheels(x).map((w) => w.dot).join(' '), x.note, ownerOf(x)?.phone].join(' ')).includes(want)))
       .sort((a, b) => (view.tab === 'out' ? by(b.outDate, a.outDate) : by(a.warehouse, b.warehouse) || by(a.shelf, b.shelf)) || by(a.number, b.number));
   }
@@ -149,7 +155,7 @@
   // At a customer, a vehicle or an order: are tyres here, and where. fresh: also offers to store some.
   function button(f, fresh) {
     if (!may()) return '';
-    const rows = stored().filter((x) => (f.vehicleId ? x.vehicleId === f.vehicleId : x.customerId === f.customerId || carOf(x)?.customerId === f.customerId)), data = esc(JSON.stringify(f));
+    const rows = stored().filter((x) => (f.vehicleId ? x.vehicleId === f.vehicleId : ownerOf(x)?.id === f.customerId)), data = esc(JSON.stringify(f));
     if (rows.length) return `<button type="button" class="btn small" data-tyres-of="${data}">🛞 ${L('Reifen im Lager', 'إطارات بالمستودع')} (${rows.length})${rows.length === 1 && place(rows[0]) ? ' · ' + ltr(place(rows[0])) : ''}</button>`;
     return fresh ? `<button type="button" class="btn small" data-tyre-new="1" data-tyres-of="${data}">🛞 ${L('Reifen einlagern', 'إيداع إطارات')}</button>` : '';
   }
@@ -223,7 +229,7 @@
   const custText = (c) => (c.kdNr ? c.kdNr + ' · ' : '') + nameOf(c);
   function tyreModal(existing, start = {}) {
     if (!may()) return;
-    const x = existing?.id ? existing : null, car = companyRows('vehicles').find((v) => v.id === (x || start)?.vehicleId), cust = companyRows('customers').find((c) => c.id === ((x || start)?.customerId || car?.customerId));
+    const x = existing?.id ? existing : null, car = companyRows('vehicles').find((v) => v.id === (x || start)?.vehicleId), cust = x ? ownerOf(x) : companyRows('customers').find((c) => c.id === (start?.customerId || car?.customerId));
     const now = x || { season: +todayISO().slice(5, 7) >= 4 && +todayISO().slice(5, 7) <= 9 ? 'w' : 's', date: todayISO() }, [hall, shelf] = x ? [x.warehouse, x.shelf] : firstFree();
     const f = (name, id, value, more = '') => `<div class="field"><label for="${id}">${name}</label><input id="${id}" value="${esc(value ?? '')}" ${more}></div>`;
     modal((x ? L('Reifensatz', 'طقم إطارات') + ' ' + esc(x.number) : L('Reifen einlagern', 'إيداع إطارات')), `<div class="form-grid">
@@ -237,7 +243,8 @@
       ${f(L('Lager', 'المستودع'), 'tyHall', hall, 'list="tyHs" autocomplete="off"')}${f(L('Regal', 'الرف'), 'tyShelf', shelf, 'list="tyRs" autocomplete="off"')}
       <datalist id="tyHs">${[...new Set(plan().map((h) => h.name).filter(Boolean))].map((h) => `<option value="${esc(h)}">`).join('')}</datalist><datalist id="tyRs"></datalist><div class="span2 hint" id="tyFull"></div>
       ${f(L('Eingelagert am', 'تاريخ الإيداع'), 'tyDate', String(now.date || '').slice(0, 10), 'type="date"')}${f(L('Bemerkung (Radschrauben, Kappen, Schäden)', 'ملاحظة (براغي، غطيان، أضرار)'), 'tyNote', now.note)}</div>`, () => {
-      const v = carFrom($('#tyCar').value), c = custFrom($('#tyCust').value) || (v && !s($('#tyCust').value) ? companyRows('customers').find((k) => k.id === v.customerId) : null);
+      const v = carFrom($('#tyCar').value), typed = s($('#tyCust').value), holder = v && companyRows('customers').find((k) => k.id === v.customerId);
+      const c = custFrom(typed) || (holder && (!typed || plain(typed) === plain(nameOf(holder))) ? holder : null);
       const customerName = c ? nameOf(c) : s($('#tyCust').value), plate = v ? v.plate || v.vin : s($('#tyCar').value).toUpperCase();
       if (!customerName && !plate) return toast(L('Kunde oder Kennzeichen fehlt', 'ناقص الزبون أو اللوحة'));
       const four = [];
@@ -515,9 +522,9 @@
 
   // ---- paper ---- The sheets for the customer are German like the invoices, the lists are in the language of the program.
   function printOne() {
-    const people = [...new Map(stored().map((x) => [x.customerId || plain(who(x)), x])).values()].sort((a, b) => by(who(a), who(b)));
+    const people = [...new Map(stored().map((x) => [ownerOf(x)?.id || plain(who(x)), x])).values()].sort((a, b) => by(who(a), who(b)));
     if (!people.length) return toast(L('Keine Reifen eingelagert', 'ما في إطارات محفوظة'));
-    modal(L('Liste eines Kunden drucken', 'طباعة قائمة زبون'), `<div class="field"><label for="tyWho">${L('Kunde', 'الزبون')}</label><select id="tyWho">${people.map((x) => `<option value="${esc(x.id)}">${esc(who(x) || plateOf(x))}</option>`).join('')}</select></div>`, () => { const v = $('#tyWho').value; closeModal(); W.exportPrint('tyres', 'customer:' + v); }, '🖨️ ' + t('print'));
+    modal(L('Liste eines Kunden drucken', 'طباعة قائمة زبون'), `<div class="field"><label for="tyWho">${L('Kunde', 'الزبون')}</label><select id="tyWho">${people.map((x) => `<option value="${esc(x.id)}">${esc([who(x), plateOf(x)].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>`, () => { const v = $('#tyWho').value; closeModal(); W.exportPrint('tyres', 'customer:' + v); }, '🖨️ ' + t('print'));
   }
   const grid = 'border:1px solid #99a;padding:4px 6px;text-align:start;vertical-align:top';
   const cells = (tag, a) => '<tr>' + a.map((c) => `<${tag} style="${grid}">${c}</${tag}>`).join('') + '</tr>';
@@ -542,8 +549,8 @@
     const [what, key] = String(which || '').split(/:(.*)/), x = key && find(key);
     if (!what) return rowsPaper(stored().sort((a, b) => by(a.warehouse, b.warehouse) || by(a.shelf, b.shelf) || by(a.number, b.number)), L('Reifenlager: alle eingelagerten Reifen', 'مستودع الإطارات: كل الإطارات المحفوظة'), '');
     if (!x) return '<p>–</p>';
-    if (what === 'customer') { const c = ownerOf(x); return rowsPaper(stored().filter((k) => (x.customerId ? k.customerId === x.customerId : plain(who(k)) === plain(who(x)))).sort((a, b) => by(a.number, b.number)), L('Eingelagerte Reifen', 'الإطارات المحفوظة') + ': ' + who(x), [c?.address, c?.phone].filter(Boolean).join(' · '), true); }
-    if (what === 'label') return `<div class="print-doc" dir="ltr" style="display:grid;grid-template-columns:1fr 1fr;gap:6mm">${wheels(x).map((w) => `<div style="border:2px solid #000;border-radius:3mm;padding:5mm;text-align:center;break-inside:avoid"><div style="font-size:34px;font-weight:800">${esc(place(x))}</div><div style="font-size:26px;font-weight:700">${esc(plateOf(x) || who(x))}</div><div style="font-size:15px">${esc(who(x))}</div><div style="font-size:40px;font-weight:800">${w.pos}</div><div style="font-size:13px">${esc([SEASON[x.season]?.[0], one(w)].filter(Boolean).join(' · '))}<br>${esc(x.number)} · ${esc(day(x.date))}</div></div>`).join('')}</div>`;
+    if (what === 'customer') { const c = ownerOf(x); return rowsPaper(stored().filter((k) => (c ? ownerOf(k)?.id === c.id : !ownerOf(k) && plain(who(k)) === plain(who(x)))).sort((a, b) => by(a.number, b.number)), L('Eingelagerte Reifen', 'الإطارات المحفوظة') + ': ' + who(x), [c?.address, c?.phone].filter(Boolean).join(' · '), true); }
+    if (what === 'label') return `<div class="print-doc" dir="ltr" style="display:grid;grid-template-columns:1fr 1fr;gap:6mm">${wheels(x).map((w) => `<div style="border:2px solid #000;border-radius:3mm;padding:5mm;text-align:center;break-inside:avoid"><div style="font-size:34px;font-weight:800">${esc(place(x))}</div><div style="font-size:11px">Lager / Regal</div><div style="font-size:26px;font-weight:700">${esc(plateOf(x) || who(x))}</div><div style="font-size:15px">${esc(who(x))}</div><div style="font-size:40px;font-weight:800">${w.pos}</div><div style="font-size:13px">${esc([SEASON[x.season]?.[0], one(w)].filter(Boolean).join(' · '))}<br>${esc(x.number)} · ${esc(day(x.date))}</div></div>`).join('')}</div>`;
     return sheet(x, what === 'out');
   }
   WP.Tyres = { page, button, paper, spread, plan, yearOf, wheels, place, stored, nextNo, free, WHEELS };

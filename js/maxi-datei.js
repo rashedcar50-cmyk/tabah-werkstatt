@@ -390,6 +390,8 @@
       }
       for (const [no, at] of people?.numbers || []) byNo.set(no, at.c);
     }
+    // Two customers of one name: the car that is named with it says which one is meant.
+    const byId = new Map((people?.customers || []).map((c) => [c.id, c])), holder = (v, name) => { const c = v && byId.get(v.customerId); return c && (!name || [c.name, c.companyName, c.contact].some((n) => plain(n) === plain(name))) ? c : null; };
     for (const r of rows) {
       if (type === 'employees') {
         const name = caps(s([r.first, r.last].filter(Boolean).join(' ') || r.name));
@@ -464,7 +466,7 @@
       } else if (type === 'tyres') {
         // A set that lies in the workshop. The car and the customer are linked when they are known, else their names stay.
         const v = car(r.plate), named = turned(s(r.customer)), numbered = byNo.get(s(r.custNo)), size = s(r.size).toUpperCase(), kind = plain(r.season);
-        const c = (numbered && akin([numbered.name, numbered.contact].join(' '), named) && numbered) || (named ? byName.get(plain(named)) : v && people?.customers.find((x) => x.id === v.customerId)) || null;
+        const c = (numbered && akin([numbered.name, numbered.contact].join(' '), named) && numbered) || holder(v, named) || (named && byName.get(plain(named))) || null;
         const season = /winter|^w$|شتو/.test(kind) ? 'w' : /ganz|allwetter|all|^g$|^a$|كل/.test(kind) ? 'a' : /sommer|summer|^s$|صيف/.test(kind) ? 's' : '', plate = s(r.plate).toUpperCase(), customerName = c?.companyName || c?.name || named;
         // One cell may hold all four depths: "6/6/5,5/5".
         const list = s(r.depth).split(/\s*[/|;]\s*/).map(amount), depths = ['VL', 'VR', 'HL', 'HR'].map((p, i) => (r['depth' + p] !== undefined ? amount(r['depth' + p]) : list.length === 4 ? list[i] : amount(r.depth)));
@@ -488,7 +490,7 @@
         }
         if (!once(k)) continue;
         if (net === null) net = tax !== null ? Math.round((gross - tax) * 100) / 100 : rate !== null ? Math.round(gross / (1 + rate / 100) * 100) / 100 : null;
-        const v = car(r.plate), named = turned(s(r.customer)), numbered = byNo.get(s(r.custNo)), c = (numbered && akin([numbered.name, numbered.contact].join(' '), named) && numbered) || (named ? byName.get(plain(named)) : v && people?.customers.find((x) => x.id === v.customerId)) || null, state = s(r.status);
+        const v = car(r.plate), named = turned(s(r.customer)), numbered = byNo.get(s(r.custNo)), c = (numbered && akin([numbered.name, numbered.contact].join(' '), named) && numbered) || holder(v, named) || (named && byName.get(plain(named))) || null, state = s(r.status);
         // As the earlier program had it, with its own number. Never a number, claim or booking of this program.
         put(make('oi', { id: 'oi_' + plain(no).slice(0, 80) + '_' + date, number: no, date, customerId: c?.id || '', customerName: named || c?.companyName || c?.name || '', custNo: s(r.custNo), vehicleId: v?.id || '', plate: s(r.plate).toUpperCase(), net, tax: net === null ? null : Math.round((gross - net) * 100) / 100, gross,
           status: /stor|cancel|gutschr/i.test(state) ? 'storno' : PAID.test(state) ? 'paid' : /offen|unbezahlt|nicht bezahlt|open|unpaid|mahn|teil|nein|no/i.test(state) ? 'open' : '', statusText: state, km: number(r.km), note: s(r.note).slice(0, 1000), lines }), k);
