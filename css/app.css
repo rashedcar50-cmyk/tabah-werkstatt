@@ -676,3 +676,6 @@ html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!
 @media(max-width:560px){.ty-wheel{grid-template-columns:1fr;padding:6px 8px 10px}.ty-car{gap:8px}}
 .ty-one{white-space:nowrap}
 #tyBody>.toolbar,#content>.toolbar:has(#stQ){margin-bottom:12px}
+.ty-sign .ask-box{max-height:96vh;overflow:auto}.ty-what{width:100%;font-size:13px;margin:0 0 10px;border-collapse:collapse}.ty-what td{padding:2px 6px;border-bottom:1px solid #d9d2c6}
+.ty-pad{position:fixed;inset:0;z-index:130;background:#0B2A4A;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;padding:12vh 20px calc(20px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+.ty-pad h1{color:#fff;font-size:clamp(24px,5vw,44px)}.ty-pad p{font-size:clamp(17px,2.6vw,24px)}.ty-pad .muted{color:#b9c8da}.ty-pad .btn{opacity:.75;touch-action:none}
