@@ -829,7 +829,9 @@
         return take(f);
       }
       if (kind === 'xls') return note(T('fileOld'));
-      if (waitingFiles.length < 10 && !waitingFiles.some((x) => x.name === f.name && x.size === f.size)) waitingFiles.push(f);
+      // A whole workshop comes in many files (test 26.12.2026: the 11th and 12th were left out without a word).
+      if (waitingFiles.length >= 40) note('⚠ ' + (lang === 'ar' ? 'أكتر شي 40 ملف بالمرة. هالملف ما انضاف: ' : 'Höchstens 40 Dateien auf einmal. Nicht hinzugefügt: ') + f.name);
+      else if (!waitingFiles.some((x) => x.name === f.name && x.size === f.size)) waitingFiles.push(f);
       drawTray();
       input.focus({ preventScroll: true });
     }
@@ -1574,39 +1576,45 @@
     async function understand(c, f, message, tell) {
       const pieces = c.sheets ? [sheets.sample(c.sheets)] : c.pages || sheets.parts(c.text);
       let got = null, wish = null, steps = 0;
-      for (let i = 0; i < pieces.length; i++) {
-        if (pieces.length > 1) tell(i + 1, pieces.length);
+      const one = async (i) => {
         const photo = c.pages && await small(pieces[i]);
-        let data = null, full = 0;
-        for (let n = 0; n < 3 && !data; n++) {
+        for (let n = 0, full = 0; n < 3; n++) {
           const body = new FormData(), id = crypto.randomUUID();
-          const parts = { action: 'read', company_id: company, request_id: id, lang, message: (message || T('paperWhat')).slice(0, 1500), name: f.name.slice(0, 200), doc: photo ? '' : pieces[i], expect: got?.kind === 'customers' ? 'customers' : '', part: wish ? '1' : '', parent: wish || '' };
+          // Ten further steps belong to one wish.
+          const under = wish && steps < 10 ? wish : null;
+          if (under) steps++;
+          else [wish, steps] = [id, 0];
+          const parts = { action: 'read', company_id: company, request_id: id, lang, message: (message || T('paperWhat')).slice(0, 1500), name: f.name.slice(0, 200), doc: photo ? '' : pieces[i], expect: got?.kind === 'customers' ? 'customers' : '', part: under ? '1' : '', parent: under || '' };
           for (const [k, v] of Object.entries(parts)) if (v) body.set(k, v);
           if (photo) body.set('file', photo, 'seite.jpg');
           const r = await voiceCall(body).catch(() => null);
           if (!current() || halted) return null;
-          if (r?.kind) {
-            data = r;
-            // Ten further steps belong to one wish.
-            if (!wish || ++steps >= 10) {
-              wish = wish && steps >= 10 ? null : id;
-              steps = 0;
-            }
-          } else if (r?.problem === 'limit' && full++ < 8) {
+          if (r?.kind) return r;
+          if (!under) wish = null; // a wish that failed carries no further steps
+          if (r?.problem === 'limit' && full++ < 8) {
             // Ten requests a minute (0029): many files wait their turn, none is left out.
             n--;
             await new Promise((next) => setTimeout(next, WP.maxiWait ?? 9000));
             if (!current() || halted) return null;
           } else if (r?.problem && r.problem !== 'unavailable') return { problem: r.problem };
         }
-        if (!data) return { problem: 'fileFail' }; // a list with a hole is not entered
-        if (!got) got = data;
-        else {
-          got.records.push(...data.records);
-          got.extra.push(...data.extra);
-          for (const [k, v] of Object.entries(data.vehicle)) got.vehicle[k] ||= v;
+        return { problem: 'fileFail' }; // a list with a hole is not entered
+      };
+      // The first part says what the file is. The rest of a long list goes two parts at a time, kept in order.
+      for (let i = 0; i < pieces.length;) {
+        const both = got?.kind === 'customers' && !phone.active() && i + 1 < pieces.length ? 2 : 1;
+        if (pieces.length > 1) tell(i + both, pieces.length);
+        for (const data of await Promise.all(Array.from({ length: both }, (_, k) => one(i + k)))) {
+          if (!data || data.problem) return data;
+          if (!got) got = data;
+          else {
+            got.records.push(...data.records);
+            got.extra.push(...data.extra);
+            for (const [k, v] of Object.entries(data.vehicle)) got.vehicle[k] ||= v;
+          }
         }
-        if (got.kind !== 'customers' && !(c.pages && got.kind === 'vehicle' && i < 3)) break;
+        i += both;
+        if (got.kind !== 'customers' && !(c.pages && got.kind === 'vehicle' && i < 4)) break;
       }
       return got;
     }

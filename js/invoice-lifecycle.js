@@ -205,11 +205,11 @@
     return (invoices||[]).find(function(x){ return x && x.repairId===repairId && isIssued(x) && !isCancelled(x) && !isStornoDoc(x); }) || null;
   }
   var NO_INVOICE_REASONS=['warranty','goodwill','collective','later'];
-  // Handed over, not billed, and not settled by warranty or goodwill.
+  // Handed over, not billed, and not settled by warranty or goodwill, nor in an earlier program (js/maxi-datei.js).
   function needsBilling(r, invoices){
     if(!r || r.status!=='delivered') return false;
     if(activeInvoiceForRepair(invoices, r.id)) return false;
-    return !(r.noInvoiceReason==='warranty' || r.noInvoiceReason==='goodwill');
+    return !(r.noInvoiceReason==='warranty' || r.noInvoiceReason==='goodwill' || r.noInvoiceReason==='earlier');
   }
 
   WP.InvoiceLifecycle={ parseJob:parseJob, formatJob:formatJob, repairToLines:repairToLines, activeInvoiceForRepair:activeInvoiceForRepair,

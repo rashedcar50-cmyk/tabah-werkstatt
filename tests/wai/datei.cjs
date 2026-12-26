@@ -336,6 +336,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
       await page.waitForFunction(() => document.querySelector('.wai'));
       await page.waitForTimeout(400);
 
+      // A year of orders: 50 on a page, those billed in the earlier program are never offered for an invoice again.
+      assert.deepEqual(await page.evaluate(() => { const old = db.repairs, car = db.vehicles[0].id;
+        db.repairs = Array.from({ length: 120 }, (_, i) => ({ id: 'alt' + i, companyId: session.company.id, vehicleId: car, complaint: 'x', date: '2026-01-01', status: 'delivered', ...(i < 105 ? { noInvoiceReason: 'earlier' } : {}) }));
+        save(); session.repairId = null; goPage('repairs'); const c = document.querySelector('#content'), out = [c.querySelectorAll('.repair-card').length, c.querySelectorAll('details').length, c.innerText.includes('(15)')];
+        globalThis._tblPage.repairs = 2; render(); out.push(document.querySelectorAll('#content .repair-card').length); db.repairs = old; save(); goPage('werkstattai'); return out; }), [50, 1, true, 20]);
+      await page.waitForFunction(() => document.querySelector('.wai'));
+      await page.waitForTimeout(400);
+
       // 7. Practice mode reads only. A file that cannot be read changes nothing. A question about a file is answered.
       await page.evaluate(() => { db.settings.maxiPractice = true; uploads.length = 0; pull([['d.txt', 'x', 'text/plain']]); script.push({ kind: 'vehicle', vehicle: { vin: 'WVWZZZ1KZ6W000001', seats: '5' } }); });
       await send();
