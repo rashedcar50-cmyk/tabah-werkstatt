@@ -230,7 +230,7 @@ async function completeLogin(user){
   profile.role=roleForCompany(profile, session.company.id);
   window._wpLoginBusy=false;
   audit('login');
-  try{ if(window.WP&&WP.Team&&WP.Team.askClock) setTimeout(()=>WP.Team.askClock(),300); }catch(e){}   // menu "Kommen / Gehen / X", books nothing by itself (owner 31.12.2026)
+  try{ if(window.WP&&WP.Team&&WP.Team.askClock) setTimeout(()=>WP.Team.askClock(),300); if(window.WP&&WP.Leave) setTimeout(()=>WP.Leave.askRules(),2500); }catch(e){}   // menu "Kommen / Gehen / X", books nothing by itself (owner 31.12.2026)
   db.settings.cloudAuthError='';
   db.settings.cloudAuthCheckedAt=new Date().toISOString();
   save();
