@@ -5,6 +5,8 @@
  *  - The statutory minimum leave (20 days in a 5-day week, §§ 3, 13 BUrlG) is never reduced by missing hours:
  *    what goes beyond stays visible as "open minus hours".
  *  - A day without any booking is never deducted by itself. The owner says what it was (leave, sick, closed, absent).
+ *  - A sick note is photographed once: it counts the days and lies in the archive (krankmeldungen), from where the
+ *    package for the tax advisor takes it. Only owner and accountant can open it (migration 0020).
  *  - Public holidays, weekends, leave, sick days and closed days require no hours.
  */
 (function(W){
@@ -45,6 +47,7 @@
       var d = iso(t), list = by[d] || [], abs = list.filter(isAbsence)[0], shifts = list.filter(function(x){ return !isAbsence(x); }), need = isWorkday(d, north) ? target : 0;
       if(shifts.some(function(x){ return !x.start_at || !x.end_at; })){ unfinished.push(d); continue; }
       if(abs && abs.kind !== 'absent') need = 0;
+      if(abs && abs.kind === 'sick') continue;               // also when he went home ill during the day: neither plus nor minus
       if(!shifts.length && !abs){ if(need) open.push(d); continue; }
       diff += shifts.reduce(function(a, x){ return a + hours(x); }, 0) - need;
     }
@@ -59,7 +62,21 @@
     return e ? { leave_days: Number(e.leave_days), day_hours: LEAVE_DAY } : {};
   }
   function rangeDays(from, to, north){ var out = []; if(!from || !to || to < from) return out; for(var t = utc(from); t <= utc(to) && out.length < 400; t += DAY){ if(isWorkday(iso(t), north)) out.push(iso(t)); } return out; }
-  WP.LeaveCore = { START: START, isHoliday: isHoliday, isWorkday: isWorkday, isAbsence: isAbsence, balance: balance, defaults: defaults, rangeDays: rangeDays };
+  // Sick periods of one or all employees. Rows with the same note belong together; without a note, neighbouring days do.
+  function sickPeriods(entries, north){
+    var out = [];
+    (entries || []).filter(function(x){ return x.kind === 'sick'; }).sort(function(a, b){ return (a.employee_id + a.work_date).localeCompare(b.employee_id + b.work_date); }).forEach(function(x){
+      var last = out[out.length - 1], same = last && last.employee_id === x.employee_id && last.file === (x.note || '');
+      var near = same && (last.file || rangeDays(last.to, x.work_date, north).length <= 2);
+      if(near){ last.to = x.work_date; last.days++; } else out.push({ employee_id: x.employee_id, from: x.work_date, to: x.work_date, days: 1, file: x.note || '' });
+    });
+    return out;
+  }
+  function docName(from, to, name, ext, rnd){
+    var n = String(name || '').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Mitarbeiter';
+    return from + '_Krankmeldung_' + n + '_bis_' + to + '_' + rnd + '.' + ext;
+  }
+  WP.LeaveCore = { sickPeriods: sickPeriods, docName: docName,  START: START, isHoliday: isHoliday, isWorkday: isWorkday, isAbsence: isAbsence, balance: balance, defaults: defaults, rangeDays: rangeDays };
   if(typeof document === 'undefined') return;
 
   var ar = function(){ try{ return db.settings.uiLang === 'ar'; }catch(e){ return false; } };
@@ -78,7 +95,7 @@
     var c = cid(), sb = W.supabaseClient; if(!c || !sb) return;
     var all = [], size = 1000;
     for(var i = 0; ; i += size){                            // the server returns at most 1000 rows per answer
-      var r = await sb.from('wp_time_entries').select('id,employee_id,work_date,start_at,end_at,break_min,kind').eq('company_id', c).gte('work_date', START).order('work_date').order('id').range(i, i + size - 1);
+      var r = await sb.from('wp_time_entries').select('id,employee_id,work_date,start_at,end_at,break_min,kind,note').eq('company_id', c).gte('work_date', START).order('work_date').order('id').range(i, i + size - 1);
       if(r.error){ st.cid = c; st.rows = null; st.error = r.error.message || 'error'; return; }
       all = all.concat(r.data || []); if((r.data || []).length < size) break;
     }
@@ -102,36 +119,73 @@
             line(b.diff < 0 ? T('Minusstunden', 'ساعات ناقصة') : T('Überstunden', 'ساعات زيادة'), ltr(num(Math.abs(b.diff))) + ' ' + hrs + (b.plusDays ? ' = +' + num(b.plusDays) + ' ' + days : b.minusDays ? ' = −' + num(b.minusDays) + ' ' + days : ''))
             : '<div class="lv-warn">' + T('Stunden pro Arbeitstag fehlen: bitte unter „Bearbeiten“ eintragen.', 'ناقص ساعات يوم العمل: اكتبها من زر «تعديل».') + '</div>') +
           (b.rest ? '<div class="lv-warn">' + num(b.rest) + ' ' + T('Minusstunden bleiben offen: der gesetzliche Mindesturlaub (20 Tage) wird nicht gekürzt.', 'ساعة ناقصة بقيت بدون خصم: الحد القانوني للإجازة (20 يوماً) لا يُخصم منه.') + '</div>' : '') +
+          sickPeriods(st.rows.filter(function(x){ return x.employee_id === e.id; }), north()).filter(function(p){ return !p.file; }).map(function(p){
+            return '<div class="lv-warn">' + T('Krank', 'مرض') + ' ' + de(p.from) + (p.to !== p.from ? ' – ' + de(p.to) : '') + ': ' + T('Foto der Krankmeldung fehlt', 'ناقص صورة المرضية') + (w ? ' <button class="btn small" data-lvphoto="' + esc(e.id + '|' + p.from + '|' + p.to) + '">' + T('Foto hinzufügen', 'إضافة الصورة') + '</button>' : '') + '</div>'; }).join('') +
           (b.unfinished.length ? '<div class="lv-warn">' + T('Arbeitsende fehlt am', 'ناقص تسجيل خروج يوم') + ' ' + b.unfinished.slice(0, 5).map(de).join('، ') + '</div>' : '') +
           (b.open.length ? '<div class="lv-warn">' + b.open.length + ' ' + T('Tage ohne Eintrag (noch nicht abgezogen)', 'أيام بدون تسجيل (لم تُخصم بعد)') + (w ? ' <button class="btn small" data-lvopen="' + esc(e.id) + '">' + T('Klären', 'حدّد السبب') + '</button>' : '') + '</div>' : '') + '</div>';
       }).join('') + '</div>';
   }
-  function row(emp, day, kind){ return { company_id: cid(), id: 'a-' + emp + '-' + day, employee_id: emp, work_date: day, start_at: null, end_at: null, break_min: 0, note: '', kind: kind }; }
+  function row(emp, day, kind, note){ return { company_id: cid(), id: 'a-' + emp + '-' + day, employee_id: emp, work_date: day, start_at: null, end_at: null, break_min: 0, note: note || '', kind: kind }; }
   async function store(rows, done){
-    if(st.busy) return; st.busy = true;
+    if(st.busy === 'rows') return; st.busy = 'rows';
     var r; try{ r = await W.supabaseClient.from('wp_time_entries').upsert(rows, { onConflict: 'company_id,id' }); }catch(e){ r = { error: { message: T('Keine Verbindung.', 'لا يوجد اتصال.') } }; }
     st.busy = false;
     if(r.error) return toast(r.error.message);
     closeModal(); toast(T('Gespeichert', 'تم الحفظ')); done();
   }
+  var BUCKET = 'workshop-receipts', folder = function(){ return cid() + '/archiv/krankmeldungen/'; };
+  // Photo -> upright JPEG, at most 2000 px, without place and device data. PDF stays as it is.
+  async function prepare(file){
+    var head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if(head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46){ if(file.size > 10485760) throw new Error(T('PDF größer als 10 MB', 'حجم ملف PDF أكبر من 10 ميغا')); return { blob: file, ext: 'pdf', type: 'application/pdf' }; }
+    var pic; try{ pic = await createImageBitmap(file, { imageOrientation: 'from-image' }); }catch(x){ throw new Error(T('Das ist kein lesbares Bild oder PDF.', 'هذا الملف ليس صورة أو PDF صالحاً.')); }
+    var f = Math.min(1, 2000 / Math.max(pic.width, pic.height)), c = document.createElement('canvas'); c.width = Math.round(pic.width * f); c.height = Math.round(pic.height * f);
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(pic, 0, 0, c.width, c.height);
+    var blob = await new Promise(function(ok){ c.toBlob(ok, 'image/jpeg', 0.85); }); if(!blob) throw new Error(T('Bild nicht lesbar', 'الصورة غير مقروءة'));
+    return { blob: blob, ext: 'jpg', type: 'image/jpeg' };
+  }
+  async function putDoc(file, emp, from, to, name, sent){
+    var key = [emp, from, to, file.name, file.size, file.lastModified].join('|'); if(sent[key]) return sent[key];
+    var p = await prepare(file), n = docName(from, to, name, p.ext, Math.random().toString(36).slice(2, 6));
+    var r = await W.supabaseClient.storage.from(BUCKET).upload(folder() + n, p.blob, { contentType: p.type, upsert: false });
+    if(r.error) throw r.error;
+    if(WP.ImportantInfo && WP.ImportantInfo.refresh) WP.ImportantInfo.refresh();      // the archive page reads its list again
+    return (sent[key] = n);
+  }
   var options = function(first){ return first + KINDS.map(function(k){ return '<option value="' + k + '">' + esc(kindName(k)) + '</option>'; }).join(''); };
   function bind(el, emps, done){
     var add = el.querySelector('#lvAdd');
-    if(add) add.onclick = function(){
+    if(add) add.onclick = function(){ form({}); };
+    el.querySelectorAll('[data-lvphoto]').forEach(function(b){ b.onclick = function(){ var p = b.dataset.lvphoto.split('|'); form({ emp: p[0], from: p[1], to: p[2], kind: 'sick' }); }; });
+    el.querySelectorAll('[data-lvdoc]').forEach(function(b){ b.onclick = async function(){
+      var win = W.open('', '_blank'), r = await W.supabaseClient.storage.from(BUCKET).createSignedUrl(folder() + b.dataset.lvdoc, 300);
+      if(r.error || !r.data){ if(win) win.close(); return toast(T('Datei nicht erreichbar', 'الملف غير متاح')); }
+      if(win) win.location = r.data.signedUrl; else W.location = r.data.signedUrl;
+    }; });
+    function form(pre){
       var list = emps.filter(function(e){ return e.active && e.leave_days != null; });
-      modal(T('Urlaub / Abwesenheit', 'إجازة أو غياب'), '<div class="form-grid"><div class="field"><label>' + T('Mitarbeiter', 'الموظف') + '</label><select id="lvEmp">' + list.map(function(e){ return '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>'; }).join('') + '</select></div>' +
+      modal(T('Urlaub / Abwesenheit', 'إجازة أو غياب'), '<div class="form-grid"><div class="field"><label>' + T('Mitarbeiter', 'الموظف') + '</label><select id="lvEmp">' + list.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === pre.emp ? ' selected' : '') + '>' + esc(e.name) + '</option>'; }).join('') + '</select></div>' +
         '<div class="field"><label>' + T('Art', 'النوع') + '</label><select id="lvKind">' + options('') + '</select></div>' +
-        '<div class="field"><label>' + T('Von', 'من') + '</label><input type="date" id="lvFrom" min="' + START + '"></div><div class="field"><label>' + T('Bis (einschließlich)', 'إلى (ضمناً)') + '</label><input type="date" id="lvTo" min="' + START + '"></div></div>' +
+        '<div class="field"><label>' + T('Von', 'من') + '</label><input type="date" id="lvFrom" min="' + START + '" value="' + (pre.from || '') + '"></div><div class="field"><label>' + T('Bis (einschließlich)', 'إلى (ضمناً)') + '</label><input type="date" id="lvTo" min="' + START + '" value="' + (pre.to || '') + '"></div></div>' +
+        '<div id="lvDocBox" hidden><div class="field"><label>' + T('Foto der Krankmeldung (Bild oder PDF)', 'صورة المرضية (صورة أو PDF)') + '</label><input type="file" id="lvDoc" accept="image/*,application/pdf"></div>' +
+        '<p class="lv-warn">' + T('Nur das Blatt für den Arbeitgeber, ohne Diagnose. Ohne Foto wird gespeichert, aber als fehlend angezeigt.', 'صوّر فقط الورقة المخصصة لصاحب العمل، بدون التشخيص. بدون صورة تُحفظ المرضية وتظهر ناقصة.') + '</p></div>' +
         '<p class="muted">' + T('Wochenenden und Feiertage werden nicht gezählt.', 'السبت والأحد والعطل الرسمية لا تُحسب.') + '</p>', function(){
         var v = function(i){ return document.getElementById(i).value; }, from = v('lvFrom'), to = v('lvTo') || from, emp = v('lvEmp');
         if(!from || from < START || to < from) return toast(T('Bitte Datum prüfen (ab 01.01.2027).', 'تحقق من التاريخ (من 01.01.2027).'));
         var days = rangeDays(from, to, north()), worked = {};
         (st.rows || []).forEach(function(x){ if(x.employee_id === emp && !isAbsence(x)) worked[x.work_date] = 1; });
         if(!days.length) return toast(T('In diesem Zeitraum liegt kein Arbeitstag.', 'لا يوجد يوم عمل في هذه الفترة.'));
-        if(days.some(function(d){ return worked[d]; })) return toast(T('An einem dieser Tage wurde gearbeitet: ', 'في هذه الفترة يوم مسجّل فيه عمل: ') + de(days.filter(function(d){ return worked[d]; })[0]));
-        store(days.map(function(d){ return row(emp, d, v('lvKind')); }), done);
+        if(v('lvKind') !== 'sick' && days.some(function(d){ return worked[d]; })) return toast(T('An einem dieser Tage wurde gearbeitet: ', 'في هذه الفترة يوم مسجّل فيه عمل: ') + de(days.filter(function(d){ return worked[d]; })[0]));
+        var kind = v('lvKind'), file = kind === 'sick' && document.getElementById('lvDoc').files[0];
+        if(!file) return store(days.map(function(d){ return row(emp, d, kind); }), done);
+        if(st.busy) return; st.busy = 'photo'; toast(T('Foto wird gespeichert …', 'جارٍ حفظ الصورة …'));
+        // The photo goes first: days never point to a photo that is not there. A second try does not store it twice.
+        putDoc(file, emp, from, to, (list.find(function(e){ return e.id === emp; }) || {}).name, sent).then(function(name){ st.busy = false; return store(days.map(function(d){ return row(emp, d, kind, name); }), done); })
+          .catch(function(x){ st.busy = false; toast(T('Foto nicht gespeichert: ', 'لم تُحفظ الصورة: ') + (x && x.message || x)); });
       });
-    };
+      var sent = {}, k = document.getElementById('lvKind'), show = function(){ document.getElementById('lvDocBox').hidden = k.value !== 'sick'; };
+      if(pre.kind) k.value = pre.kind; k.onchange = show; show();
+    }
     el.querySelectorAll('[data-lvopen]').forEach(function(b){ b.onclick = function(){
       var e = emps.find(function(x){ return x.id === b.dataset.lvopen; }), open = balance(e, st.rows, today(), north()).open.slice(0, 60);
       modal(esc(e.name) + ' · ' + T('Tage ohne Eintrag', 'أيام بدون تسجيل'), '<p class="muted">' + T('Hat er gearbeitet und das Stempeln vergessen? Dann die Zeit unter „Einträge“ nachtragen.', 'إذا اشتغل ونسي يسجّل، أضف ساعاته من «التفاصيل».') + '</p>' +

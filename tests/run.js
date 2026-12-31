@@ -2896,6 +2896,11 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   b=V.balance(Object.assign({hire_date:'2027-09-01'},emp),[],'2027-09-01',true); assert(b.grant===10, 'leave: joined in September = 4 of 12 months');
   assert(V.balance(Object.assign({hire_date:'2024-08-01'},emp),[],'2028-01-03',true).grant===60 , 'leave: next year adds 30 days');
   assert(V.defaults([{leave_days:30}]).leave_days===30 && V.defaults([{leave_days:null}]).leave_days===undefined, 'leave: a new employee gets the rule of the workshop; other workshops stay without it');
+  const sk=(d,n)=>({employee_id:'e',work_date:d,kind:'sick',note:n||''});
+  b=V.balance(emp,[sh('2027-01-04',2),sk('2027-01-04')],'2027-01-05',true); assert(b.diff===0 && b.left===30, 'sick: went home ill, neither plus nor minus');
+  const pr=V.sickPeriods([sk('2027-01-08'),sk('2027-01-11'),sk('2027-01-20','a.jpg'),sk('2027-01-21','a.jpg')],true); assert(pr.length===2 && pr[0].from==='2027-01-08' && pr[0].to==='2027-01-11' && pr[1].file==='a.jpg' && pr[1].days===2, 'sick: Friday and Monday are one period');
+  { const AP=require(path.join(root,'js/advisor-pack.js')); const f=V.docName('2027-01-28','2027-02-03','Jürgen Groß','jpg','ab12'); assert(f==='2027-01-28_Krankmeldung_Juergen_Gross_bis_2027-02-03_ab12.jpg', 'sick: file name for the archive');
+    const p=AP.plan({krankmeldungen:[{name:f}]},'2027-01','2027-03'); assert(p.entries.length===2 && p.entries.every(x=>x.dir==='5_Krankmeldungen' && x.section==='krankmeldungen') && p.entries[1].month==='2027-02', 'sick: a note over two months lies in both months of the tax advisor package'); }
   assert(V.rangeDays('2027-03-25','2027-03-30',true).join()==='2027-03-25,2027-03-30', 'leave: weekends and Easter are not booked as leave');
 }
 // ---- Archive intake without the app: Edge Function archiv-ablage + tickets (owner 20.12.2026) ----

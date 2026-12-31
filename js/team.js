@@ -121,7 +121,7 @@
       detail = '<h3>' + esc(emp.name || '') + ' · ' + esc(st.month) + '</h3>' +
         (canW ? '<div class="toolbar"><button class="btn" id="tmAddTime">' + T('Zeit nachtragen', 'إضافة ساعات') + '</button></div>' : '') +
         table([T('Datum', 'التاريخ'), T('Beginn', 'البداية'), T('Ende', 'النهاية'), T('Pause', 'الاستراحة'), T('Stunden', 'الساعات'), T('Art', 'النوع'), T('Notiz', 'ملاحظة'), ''],
-          mine.map(function(x){ if(!x.start_at) return [esc(x.work_date), '—', '—', '—', '—', esc(WP.Leave ? WP.Leave.kindName(x.kind) : x.kind), esc(x.note || ''), canW ? '<button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : ''];
+          mine.map(function(x){ if(!x.start_at) return [esc(x.work_date), '—', '—', '—', '—', esc(WP.Leave ? WP.Leave.kindName(x.kind) : x.kind), x.kind === 'sick' && x.note ? '<button class="btn small" data-lvdoc="' + esc(x.note) + '">📄 ' + T('Krankmeldung', 'المرضية') + '</button>' : esc(x.note || ''), canW ? '<button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : ''];
             return [esc(x.work_date), hm(x.start_at), x.end_at ? hm(x.end_at) : clockState([x], Date.now()).open ? T('läuft', 'جارٍ') : '<span class="status bad">' + T('fehlt', 'ناقص') + '</span>', (x.break_min || 0) + ' min', String(entryHours(x)).replace('.', ','),
             x.kind === 'clock' ? T('Stempel', 'بصمة') : T('nachgetragen', 'يدوي'), esc(x.note || ''),
             canW ? '<button class="btn small" data-tedit="' + esc(x.id) + '">' + T('Ändern', 'تعديل') + '</button> <button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : '']; }));
