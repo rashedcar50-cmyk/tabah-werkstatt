@@ -1,4 +1,10 @@
 /* Invoice HTML layout */
+// Small business (§ 19 UStG): the workshop charges no VAT (set in the tax book). Every line of its invoices is stored with
+// 0 %, tax category E and this sentence; the print shows the sentence in place of the VAT row and the e-invoice names it as
+// the exemption reason. A stored invoice keeps what it was issued with, whatever the setting says later.
+const SMALL_BUSINESS_NOTE='Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
+function isSmallBusiness(){ try{ return workshop().taxSmallBusiness===true; }catch(e){ return false; } }
+function invoiceVatNote(x){ const l=((x&&x.lines)||[]).find(l=>l && l.vatReason && !Number(l.tax)); return l?String(l.vatReason):''; }
 function workshopInfo(){
   const s=workshop();
   return {
@@ -237,6 +243,7 @@ function posTable(filled){
     </tr>`).join('')}</tbody></table>`;
 }
 function totBlock(m){
+  const vatNote=invoiceVatNote(m.x);
   return `<div class="rh-tot">
     <div>
       <div>Nettobetrag Teile<span>${deMoney(m.teile)}</span></div>
@@ -244,9 +251,10 @@ function totBlock(m){
     </div>
     <div>
       <div>Total EUR ohne MwSt.<span>${deMoney(m.net)}</span></div>
-      <div>19% MwSt.<span>${deMoney(m.vat19s)}</span></div>
+      ${vatNote?'':`<div>19% MwSt.<span>${deMoney(m.vat19s)}</span></div>`}
       ${Number(m.vat7s)?`<div>7% MwSt.<span>${deMoney(m.vat7s)}</span></div>`:''}
-      <div class="grand">Gesamtbetrag EUR inkl. MwSt.<span>${deMoney(m.total)}</span></div>
+      <div class="grand">Gesamtbetrag EUR${vatNote?'':' inkl. MwSt.'}<span>${deMoney(m.total)}</span></div>
+      ${vatNote?`<div class="vat-note" style="display:block;font-weight:400">${esc(vatNote)}</div>`:''}
       ${m.x.stornoOf||m.x.estimate?'':`<div>Bezahlt EUR<span>${deMoney(m.paidAmount)}</span></div>
       <div>Offener Betrag EUR<span>${deMoney(m.openAmount)}</span></div>`}
     </div>

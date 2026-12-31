@@ -151,6 +151,8 @@ function collectInvoiceRows(){
     const tax=latNum(tr.querySelector('.c-tax')?.value||19);
     const kind=tr.querySelector('.c-kind')?.value||'parts';
     const line={sku,name,qty,price,tax,kind,sum:qty*price};
+    // Small business: no VAT on any line, with the category and the sentence the invoice is issued with.
+    if(typeof isSmallBusiness==='function' && isSmallBusiness()){ line.tax=0; line.vatCategory='E'; line.vatReason=SMALL_BUSINESS_NOTE; }
     if(tr.dataset.buy!=null && tr.dataset.buy!=='') line.buy=Number(tr.dataset.buy);
     return line;
   }).filter(x=>x.name||x.sku);
@@ -240,6 +242,7 @@ function wireInvoiceUppercase(desk){
 }
 function addInvoiceRow(data){
   const d=Object.assign({sku:'',name:'',qty:1,price:0,tax:19,kind:'parts'},data||{});
+  const small=typeof isSmallBusiness==='function' && isSmallBusiness(); if(small) d.tax=0;
   const tb=$('#invRows'); if(!tb) return;
   const tr=document.createElement('tr');
   tr.innerHTML=`<td class="c-pos"></td>
@@ -264,7 +267,7 @@ function addInvoiceRow(data){
   // The VAT column shows the line's VAT amount; a click on it opens the
   // rate (%) for this line, leaving the field shows the amount again.
   const vatBtn=tr.querySelector('.c-vat'), taxEl=tr.querySelector('.c-tax');
-  vatBtn.onclick=()=>{ vatBtn.hidden=true; taxEl.hidden=false; taxEl.focus(); taxEl.select&&taxEl.select(); };
+  vatBtn.onclick=()=>{ if(small) return; vatBtn.hidden=true; taxEl.hidden=false; taxEl.focus(); taxEl.select&&taxEl.select(); };
   taxEl.addEventListener('blur',()=>{ taxEl.hidden=true; vatBtn.hidden=false; refreshInvoiceSums(); });
   const order=['.c-sku','.c-name','.c-qty','.c-price'];
   tr.querySelectorAll('input,textarea').forEach(inp=>{
