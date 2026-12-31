@@ -18,7 +18,7 @@
     d_office:'الزبائن والسيارات وأوامر العمل والمواعيد والعروض والفواتير والمشتريات والمخزون والصندوق. بدون المصروفات والمحاسبة الضريبية والرواتب والإعدادات.',
     d_mechanic:'أوامر العمل والسيارات والزبائن والمواعيد فقط. بدون أسعار وفواتير وصندوق.',
     d_accountant:'المحاسبة فقط: يقرأ الفواتير ودفتر الصندوق، ويُدخل المصاريف وإيصالات المشتريات. لا يرى الزبائن ولا السيارات ولا أوامر الإصلاح.',d_warehouse:'المشتريات والمخزون فقط.',
-    stLog:'حركاته',stTimeAct:'تفعيل الدوام',stTimeOn:'الدوام مفعّل',stTimeDone:'تم التفعيل: يظهر له زر الحضور والانصراف.',
+    stLog:'حركاته',stTimeAct:'تفعيل الدوام',stTimeOn:'الدوام مفعّل',stTimeDone:'تم التفعيل: تظهر له قائمة الدوام عند فتح البرنامج.',stTimeMiss:'لم يُفعَّل الدوام: اضغط «تفعيل الدوام» بجانب اسمه.',
     stBy:'أنشأه',stChanged:'آخر تعديل'};
   const DE={stTitle:'Zugänge der Mitarbeiter',stHint:'Jede Person meldet sich mit eigener E-Mail und eigenem Passwort an. Die Rolle bestimmt, was sie sieht. Das Passwort legt die Person selbst über die Einladungs-E-Mail fest.',
     stName:'Name',stMail:'E-Mail',stRole:'Rolle',stStatus:'Status',stLast:'Letzte Anmeldung',stInvite:'Mitarbeiter einladen',stSend:'Einladung senden',
@@ -33,7 +33,7 @@
     d_office:'Kunden, Fahrzeuge, Aufträge, Termine, Kostenvoranschläge, Rechnungen, Einkauf, Lager und Kasse. Keine Ausgaben, Steuerbuchhaltung, Löhne und Einstellungen.',
     d_mechanic:'Nur Aufträge, Fahrzeuge, Kunden und Termine. Keine Preise, Rechnungen und Kasse.',
     d_accountant:'Nur Buchhaltung: liest Rechnungen und Kassenbuch, erfasst Ausgaben und Einkaufsbelege. Sieht keine Kunden, Fahrzeuge oder Aufträge.',d_warehouse:'Nur Einkauf und Lager.',
-    stLog:'Aktivitäten',stTimeAct:'Arbeitszeit aktivieren',stTimeOn:'Arbeitszeit aktiv',stTimeDone:'Aktiviert: Kommen/Gehen erscheint auf der Startseite.',
+    stLog:'Aktivitäten',stTimeAct:'Arbeitszeit aktivieren',stTimeOn:'Arbeitszeit aktiv',stTimeDone:'Aktiviert: Das Arbeitszeit-Menü erscheint beim Öffnen der App.',stTimeMiss:'Arbeitszeit nicht aktiviert: bitte „Arbeitszeit aktivieren“ neben dem Namen drücken.',
     stBy:'Angelegt von',stChanged:'Zuletzt geändert von'};
   const ar=()=>{ try{ return ((db.settings||{}).uiLang)==='ar'; }catch(e){ return false; } };
   const L=k=>(ar()?AR[k]:DE[k])||DE[k]||k;
@@ -72,13 +72,25 @@
     }catch(e){}
   }
   // Owner 10.12.2026: one green button next to "Sperren" turns on Kommen/Gehen for this login.
+  // Working hours for one login: links the employee already kept under this e-mail, otherwise adds one (repeat-safe).
+  async function linkTime(m){
+    try{
+      const sb=window.supabaseClient; if(!sb) return L('e_offline');
+      const mail=String(m.email||'').trim().toLowerCase();
+      const {data,error:readErr}=await sb.from('wp_employees').select('id,email,user_id').eq('company_id',state.cid);
+      if(readErr) return readErr.message||L('e_any');
+      const mine=(data||[]).find(e=>e.user_id===m.userId) || (data||[]).find(e=>!e.user_id && mail && String(e.email||'').trim().toLowerCase()===mail);
+      if(mine){ const {error}=await sb.from('wp_employees').update({user_id:m.userId, active:true}).eq('company_id',state.cid).eq('id',mine.id); return error?(error.message||L('e_any')):''; }
+      const row={company_id:state.cid, id:'u-'+m.userId, name:m.name||m.email||'', email:m.email||'', job:roleName(m.role), user_id:m.userId, active:true};
+      const {error}=await sb.from('wp_employees').upsert(row,{onConflict:'company_id,id'});
+      return error?(error.message||L('e_any')):'';
+    }catch(e){ return L('e_offline'); }
+  }
   async function activateTime(m){
-    const sb=window.supabaseClient; if(!sb) return toast(L('e_offline'));
     state.busy=true; draw();
-    const row={company_id:state.cid, id:'u-'+m.userId, name:m.name||m.email||'', email:m.email||'', job:roleName(m.role), user_id:m.userId, active:true};
-    const {error}=await sb.from('wp_employees').upsert(row,{onConflict:'company_id,id'});
+    const err=await linkTime(m);
     state.busy=false;
-    if(error){ toast(error.message||L('e_any')); return draw(); }
+    if(err){ toast(err); return draw(); }
     if(typeof audit==='function') audit('staff.time_on', m.name||m.email||'');
     state.msg=L('stTimeDone'); await load();
     if(window.WP&&WP.Team&&session&&session.page==='employees') WP.Team.page();
@@ -162,10 +174,13 @@
     if(name.length<2 || !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email) || !ROLES.includes(role)) return toast(L('e_input'));
     state.busy=true; draw();
     const r=await call({action:'invite', companyId:state.cid, name, email, role});
+    if(r.error){ state.busy=false; toast(errText(r.error)); return draw(); }
+    // Owner 31.12.2026: every new employee gets the working-hours menu without another click.
+    const timeErr=r.userId?await linkTime({userId:r.userId, name, email, role}):L('e_any');
     state.busy=false;
-    if(r.error){ toast(errText(r.error)); return draw(); }
     if(typeof audit==='function') audit('staff.invite', role);
-    state.msg=L('stInvited')+' '+email; load();
+    state.msg=L('stInvited')+' '+email+(timeErr?' · '+L('stTimeMiss'):''); await load();
+    if(window.WP&&WP.Team&&session&&session.page==='employees') WP.Team.page();
   }
 
   // ---- "who made this": names of the workshop's logins, for documents that carry created_by / updated_by ----

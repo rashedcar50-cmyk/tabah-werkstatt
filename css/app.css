@@ -679,3 +679,10 @@ html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!
 .ty-sign .ask-box{max-height:96vh;overflow:auto}.ty-what{width:100%;font-size:13px;margin:0 0 10px;border-collapse:collapse}.ty-what td{padding:2px 6px;border-bottom:1px solid #d9d2c6}
 .ty-pad{position:fixed;inset:0;z-index:130;background:#0B2A4A;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;padding:12vh 20px calc(20px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
 .ty-pad h1{color:#fff;font-size:clamp(24px,5vw,44px)}.ty-pad p{font-size:clamp(17px,2.6vw,24px)}.ty-pad .muted{color:#b9c8da}.ty-pad .btn{opacity:.75;touch-action:none}
+/* Menu "Kommen / Gehen / X" when the app opens (owner 31.12.2026) */
+.tm-ask{justify-items:center;grid-template-columns:100%}.tm-ask .ask-box{color-scheme:light;box-sizing:border-box;max-width:100%}
+.tm-ask-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.tm-ask-head h3{margin:0}
+.tm-ask-head .btn{min-width:46px;min-height:46px;font-size:20px}
+.tm-ask .tm-ask-b{display:block;width:100%;min-height:58px;font-size:18px;margin:10px 0 0}
+.tm-ask .btn:disabled{opacity:.4}
+.tm-ask .tm-ask-warn{color:#8a1c1c;font-weight:600}
