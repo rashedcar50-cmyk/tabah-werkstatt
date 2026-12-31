@@ -123,7 +123,7 @@ module.exports=async function(assert, root){
       'isWorkshopOwner isoDateToGerman issuedInvoices joinAddress journal laborText langOptions latNum lineSum lineVat '+
       'listShareBar listWorkshopBackups load loadAppointmentsFromCloud loadCompanyPages loadCustomersFromCloud '+
       'loadExpensesFromCloud loadInventoryFromCloud loadInvoicesFromCloud loadPurchasesFromCloud loadRaw '+
-      'loadRepairsFromCloud loadVehiclesFromCloud localIdForCloudId login logoFit lookupEasyWerkstatt lookupKatyArticle '+
+      'loadRepairsFromCloud loadVehiclesFromCloud localIdForCloudId login logoFit lookupTeiltoolKba lookupKatyArticle '+
       'lookupKbaFree lookupKbaLocal lookupVin lookupVinEdge lookupVinNhtsa lookupVinVincario lowStock maintenanceDue '+
       'mapKbaFuel markActivePage markSyncError markSyncOk mergeByCompany mergeDbInto mergeSchein mergeWorkshopProfile '+
       'metaTbl migrateLegalName modal money mountDevDock nav navIcon newWorkshopModal nextAuftragNumber nextInvoiceNumber '+

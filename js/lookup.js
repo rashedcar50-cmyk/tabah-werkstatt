@@ -220,42 +220,39 @@ function mapKbaFuel(code){
   const c=String(code||'').trim();
   return m[c]||c;
 }
-async function lookupEasyWerkstatt(hsn,tsn){
-  const urls=[
-    'https://api.easywerkstatt.com/app/hsnTsn/'+hsn+'/'+tsn,
-    'https://api.staging.easywerkstatt.com/app/hsnTsn/'+hsn+'/'+tsn
-  ];
-  for(const url of urls){
-    try{
-      const res=await fetch(url);
-      if(!res.ok) continue;
-      const j=await res.json();
-      if(!j || (!j.brand && !j.modelName && !j.kbaBrand)) continue;
-      const model=String(j.modelName||'').replace(/,/g,' ').replace(/\s+/g,' ').trim();
-      const year=(j.tsnDate||'').slice(0,4);
-      return {
-        hsn:j.hsn||hsn, tsn:j.tsn||tsn, kba:(hsn+' '+tsn),
-        make:j.brand||j.kbaBrand||'',
-        model,
-        year,
-        engine_power_kw:j.powerKw||'',
-        engine_displacement_cm3:j.ccm||'',
-        fuel_type:mapKbaFuel(j.fuelCode),
-        vehicleClass:j.vehicleClass||'',
-        maxWeight:j.maxWeight||'',
-        seats:j.seats||'',
-        source:'easyWerkstatt'
-      };
-    }catch(e){}
-  }
-  return null;
+// Type data of a vehicle by KBA number from the shop's own vehicle lookup (owner 31.12.2026: the catalogue data
+// of the shop is the source; the outside free service that was asked here before is removed). The answer names a
+// vehicle TYPE: make, model series, engine, power, capacity, fuel, body, engine codes, drive, cylinders, valves,
+// engine type, mixture formation and the years the type was built. It cannot know the single car (its year,
+// first registration, colour or VIN). Several differing types under one number fill nothing but what they share.
+const KBA_LOOKUP='https://teiltool-fahrzeugsuche.onrender.com';
+async function lookupTeiltoolKba(hsn,tsn){
+  const ctl=typeof AbortController==='function'?new AbortController():null, timer=setTimeout(()=>ctl&&ctl.abort(),4000);
+  try{
+    const res=await fetch(KBA_LOOKUP+'/fz/kba?hsn='+encodeURIComponent(hsn)+'&tsn='+encodeURIComponent(String(tsn).slice(0,3)), ctl?{signal:ctl.signal}:{});
+    if(!res.ok) return null;
+    const hits=((await res.json()).vehicles||[]).filter(h=>h&&h.make);
+    if(!hits.length) return null;
+    const same=k=>hits.every(h=>String(h[k]??'')===String(hits[0][k]??''));
+    const h=hits[0], one=hits.length===1 || ['model','engine','kw','ccm','fuel','body'].every(same);
+    const out={hsn, tsn, kba:hsn+' '+tsn, source:'teiltool', make:same('make')?h.make:''};
+    if(!one) return out.make?out:null;
+    const codes=Array.isArray(h.engineCodes)?h.engineCodes.join(', '):(h.engineCodes||'');
+    return Object.assign(out,{
+      model:[h.model,h.engine].filter(Boolean).join(' '), engine_power_kw:h.kw||'', engine_displacement_cm3:h.ccm?Math.round(h.ccm):'', fuel_type:h.fuel||'',
+      engine:codes, body_type:h.body||'', catalogVehicleId:hits.length===1&&h.vehicleId?String(h.vehicleId):'',
+      typeData:{from:h.from||'', to:h.to||'', ps:h.ps||'', drive:h.drive||'', cylinders:h.cylinders||'', valves:h.valves||'', engineType:h.engineType||'', mixture:h.mixture||'', liters:h.liters||'', salesName:h.salesName||''}
+    });
+  }catch(e){ return null; }
+  finally{ clearTimeout(timer); }
 }
 async function lookupKbaFree(hsn,tsn){
   hsn=String(hsn||'').replace(/\D/g,'').padStart(4,'0');
   tsn=String(tsn||'').trim().toUpperCase();
   const local=lookupKbaLocal(hsn,tsn);
-  const ew=await lookupEasyWerkstatt(hsn,tsn);
-  if(ew && (ew.model||ew.engine_power_kw||ew.make)) return Object.assign({},local,ew);
+  const tt=await lookupTeiltoolKba(hsn,tsn);
+  // The built-in list stays the fallback and keeps what the catalogue does not know (seats, weight, class).
+  if(tt && (tt.model||tt.engine_power_kw||tt.make)) return Object.assign({},local,Object.fromEntries(Object.entries(tt).filter(([k,v])=>v!==''&&v!=null)));
   return local;
 }
 function bindKbaEnter(hsnId,tsnId,fillIds){
