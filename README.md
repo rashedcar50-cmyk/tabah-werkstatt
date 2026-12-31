@@ -1,57 +1,24 @@
-# TABAH AUTO / Tabah Werkstatt
+# Tabah Werkstatt
 
-PWA لإدارة ورشة. البنية موثّقة في `ARCHITECTURE.md`.
+Tabah Werkstatt is a static workshop PWA. It handles customers and vehicles, appointments, repair orders, stock, tyre storage, invoices, payments and workshop administration. The browser keeps a local snapshot. Supabase provides identity, workshop access, shared records, file storage and server functions.
 
-- الواجهة: `index.html` + `css/app.css`
-- الإعدادات ونقاط التوسعة: `js/config.js`
-- منطق الورشة: `js/main.js`
-- اللغات: `i18n.js`
+- [Von der Registrierung zur ersten Rechnung](docs/neue-werkstatt.md) (Deutsch)
+- [Module map, persistence and provisioning](ARCHITECTURE.md)
+- [Fresh Supabase schema](supabase/migrations/README.md)
 
-## v1.3
-- فصل الواجهة عن المنطق (ملفات CSS/JS)
-- `WP.registerPage` و `WP.hook` لإضافة شاشات بدون تعديل الملف الكامل
-- عزل بيانات كل ورشة + ملف قانوني مستقل
+## Local development
 
-# Tabah Werkstatt Pro v0.2
+Use Node.js 22 to match CI. Run these commands from the repository root.
 
-نظام إدارة ورشة سيارات (عربي / RTL) — نسخة تشغيلية.
+```sh
+node tests/run.js
+node server.js
+```
 
-## التشغيل
-- الموقع: https://werkstatt.teiltool24.de/
-- أو محلياً: افتح `index.html` / `npm start`
+Open <http://127.0.0.1:4173/>. The server serves files directly. There is no bundling step or package installation for these commands. Stop the server with Ctrl+C.
 
-## حسابات تجريبية
-- admin / 1234 (مدير)
-- accountant / 1234
-- mechanic / 1234
-- warehouse / 1234
+Serving locally does **not** isolate the configured backend. Review the browser configuration in `supabase-config.js` before signing in. Use an isolated test project and invented records for development. Keep credentials and privileged configuration outside the served tree. The local server does not provision users, run Edge Functions or apply SQL.
 
-## ما تم في v0.2
-- مشتريات محسّنة: معاينة قبل الحفظ، OCR أسرع مع ضغط الصورة، كاميرا، PDF/عرض
-- مزامنة سحابية عبر Supabase: مشتريات + عملاء + مخزون
-- ربط المشتريات بالمخزون (زيادة الكمية تلقائياً)
-- بيانات تجريبية جاهزة (عملاء، سيارات، مخزون، فواتير)
-- تصدير نسخة احتياطية JSON من الإعدادات
-- زر مزامنة من السحابة
+## Checks and releases
 
-## Supabase
-- نفّذ أعمدة الجداول + سياسات RLS من `supabase-schema.sql` (تم على المشروع)
-- Bucket: `purchase-receipts` (Public) لرفع الإيصالات
-
-## ملاحظات
-- البيانات تُحفظ في localStorage + تُرسل للسحابة عند التوفر
-- التكاملات الخارجية (PartsLink24 / TSE / بنك) واجهات فقط حالياً
-- ليست بديلاً عن استشارة محاسبية للامتثال الألماني
-
-
-## v0.3 تشغيل الورشة
-- بحث سريع من الشريط العلوي (لوحة/زبون/قطعة/أمر)
-- لوحة اليوم: سيارات داخل الورشة، مواعيد، نقص مخزون، صيانة مستحقة
-- أمر إصلاح متكامل: شكوى، كم، وقود، أعمال، قطع، حالات أدق
-- تحويل الأمر إلى فاتورة مرقّمة + خصم القطع من المخزون
-- واتساب جاهزية السيارة
-- مواعيد مع كشف تعارض الفني/الوقت
-- تنبيه حد أدنى للمخزون
-- تذكير صيانة حسب الكيلومتر
-- تقارير ديون وقطع مستخدمة وساعات
-- سعر ساعة العمل من الإعدادات
+The Node suite prints `all tests passed` on success. GitHub Actions also checks electronic invoice samples and runs the Maxi mock suite. See [CI](ARCHITECTURE.md#verification) for the differences. For a release, coordinate versioned script references in `index.html` with the service worker cache in `sw.js`. An installed client may still be serving an earlier cache.
