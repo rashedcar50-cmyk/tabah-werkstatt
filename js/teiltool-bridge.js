@@ -5,6 +5,14 @@
 //    sent to our own server, which checks it with Supabase).
 // Every call fails soft: without the server the app works as before.
 (function(){
+  // The further type data of the catalogue hit, shown after the match line (owner 31.12.2026: show everything the
+  // catalogue offers for the vehicle). Only what the answer contains is listed.
+  function typeLine(v){
+    let ar=false; try{ ar=db.settings.uiLang==='ar'; }catch(e){}
+    const parts=[v.body, v.drive, v.cylinders&&(v.cylinders+' '+(ar?'أسطوانات':'Zylinder')), v.valves&&(v.valves+' '+(ar?'صمامات لكل أسطوانة':'Ventile je Zylinder')),
+      v.engineType, v.liters&&(String(v.liters).replace('.',',')+' l'), v.ps&&(Math.round(v.ps)+' PS'), v.mixture].filter(Boolean);
+    return parts.length?' · '+parts.join(' · '):'';
+  }
   const API='https://teiltool-fahrzeugsuche.onrender.com';
   async function bearer(){
     try{
@@ -102,7 +110,7 @@
     catSet(f.en,Array.isArray(v.engineCodes)?v.engineCodes.join(', '):v.engineCodes);
     if(f.cat&&$id(f.cat)) $id(f.cat).value=v.vehicleId||'';
     const out=$id(f.out);
-    if(out){ const y=x=>x?String(x).slice(0,7):''; out.textContent='✓ '+[v.make,v.model,v.engine].filter(Boolean).join(' ')+((v.from||v.to)?' · '+tt('vfBuilt')+' '+y(v.from)+' – '+(y(v.to)||'…'):''); }
+    if(out){ const y=x=>x?String(x).slice(0,7):''; out.textContent='✓ '+[v.make,v.model,v.engine].filter(Boolean).join(' ')+((v.from||v.to)?' · '+tt('vfBuilt')+' '+y(v.from)+' – '+(y(v.to)||'…'):'')+typeLine(v); }
   }
   // Typing into a catalogue-filled field makes it the user's own again.
   document.addEventListener('input',e=>{
