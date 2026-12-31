@@ -1771,7 +1771,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
     assert(sbT.u[0]==='https://teiltool24.de/pages/fahrzeugsuche?hsn=0035&tsn=ASL&wp=1', 'with KBA numbers the shop opens directly on the parts for that vehicle (TSN cut to its first three characters)');
     assert(sbT.u[3]==='https://teiltool24.de/pages/fahrzeugsuche?wp=1' && sbT.u[1]==='https://teiltool24.de/pages/fahrzeugsuche?fzneu=1&wp=1' && sbT.u[2]===sbT.u[1], 'without valid KBA numbers the shop opens on a cleared vehicle search, never with a half number');
     assert(/'Rechnung'\)\+' Nr\. '\+esc\(x\.number/.test(printSrc3) && /ENTWURF – noch keine Rechnung/.test(printSrc3) && /Rechnungsnummer/.test(printSrc3), 'the printed invoice carries the title "Rechnung" with its number');
-    assert(/<b>\$\{esc\(w\.name\)\}<\/b><br>\$\{esc\(w\.address\)\}/.test(printSrc3) && /rh-sender/.test(printSrc3), 'the full company name and address of the issuer are printed (footer and sender line)');
+    assert(/rows\(\['<b>'\+esc\(w\.name\)\+'<\/b>', esc\(w\.address\),/.test(printSrc3) && /rh-sender/.test(printSrc3), 'the full company name and address of the issuer are printed (footer and sender line)');
     assert(!/1 von 1/.test(printSrc3) && !/Kein Ersatz für steuerliche Einzelberatung/.test(printSrc3) && !/AT-MwSt/.test(printSrc3), 'the fixed "page 1 of 1", the tax-advice sentence and the always-zero rows are gone from the print');
   }
 
