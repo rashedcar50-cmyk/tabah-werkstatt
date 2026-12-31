@@ -148,9 +148,11 @@ function load(source){
 }
 function defaultWorkshopProfile(co, settings){
   const s=settings||(typeof db!=='undefined'&&db&&db.settings)||seed.settings;
-  const isDe=co.id==='de' || co.country==='DE';
+  // Only the platform owner's own workshop ('de') starts from the device settings. Every other workshop, German ones
+  // too, starts with empty legal and bank data: it must never print another company's tax number or IBAN (review 31.12.2026).
+  const isDe=co.id==='de';
   const p={};
-  WORKSHOP_KEYS.forEach(k=>{ p[k]= isDe ? (s[k]??seed.settings[k]) : (s[k]??''); });
+  WORKSHOP_KEYS.forEach(k=>{ p[k]= isDe ? (s[k]??seed.settings[k]) : ''; });
   if(!isDe){
     p.workshopBrand=co.name||'Werkstatt';
     p.workshopName=co.name||'';
