@@ -2871,7 +2871,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
   const ap=fs.readFileSync(path.join(root,'js/app.js'),'utf8');
   const tm=fs.readFileSync(path.join(root,'js/team.js'),'utf8');
   assert(/WP\.Team\.askClock\) setTimeout\(\(\)=>WP\.Team\.askClock\(\),300\)/.test(ap) && !/autoClock/.test(ap+tm), 'attendance: opening the app shows the menu and books nothing by itself');
-  assert(/if\(!onlyHere&&WP\.Team&&WP\.Team\.beforeSignOut&&!\(await WP\.Team\.beforeSignOut\(\)\)\) return; audit\('logout'\);/.test(ap), 'attendance: sign-out asks whoever is still clocked in (not when only one of the person\'s tabs leaves)');
+  assert(!/beforeSignOut|tmApp/.test(ap+tm), 'attendance: leaving the app asks nothing and books nothing; the menu has two buttons and X only (owner 31.12.2026)');
   assert(/'تسجيل دخول للعمل'/.test(tm) && /'تسجيل خروج من العمل'/.test(tm) && /id="tmX"/.test(tm), 'attendance: menu has begin, end and X');
   const st=fs.readFileSync(path.join(root,'js/staff.js'),'utf8');
   assert(/data-act="log"/.test(st) && /stLog:'حركاته'/.test(st) && /WP\.Activity\.openFor\(uid\)/.test(st), 'activity: button next to each name opens that person\'s log');

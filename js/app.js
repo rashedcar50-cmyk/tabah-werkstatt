@@ -493,7 +493,7 @@ function bindShellEvents(){
    box.querySelector('#soHere').onclick=()=>{ box.remove(); signOut(true); };
  }
  // onlyHere: the person stays signed in (and clocked in) in the other tab; nothing of the device is cleared.
- async function signOut(onlyHere){ if(!onlyHere&&WP.Team&&WP.Team.beforeSignOut&&!(await WP.Team.beforeSignOut())) return; audit('logout'); try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ if(onlyHere) WP.AuthTab.leave(); else await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(!onlyHere&&typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(!onlyHere&&typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
+ async function signOut(onlyHere){audit('logout'); try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ if(onlyHere) WP.AuthTab.leave(); else await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(!onlyHere&&typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(!onlyHere&&typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
  if($('#company')) $('#company').onchange=e=>{
    const next=visibleCompanies().find(c=>c.id===e.target.value);
    if(!next) return;

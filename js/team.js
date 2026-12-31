@@ -257,8 +257,8 @@
     if(go) go.onclick = function(){ book('out'); };
   }
   /* ---- the menu: "Kommen", "Gehen" or X (owner 31.12.2026) ---- */
-  // leaving = the person signs out of the app while still clocked in. Resolves 'in' | 'out' | 'app' | 'x'.
-  function menu(leaving){
+  // Resolves 'in' | 'out' | 'x'.
+  function menu(){
     return new Promise(function(done){
       document.querySelectorAll('.tm-ask').forEach(function(n){ n.remove(); });
       var box = document.createElement('div'); box.className = 'ask-overlay tm-ask';
@@ -269,15 +269,13 @@
           '<div class="tm-ask-head"><h3 id="tmAskT">' + T('Arbeitszeit', 'ساعات العمل') + ' · ' + esc(clock.emp.name) + '</h3><button type="button" class="btn ghost" id="tmX" aria-label="' + T('Schließen', 'إغلاق') + '"' + dis + '>✕</button></div>' +
           '<p>' + (on ? T('Im Dienst seit', 'أنت في الدوام منذ') + ' ' + hm(on.start_at) : T('Sie sind noch nicht zur Arbeit angemeldet.', 'لم تسجّل دخولك للعمل بعد.')) + '</p>' +
           (clock.stale ? '<p class="tm-ask-warn">' + T('Am', 'يوم') + ' ' + esc(String(clock.stale.work_date).split('-').reverse().join('.')) + ' ' + T('fehlt das Arbeitsende. Bitte dem Inhaber sagen.', 'لم يُسجَّل خروجك من العمل. أخبر صاحب الورشة.') + '</p>' : '') +
-          (leaving ? '' : '<button type="button" class="btn ok tm-ask-b" id="tmIn"' + (on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beginnen', 'تسجيل دخول للعمل') + '</button>') +
-          '<button type="button" class="btn bad tm-ask-b" id="tmOut"' + (!on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beenden', 'تسجيل خروج من العمل') + '</button>' +
-          (leaving ? '<button type="button" class="btn ghost tm-ask-b" id="tmApp"' + dis + '>' + T('Nur die App verlassen', 'خروج من البرنامج فقط') + '</button>' : '') + '</div>';
+          '<button type="button" class="btn ok tm-ask-b" id="tmIn"' + (on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beginnen', 'تسجيل دخول للعمل') + '</button>' +
+          '<button type="button" class="btn bad tm-ask-b" id="tmOut"' + (!on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beenden', 'تسجيل خروج من العمل') + '</button></div>';
         var q = function(i){ return box.querySelector('#' + i); };
         var go = function(k){ return async function(){ var p = book(k); paint(); if(await p) close(k); else paint(); }; };
         q('tmX').onclick = function(){ close('x'); };
-        if(q('tmIn')) q('tmIn').onclick = go('in');
+        q('tmIn').onclick = go('in');
         q('tmOut').onclick = go('out');
-        if(q('tmApp')) q('tmApp').onclick = function(){ close('app'); };
       };
       paint(); document.body.appendChild(box);
     });
@@ -288,16 +286,8 @@
       if(!(await readClock())) return false;             // no connection: asked again when it is back
       clock.asked = todayLocal(); drawClock();
       if(!clock.emp || !session || !session.user) return false;
-      return await menu(false);
+      return await menu();
     }catch(x){ return false; }
-  }
-  // Before sign-out: whoever is still clocked in decides. false = stay in the app.
-  async function beforeSignOut(){
-    try{
-      var known = await Promise.race([readClock(), new Promise(function(r){ setTimeout(function(){ r(false); }, 4000); })]);
-      if(!known || !clock.emp || !clock.open) return true;
-      return (await menu(true)) !== 'x';
-    }catch(x){ return true; }
   }
   // The app stays open on the phone over night: ask on the first look of the new day, or once the connection is back.
   function askIfNewDay(){
@@ -312,5 +302,5 @@
     }catch(e){}
   });
 
-  WP.Team = { page: page, askClock: askClock, beforeSignOut: beforeSignOut, _state: st, _clock: clock };
+  WP.Team = { page: page, askClock: askClock, _state: st, _clock: clock };
 })(typeof window !== 'undefined' ? window : this);
