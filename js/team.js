@@ -4,6 +4,7 @@
  *  - the owner keeps the list and corrects hours; the accountant reads both (payroll);
  *  - every person whose login is linked to an employee clocks in and out for themselves
  *    ("Kommen" / "Gehen" on the start page). The server sets the clock times itself.
+ *  - opening the app only ASKS (owner 31.12.2026): menu with "Kommen", "Gehen" and X. Nothing is booked by itself.
  * The old employee list on the owner's device is copied into the cloud once.
  */
 (function(W){
@@ -45,15 +46,19 @@
       var sal = Number(e.salary); return { company_id: cid, id: String(e.id), name: String(e.name), job: String(e.role || ''), phone: String(e.phone || ''), salary: isFinite(sal) && e.salary !== '' ? sal : null };
     });
   }
-  // Owner 10.12.2026: opening the app = "Kommen". Not again while a shift is open, and not right after "Gehen"
-  // (a reload within 15 minutes); a later return the same day starts a new shift.
-  function shouldClockIn(entries, nowMs){
-    var list = entries || [];
-    if(list.some(function(x){ return x.start_at && !x.end_at && Date.parse(x.start_at) > nowMs - 16 * 3600000; })) return false;
-    var lastEnd = list.reduce(function(a, x){ var e = x.end_at ? Date.parse(x.end_at) : 0; return e > a ? e : a; }, 0);
-    return !(lastEnd && nowMs - lastEnd < 15 * 60000);
+  // A shift left open longer than this was forgotten: it no longer counts as "at work", the owner adds the end.
+  var MAX_SHIFT = 16 * 3600000;
+  function clockState(entries, nowMs){
+    var open = null, stale = null;
+    (entries || []).forEach(function(x){
+      if(!x.start_at || x.end_at) return;
+      var fresh = Date.parse(x.start_at) > nowMs - MAX_SHIFT;
+      if(fresh){ if(!open || x.start_at > open.start_at) open = x; }
+      else if(!stale || x.start_at > stale.start_at) stale = x;
+    });
+    return { open: open, stale: stale };
   }
-  WP.TeamCore = { entryHours: entryHours, monthRange: monthRange, summary: summary, csv: csv, fromLocal: fromLocal, shouldClockIn: shouldClockIn };
+  WP.TeamCore = { entryHours: entryHours, monthRange: monthRange, summary: summary, csv: csv, fromLocal: fromLocal, clockState: clockState };
   if(typeof document === 'undefined') return;
 
   var ar = function(){ try{ return db.settings.uiLang === 'ar'; }catch(e){ return false; } };
@@ -105,7 +110,8 @@
         canW ? '<button class="btn small" data-edit="' + esc(x.id) + '">' + T('Bearbeiten', 'تعديل') + '</button>' : '']; }));
     var sum = summary(st.emps, st.entries);
     var hours = table([T('Mitarbeiter', 'الموظف'), T('Arbeitstage', 'أيام العمل'), T('Stunden', 'الساعات'), ''],
-      sum.map(function(s){ return [esc(s.name) + (s.open ? ' <span class="badge">' + T('im Dienst', 'في الدوام') + '</span>' : ''), String(s.days), String(s.hours).replace('.', ','),
+      sum.map(function(s){ return [esc(s.name) + (function(){ var c = clockState(st.entries.filter(function(x){ return x.employee_id === s.id; }), Date.now());
+          return (c.open ? ' <span class="badge">' + T('im Dienst', 'في الدوام') + '</span>' : '') + (c.stale ? ' <span class="status bad">' + T('Gehen fehlt', 'ناقص تسجيل خروج') + '</span>' : ''); })(), String(s.days), String(s.hours).replace('.', ','),
         '<button class="btn small" data-sel="' + esc(s.id) + '">' + T('Einträge', 'التفاصيل') + '</button>']; }));
     var detail = '';
     if(st.sel){
@@ -114,7 +120,7 @@
       detail = '<h3>' + esc(emp.name || '') + ' · ' + esc(st.month) + '</h3>' +
         (canW ? '<div class="toolbar"><button class="btn" id="tmAddTime">' + T('Zeit nachtragen', 'إضافة ساعات') + '</button></div>' : '') +
         table([T('Datum', 'التاريخ'), T('Beginn', 'البداية'), T('Ende', 'النهاية'), T('Pause', 'الاستراحة'), T('Stunden', 'الساعات'), T('Art', 'النوع'), T('Notiz', 'ملاحظة'), ''],
-          mine.map(function(x){ return [esc(x.work_date), hm(x.start_at), x.end_at ? hm(x.end_at) : T('läuft', 'جارٍ'), (x.break_min || 0) + ' min', String(entryHours(x)).replace('.', ','),
+          mine.map(function(x){ return [esc(x.work_date), hm(x.start_at), x.end_at ? hm(x.end_at) : clockState([x], Date.now()).open ? T('läuft', 'جارٍ') : '<span class="status bad">' + T('fehlt', 'ناقص') + '</span>', (x.break_min || 0) + ' min', String(entryHours(x)).replace('.', ','),
             x.kind === 'clock' ? T('Stempel', 'بصمة') : T('nachgetragen', 'يدوي'), esc(x.note || ''),
             canW ? '<button class="btn small" data-tedit="' + esc(x.id) + '">' + T('Ändern', 'تعديل') + '</button> <button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : '']; }));
     }
@@ -200,16 +206,42 @@
   }
 
   /* ---- "Kommen / Gehen" on the start page for everyone whose login is linked to an employee ---- */
-  var clock = { cid: null, emp: null, open: null, loaded: false, busy: false };
-  async function loadClock(){
-    var c = cid(), u = await myUid(); if(!sb() || !c || !u) return;
+  var clock = { cid: null, emp: null, open: null, stale: null, loaded: false, busy: false, asked: '' };
+  // -> true when the state is known (employee or not), false when it could not be read.
+  async function readClock(){
+    var c = cid(), u = await myUid(); if(!sb() || !c || !u) return false;
     var e = await sb().from('wp_employees').select('id,name,active').eq('company_id', c).eq('user_id', u).eq('active', true).limit(1);
-    clock.cid = c; clock.loaded = true; clock.emp = (!e.error && e.data && e.data[0]) || null; clock.open = null;
-    if(clock.emp){
-      var t = await sb().from('wp_time_entries').select('*').eq('company_id', c).eq('employee_id', clock.emp.id).is('end_at', null).not('start_at', 'is', null).order('start_at', { ascending: false }).limit(1);
-      clock.open = (!t.error && t.data && t.data[0]) || null;
+    if(e.error) return false;
+    var emp = (e.data && e.data[0]) || null, state = { open: null, stale: null };
+    if(emp){
+      var t = await sb().from('wp_time_entries').select('*').eq('company_id', c).eq('employee_id', emp.id).is('end_at', null).not('start_at', 'is', null).order('start_at', { ascending: false }).limit(5);
+      if(t.error) return false;
+      state = clockState(t.data, Date.now());
     }
-    drawClock();
+    if(c !== cid()) return false;                        // workshop changed meanwhile
+    clock.cid = c; clock.loaded = true; clock.emp = emp; clock.open = state.open; clock.stale = state.stale;
+    return true;
+  }
+  async function loadClock(){ await readClock(); drawClock(); }
+  // Books and reads back. The server sets the time (wp_time_clock_guard). Returns true when it is stored.
+  async function book(kind){
+    if(clock.busy || !clock.emp) return false;
+    clock.busy = true; drawClock();
+    var err = null;
+    try{
+      if(!(await readClock())) err = T('Keine Verbindung. Bitte noch einmal versuchen.', 'لا يوجد اتصال. حاول مرة أخرى.');
+      else if(kind === 'in' && !clock.open){
+        var r = await sb().from('wp_time_entries').insert({ company_id: cid(), id: newId('t'), employee_id: clock.emp.id, work_date: todayLocal(), start_at: new Date().toISOString(), kind: 'clock' });
+        if(r.error) err = r.error.message;
+      } else if(kind === 'out' && clock.open){
+        var g = await sb().from('wp_time_entries').update({ end_at: new Date().toISOString() }).eq('company_id', cid()).eq('id', clock.open.id);
+        if(g.error) err = g.error.message;
+      }
+      if(!err && (!(await readClock()) || !!clock.open !== (kind === 'in'))) err = T('Nicht gespeichert. Bitte noch einmal versuchen.', 'لم يُحفظ. حاول مرة أخرى.');
+    }catch(x){ err = T('Keine Verbindung. Bitte noch einmal versuchen.', 'لا يوجد اتصال. حاول مرة أخرى.'); }
+    clock.busy = false; drawClock();
+    toast(err || (kind === 'in' ? T('Arbeitsbeginn gespeichert', 'تم تسجيل الدخول للعمل') : T('Arbeitsende gespeichert', 'تم تسجيل الخروج من العمل')));
+    return !err;
   }
   function drawClock(){
     if(session.page !== 'dashboard') return;
@@ -221,44 +253,58 @@
       (clock.open ? '<span>' + T('im Dienst seit', 'في الدوام منذ') + ' ' + hm(clock.open.start_at) + '</span><button class="btn bad" id="tmGo"' + (clock.busy ? ' disabled' : '') + '>' + T('Gehen', 'انصراف') + '</button>'
                   : '<span class="muted">' + T('nicht eingestempelt', 'لم تسجّل الحضور') + '</span><button class="btn primary" id="tmCome"' + (clock.busy ? ' disabled' : '') + '>' + T('Kommen', 'حضور') + '</button>');
     var come = document.getElementById('tmCome'), go = document.getElementById('tmGo');
-    if(come) come.onclick = async function(){
-      clock.busy = true; drawClock();
-      var r = await sb().from('wp_time_entries').insert({ company_id: cid(), id: newId('t'), employee_id: clock.emp.id, work_date: todayLocal(), start_at: new Date().toISOString(), kind: 'clock' }, { returning: 'minimal' });
-      clock.busy = false; if(r.error) toast(r.error.message); else toast(T('Kommen gebucht', 'سُجّل الحضور'));
-      loadClock();
-    };
-    if(go) go.onclick = async function(){
-      clock.busy = true; drawClock();
-      var r = await sb().from('wp_time_entries').update({ end_at: new Date().toISOString() }, { returning: 'minimal' }).eq('company_id', cid()).eq('id', clock.open.id);
-      clock.busy = false; if(r.error) toast(r.error.message); else toast(T('Gehen gebucht', 'سُجّل الانصراف'));
-      loadClock();
-    };
+    if(come) come.onclick = function(){ book('in'); };
+    if(go) go.onclick = function(){ book('out'); };
   }
-  // Called from completeLogin (js/app.js): every sign-in / opening of the app.
-  async function autoClockIn(){
+  /* ---- the menu: "Kommen", "Gehen" or X (owner 31.12.2026) ---- */
+  // leaving = the person signs out of the app while still clocked in. Resolves 'in' | 'out' | 'app' | 'x'.
+  function menu(leaving){
+    return new Promise(function(done){
+      document.querySelectorAll('.tm-ask').forEach(function(n){ n.remove(); });
+      var box = document.createElement('div'); box.className = 'ask-overlay tm-ask';
+      var close = function(v){ box.remove(); done(v); };
+      var paint = function(){
+        var on = clock.open, dis = clock.busy ? ' disabled' : '';
+        box.innerHTML = '<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="tmAskT">' +
+          '<div class="tm-ask-head"><h3 id="tmAskT">' + T('Arbeitszeit', 'ساعات العمل') + ' · ' + esc(clock.emp.name) + '</h3><button type="button" class="btn ghost" id="tmX" aria-label="' + T('Schließen', 'إغلاق') + '"' + dis + '>✕</button></div>' +
+          '<p>' + (on ? T('Im Dienst seit', 'أنت في الدوام منذ') + ' ' + hm(on.start_at) : T('Sie sind noch nicht zur Arbeit angemeldet.', 'لم تسجّل دخولك للعمل بعد.')) + '</p>' +
+          (clock.stale ? '<p class="tm-ask-warn">' + T('Am', 'يوم') + ' ' + esc(String(clock.stale.work_date).split('-').reverse().join('.')) + ' ' + T('fehlt das Arbeitsende. Bitte dem Inhaber sagen.', 'لم يُسجَّل خروجك من العمل. أخبر صاحب الورشة.') + '</p>' : '') +
+          (leaving ? '' : '<button type="button" class="btn ok tm-ask-b" id="tmIn"' + (on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beginnen', 'تسجيل دخول للعمل') + '</button>') +
+          '<button type="button" class="btn bad tm-ask-b" id="tmOut"' + (!on || clock.busy ? ' disabled' : '') + '>' + T('Arbeit beenden', 'تسجيل خروج من العمل') + '</button>' +
+          (leaving ? '<button type="button" class="btn ghost tm-ask-b" id="tmApp"' + dis + '>' + T('Nur die App verlassen', 'خروج من البرنامج فقط') + '</button>' : '') + '</div>';
+        var q = function(i){ return box.querySelector('#' + i); };
+        var go = function(k){ return async function(){ var p = book(k); paint(); if(await p) close(k); else paint(); }; };
+        q('tmX').onclick = function(){ close('x'); };
+        if(q('tmIn')) q('tmIn').onclick = go('in');
+        q('tmOut').onclick = go('out');
+        if(q('tmApp')) q('tmApp').onclick = function(){ close('app'); };
+      };
+      paint(); document.body.appendChild(box);
+    });
+  }
+  // Called from completeLogin (js/app.js): every sign-in / opening of the app. Books nothing by itself.
+  async function askClock(){
     try{
-      var c = cid(), u = await myUid(); if(!sb() || !c || !u) return false;
-      var e = await sb().from('wp_employees').select('id,name,active').eq('company_id', c).eq('user_id', u).eq('active', true).limit(1);
-      var emp = (!e.error && e.data && e.data[0]) || null; if(!emp) return false;
-      var since = new Date(Date.now() - 24 * 3600000).toISOString();
-      var t = await sb().from('wp_time_entries').select('id,start_at,end_at').eq('company_id', c).eq('employee_id', emp.id).gte('start_at', since);
-      if(t.error || !shouldClockIn(t.data, Date.now())) return false;
-      var r = await sb().from('wp_time_entries').insert({ company_id: c, id: newId('t'), employee_id: emp.id, work_date: todayLocal(), start_at: new Date().toISOString(), kind: 'clock' });
-      if(r.error) return false;
-      clock.loaded = false; if(session && session.page === 'dashboard') loadClock();
-      return true;
+      if(!(await readClock())) return false;             // no connection: asked again when it is back
+      clock.asked = todayLocal(); drawClock();
+      if(!clock.emp || !session || !session.user) return false;
+      return await menu(false);
     }catch(x){ return false; }
   }
-  // Called before sign-out: "Gehen".
-  async function autoClockOut(){
+  // Before sign-out: whoever is still clocked in decides. false = stay in the app.
+  async function beforeSignOut(){
     try{
-      var c = cid(), u = await myUid(); if(!sb() || !c || !u) return false;
-      var e = await sb().from('wp_employees').select('id').eq('company_id', c).eq('user_id', u).eq('active', true).limit(1);
-      var emp = (!e.error && e.data && e.data[0]) || null; if(!emp) return false;
-      var r = await sb().from('wp_time_entries').update({ end_at: new Date().toISOString() }).eq('company_id', c).eq('employee_id', emp.id).eq('kind', 'clock').is('end_at', null);
-      return !r.error;
-    }catch(x){ return false; }
+      var known = await Promise.race([readClock(), new Promise(function(r){ setTimeout(function(){ r(false); }, 4000); })]);
+      if(!known || !clock.emp || !clock.open) return true;
+      return (await menu(true)) !== 'x';
+    }catch(x){ return true; }
   }
+  // The app stays open on the phone over night: ask on the first look of the new day, or once the connection is back.
+  function askIfNewDay(){
+    try{ if(document.visibilityState === 'visible' && session && session.user && clock.asked !== todayLocal() && !document.querySelector('.tm-ask')) askClock(); }catch(e){}
+  }
+  document.addEventListener('visibilitychange', askIfNewDay);
+  W.addEventListener('online', askIfNewDay);
   WP.hook('afterRender', function(s){
     try{
       if(!s || s.page !== 'dashboard' || !s.user) return;
@@ -266,5 +312,5 @@
     }catch(e){}
   });
 
-  WP.Team = { page: page, autoClockIn: autoClockIn, autoClockOut: autoClockOut, _state: st, _clock: clock };
+  WP.Team = { page: page, askClock: askClock, beforeSignOut: beforeSignOut, _state: st, _clock: clock };
 })(typeof window !== 'undefined' ? window : this);

@@ -230,7 +230,7 @@ async function completeLogin(user){
   profile.role=roleForCompany(profile, session.company.id);
   window._wpLoginBusy=false;
   audit('login');
-  try{ if(window.WP&&WP.Team&&WP.Team.autoClockIn) setTimeout(()=>WP.Team.autoClockIn(),1500); }catch(e){}   // opening the app = "Kommen" (owner 10.12.2026)
+  try{ if(window.WP&&WP.Team&&WP.Team.askClock) setTimeout(()=>WP.Team.askClock(),300); }catch(e){}   // menu "Kommen / Gehen / X", books nothing by itself (owner 31.12.2026)
   db.settings.cloudAuthError='';
   db.settings.cloudAuthCheckedAt=new Date().toISOString();
   save();
@@ -493,7 +493,7 @@ function bindShellEvents(){
    box.querySelector('#soHere').onclick=()=>{ box.remove(); signOut(true); };
  }
  // onlyHere: the person stays signed in (and clocked in) in the other tab; nothing of the device is cleared.
- async function signOut(onlyHere){audit('logout'); try{ if(!onlyHere&&WP.Team&&WP.Team.autoClockOut) await WP.Team.autoClockOut(); }catch(e){} try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ if(onlyHere) WP.AuthTab.leave(); else await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(!onlyHere&&typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(!onlyHere&&typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
+ async function signOut(onlyHere){ if(!onlyHere&&WP.Team&&WP.Team.beforeSignOut&&!(await WP.Team.beforeSignOut())) return; audit('logout'); try{ if(WP.Activity) await WP.Activity.flush(); }catch(e){} try{ if(onlyHere) WP.AuthTab.leave(); else await WP.CloudAuth.signOutCloud(); }catch(e){} try{ if(!onlyHere&&typeof clearHandovers==='function') await clearHandovers(); }catch(e){} try{ if(!onlyHere&&typeof clearOpenAI==='function'){ clearOpenAI(); await save(true); } }catch(e){} session=null; const f=$('#devFab'); if(f)f.remove(); const p=$('#devPanel'); if(p)p.remove(); login(); WP.Fenster?.draw();}
  if($('#company')) $('#company').onchange=e=>{
    const next=visibleCompanies().find(c=>c.id===e.target.value);
    if(!next) return;
