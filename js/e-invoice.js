@@ -83,11 +83,12 @@
     check('CO-16',cents(m.due)===cents(m.grand)-cents(m.prepaid));
     check('CO-25',m.due<=0 || present(m.dueDate) || present(m.terms));
     for(const rate of new Set([...lines,...allowances,...taxes].map(r=>r.rate))){
-      const matches=r=>r.rate===rate, rows=taxes.filter(matches), category=rate>0?'S':'Z';
+      const matches=r=>r.rate===rate, rows=taxes.filter(matches), category=rate>0?'S':(m.zeroCat||'Z');
       const basis=sum(lines.filter(matches),'net')-sum(allowances.filter(matches),'amount');
       check(category+'-08',rows.length===1 && rows[0].cat===category && cents(rows[0].basis)===basis);
       // A half-cent tie in legacy single-rate print totals may round in either direction.
       if(rows.length) check(category+'-09',Math.abs(cents(rows[0].tax)*100-basis*rate)<=50);
+      if(rows.length && (category==='E' || category==='AE')) check(category+'-10',present(rows[0].reason));
     }
     if(m.profile==='xrechnung' || m.guideline===XR){
       check('01',m.guideline===XR);
@@ -125,14 +126,27 @@
     if(!B.street || !B.zip || !B.city) errors.push('Kunde: Anschrift unvollständig (Straße, PLZ, Ort)');
 
     const source=Array.isArray(inv.lines)?Array.from(inv.lines):[];
+    const ZERO={Z:1,E:1,AE:1}, zeroCats=new Set(); var zeroReason='';
     const numeric=v=>['number','string'].includes(typeof v) && String(v).trim()!=='' && Number.isFinite(Number(v));
     for(const [i,l] of source.entries()){
       const rate=l?.tax??inv.tax;
       if(!l || !String(l.name||l.desc||'').trim() || !numeric(l.qty) || sign*Number(l.qty)<=0 ||
          !numeric(l.price) || !numeric(rate) || Number(rate)<0)
         errors.push('Position '+(i+1)+': Bezeichnung, Menge, Preis oder Steuersatz fehlt oder ist ungültig.');
-      else if(Number(rate)===0 && l.vatCategory!=='Z')
-        errors.push('Position '+(i+1)+': 0 % erfordert eine eindeutige Steuerkategorie. Nur ausdrücklich bestätigtes Z wird unterstützt (nicht E, AE, K, G oder O).');
+      else if(Number(rate)===0 && !ZERO[l.vatCategory])
+        errors.push('Position '+(i+1)+': 0 % erfordert eine eindeutige Steuerkategorie. Unterstützt werden ausdrücklich bestätigtes Z, E (steuerbefreit, z. B. § 19 UStG) und AE (§ 13b UStG), nicht K, G oder O.');
+      else if(Number(rate)===0){ zeroCats.add(l.vatCategory); if(!zeroReason) zeroReason=String(l.vatReason||'').trim(); }
+    }
+    // One invoice carries one kind of 0 %: the tax summary of the printed invoice has one row per rate.
+    var zeroCat=zeroCats.size===1 ? Array.from(zeroCats)[0] : 'Z';
+    if(zeroCats.size>1) errors.push('Positionen mit 0 % haben verschiedene Steuerkategorien ('+Array.from(zeroCats).join(', ')+'). Je Rechnung ist nur eine zulässig.');
+    if(zeroCat!=='Z'){
+      zeroReason=String(opts.exemptionReason||inv.vatReason||zeroReason||'').trim();
+      // BR-E-10 / BR-AE-10: the reason is mandatory. It is the sentence of the printed invoice, never a guess of the program.
+      if(!zeroReason) errors.push('Befreiungsgrund fehlt (Kategorie '+zeroCat+'): der Hinweis der gedruckten Rechnung, z. B. der Verweis auf § 19 UStG.');
+      // BR-AE-02: reverse charge needs the VAT number of both sides.
+      if(zeroCat==='AE' && !(sVat && /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(B.vatId)))
+        errors.push('§ 13b UStG (Kategorie AE): USt-IdNr. der Werkstatt und des Kunden erforderlich.');
     }
     if(errors.length && source.some(l=>!l || typeof l!=='object')) return {ok:false,errors,rules:['BR-16']};
     // CII type 381 uses positive amounts. Change signs only at this serialization boundary.
@@ -150,7 +164,7 @@
     var allowances=[];
     var taxRows=totals.taxRows.map(function(t){
       if(t.allowance) allowances.push({rate:t.rate,amount:sign*t.allowance});
-      return {rate:t.rate,basis:sign*t.basis,tax:sign*t.tax,cat:t.rate>0?'S':'Z'};
+      return {rate:t.rate,basis:sign*t.basis,tax:sign*t.tax,cat:t.rate>0?'S':zeroCat,reason:t.rate>0?'':zeroReason};
     });
     var printed = opts.printedTotal===undefined ? undefined : r2(sign*Number(opts.printedTotal));
     if(printed!==undefined && Math.abs(printed-grand)>0.004)
@@ -170,7 +184,7 @@
     const contactName=String(seller?.contact||seller?.owner||'').trim();
     const contact=contactName?{name:contactName,phone:seller.phone,email:seller.email}:null;
     const model={profile:opts.profile,guideline:xr?XR:EN,number:inv.number,date:issue,type:credit?'381':'380',currency:'EUR',
-      seller:S,buyer:B,lines,allowances,taxRows,lineTotal,allowanceTotal,taxBasis,taxTotal,grand,prepaid,due,means,iban,terms,dueDate,
+      seller:S,buyer:B,zeroCat,lines,allowances,taxRows,lineTotal,allowanceTotal,taxBasis,taxTotal,grand,prepaid,due,means,iban,terms,dueDate,
       contact,buyerReference:opts.buyerReference||inv.buyerReference,buyerEmail:opts.buyerEmail||buyer?.email};
     const rules=validate(model);
     const hints={'BR-09':'Werkstatt: Ländercode fehlt oder ist ungültig','BR-11':'Kunde: Ländercode fehlt oder ist ungültig','BR-DE-1':'Zahlungsart','BR-DE-2':'Verkäuferkontakt','BR-DE-5':'Ansprechpartner','BR-DE-6':'Telefon',
@@ -192,14 +206,16 @@
         '<ram:SpecifiedTradeProduct>'+(l.sku?'<ram:SellerAssignedID>'+x(l.sku)+'</ram:SellerAssignedID>':'')+'<ram:Name>'+x(l.name)+'</ram:Name></ram:SpecifiedTradeProduct>'+
         '<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>'+num(l.price)+'</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>'+
         '<ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="'+l.unit+'">'+num(l.qty)+'</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>'+
-        '<ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>'+(l.rate>0?'S':'Z')+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(l.rate)+'</ram:RateApplicablePercent></ram:ApplicableTradeTax>'+
+        '<ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>'+(l.rate>0?'S':zeroCat)+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(l.rate)+'</ram:RateApplicablePercent></ram:ApplicableTradeTax>'+
         '<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>'+amt(l.net)+'</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>');
     });
     function addr(p){ return '<ram:PostalTradeAddress><ram:PostcodeCode>'+x(p.zip)+'</ram:PostcodeCode><ram:LineOne>'+x(p.street)+'</ram:LineOne><ram:CityName>'+x(p.city)+'</ram:CityName><ram:CountryID>'+x(p.country)+'</ram:CountryID></ram:PostalTradeAddress>'; }
     const endpoint=email=>xr?'<ram:URIUniversalCommunication><ram:URIID schemeID="EM">'+x(email)+'</ram:URIID></ram:URIUniversalCommunication>':'';
     o.push('<ram:ApplicableHeaderTradeAgreement>'+
       (xr?'<ram:BuyerReference>'+x(model.buyerReference)+'</ram:BuyerReference>':'')+
-      '<ram:SellerTradeParty><ram:Name>'+x(S.name)+'</ram:Name>'+
+      // BR-CO-26: a seller without a VAT number (small business with a tax number only) needs a seller identifier (BT-29):
+      // the tax number it is known by. The official validator rejects the file without it.
+      '<ram:SellerTradeParty>'+(!sVat && S.taxNo?'<ram:ID>'+x(S.taxNo)+'</ram:ID>':'')+'<ram:Name>'+x(S.name)+'</ram:Name>'+
         (xr?'<ram:DefinedTradeContact><ram:PersonName>'+x(contact.name)+'</ram:PersonName>'+
           '<ram:TelephoneUniversalCommunication><ram:CompleteNumber>'+x(contact.phone)+'</ram:CompleteNumber></ram:TelephoneUniversalCommunication>'+
           '<ram:EmailURIUniversalCommunication><ram:URIID>'+x(contact.email)+'</ram:URIID></ram:EmailURIUniversalCommunication></ram:DefinedTradeContact>':'')+
@@ -215,8 +231,8 @@
         (means==='58'?'<ram:PayeePartyCreditorFinancialAccount><ram:IBANID>'+x(iban)+'</ram:IBANID>'+((seller&&seller.accountHolder)?'<ram:AccountName>'+x(seller.accountHolder)+'</ram:AccountName>':'')+'</ram:PayeePartyCreditorFinancialAccount>'+
           ((seller&&seller.bic)?'<ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>'+x(String(seller.bic).replace(/\s+/g,''))+'</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>':''):'')+
       '</ram:SpecifiedTradeSettlementPaymentMeans>'+
-      taxRows.map(function(t){ return '<ram:ApplicableTradeTax><ram:CalculatedAmount>'+amt(t.tax)+'</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:BasisAmount>'+amt(t.basis)+'</ram:BasisAmount><ram:CategoryCode>'+t.cat+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(t.rate)+'</ram:RateApplicablePercent></ram:ApplicableTradeTax>'; }).join('')+
-      allowances.map(function(a){ return '<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>'+amt(a.amount)+'</ram:ActualAmount><ram:Reason>Rabatt</ram:Reason><ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>'+(a.rate>0?'S':'Z')+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(a.rate)+'</ram:RateApplicablePercent></ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>'; }).join('')+
+      taxRows.map(function(t){ return '<ram:ApplicableTradeTax><ram:CalculatedAmount>'+amt(t.tax)+'</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>'+(t.reason?'<ram:ExemptionReason>'+x(t.reason)+'</ram:ExemptionReason>':'')+'<ram:BasisAmount>'+amt(t.basis)+'</ram:BasisAmount><ram:CategoryCode>'+t.cat+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(t.rate)+'</ram:RateApplicablePercent></ram:ApplicableTradeTax>'; }).join('')+
+      allowances.map(function(a){ return '<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>'+amt(a.amount)+'</ram:ActualAmount><ram:Reason>Rabatt</ram:Reason><ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>'+(a.rate>0?'S':zeroCat)+'</ram:CategoryCode><ram:RateApplicablePercent>'+num(a.rate)+'</ram:RateApplicablePercent></ram:CategoryTradeTax></ram:SpecifiedTradeAllowanceCharge>'; }).join('')+
       (terms?'<ram:SpecifiedTradePaymentTerms><ram:Description>'+x(terms)+'</ram:Description>'+(dueDate&&!credit&&due>0?'<ram:DueDateDateTime><udt:DateTimeString format="102">'+dueDate+'</udt:DateTimeString></ram:DueDateDateTime>':'')+'</ram:SpecifiedTradePaymentTerms>':'')+
       '<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:LineTotalAmount>'+amt(lineTotal)+'</ram:LineTotalAmount>'+
         (allowanceTotal>0?'<ram:AllowanceTotalAmount>'+amt(allowanceTotal)+'</ram:AllowanceTotalAmount>':'')+

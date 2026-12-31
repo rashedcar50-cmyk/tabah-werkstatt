@@ -373,10 +373,29 @@ module.exports=async function(assert, root){
         const badCountry=E.build(inv,seller,buyer);
         assert(!badCountry.ok && badCountry.rules.includes(rule) && badCountry.errors.join().includes('Ländercode'),'A7: explicit country required '+rule);
       }
-      for(const vatCategory of [undefined,'E','AE','K','G','O']){
+      for(const vatCategory of [undefined,'K','G','O']){
         const zero=E.build({...inv,lines:[{...inv.lines[1],vatCategory}]},party,party);
         assert(!zero.ok && zero.errors.join().includes('Steuerkategorie'),'A7: no assumed category Z for '+vatCategory);
       }
+      // Exempt (E, e.g. § 19 UStG) and reverse charge (AE, § 13b UStG): only with the stated reason, never assumed (31.12.2026).
+      { const vat={...party,taxId:'DE123456789'}, line=c=>({...inv.lines[1],tax:0,vatCategory:c}), why='Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.';
+        for(const c of ['E','AE']){
+          const none=E.build({...inv,lines:[line(c)]},vat,vat);
+          assert(!none.ok && none.errors.join().includes('Befreiungsgrund'),'A7: category '+c+' is refused without its reason');
+          const ok=E.build({...inv,lines:[line(c)],vatReason:why},vat,vat);
+          assert(ok.ok && ok.xml.includes('<ram:CategoryCode>'+c+'</ram:CategoryCode>') && !ok.xml.includes('<ram:CategoryCode>Z<') &&
+            ok.xml.includes('<ram:ExemptionReason>'+why+'</ram:ExemptionReason><ram:BasisAmount>') && ok.xml.includes('<ram:CalculatedAmount>0.00<'),
+            'A7: category '+c+' with its reason is written to the lines and the tax summary, tax 0.00: '+(ok.errors||[]).join());
+        }
+        const mixed=E.build({...inv,lines:[line('E'),line('Z')],vatReason:why},vat,vat);
+        assert(!mixed.ok && mixed.errors.join().includes('verschiedene Steuerkategorien'),'A7: two kinds of 0 % in one invoice are refused');
+        const noBuyerVat=E.build({...inv,lines:[line('AE')],vatReason:'§ 13b UStG'},vat,{...vat,taxId:''});
+        assert(!noBuyerVat.ok && noBuyerVat.errors.join().includes('13b'),'A7: reverse charge needs the VAT number of both sides');
+        const small=E.build({...inv,lines:[line('E')],vatReason:why},{...vat,taxId:'',steuerNr:'22/123/45678'},vat);
+        assert(small.ok && small.xml.includes('<ram:SellerTradeParty><ram:ID>22/123/45678</ram:ID><ram:Name>') && small.xml.includes('schemeID="FC">22/123/45678<'),
+          'A7: a seller with a tax number only carries it as seller identifier too (BR-CO-26): '+(small.errors||[]).join());
+        const withVat=E.build({...inv,lines:[line('E')],vatReason:why},vat,vat);
+        assert(withVat.ok && !withVat.xml.includes('<ram:SellerTradeParty><ram:ID>'),'A7: a seller with a VAT number gets no extra identifier'); }
       for(const line of [null,{}, {name:'x',qty:1,tax:19},{name:'x',price:1,tax:19},{name:'x',price:1,qty:1}]){
         const incomplete=E.build({...inv,lines:inv.lines.concat(line)},party,party);
         assert(!incomplete.ok && !incomplete.xml && incomplete.errors.join().includes('Position 3'),'A7: refuse incomplete line '+JSON.stringify(line));
