@@ -417,6 +417,6 @@ function previewInvoiceLayout(id){
      <iframe id="layoutPrevFrame" title="Vorschau" style="width:100%;height:70vh;border:1px solid #ccd;border-radius:8px;background:#fff"></iframe>`,
     ()=>closeModal(),'OK');
   const mc=document.getElementById('mcancel'); if(mc) mc.style.display='none';
-  const f=document.getElementById('layoutPrevFrame'); if(f) f.srcdoc=page;
+  const f=document.getElementById('layoutPrevFrame'); if(f) fitPreview(f).srcdoc=page;
 }
 if(typeof window!=='undefined'){ window.WP=window.WP||{}; window.WP.InvoiceLayouts={list:INVOICE_LAYOUTS, css:invoiceLayoutCss, preview:previewInvoiceLayout, id:invoiceLayoutId}; }

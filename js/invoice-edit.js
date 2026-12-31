@@ -921,7 +921,7 @@ function showInvoiceDraftPreview(obj, newCustName, pendingVeh, existing){
     <button type="button" class="btn primary" id="ivpClose">${ar?'رجوع للفاتورة':'Zurück zur Rechnung'}</button></div>
     <iframe title="Vorschau" style="flex:1;width:100%;border:0;background:#fff"></iframe></div>`;
   document.body.appendChild(box);
-  box.querySelector('iframe').srcdoc=page;
+  fitPreview(box.querySelector('iframe')).srcdoc=page;
   box.querySelector('#ivpClose').onclick=()=>box.remove();
   box.addEventListener('click',e=>{ if(e.target===box) box.remove(); });
 }
@@ -970,7 +970,7 @@ function previewEstimate(eid){
     <span><button type="button" class="btn primary" id="evpPrint">🖨️ ${t('print')}</button> <button type="button" class="btn" id="evpClose">${ar?'إغلاق':'Schließen'}</button></span></div>
     <iframe title="Kostenvoranschlag" style="flex:1;width:100%;border:0;background:#fff"></iframe></div>`;
   document.body.appendChild(box);
-  const frame=box.querySelector('iframe');
+  const frame=fitPreview(box.querySelector('iframe'));
   frame.srcdoc=page;
   box.querySelector('#evpPrint').onclick=()=>{ try{ frame.contentWindow.focus(); frame.contentWindow.print(); }catch(e){ toast(String(e&&e.message||e)); } };
   box.querySelector('#evpClose').onclick=()=>box.remove();
@@ -1025,6 +1025,7 @@ function previewInvoice(iid){
       const fr=document.createElement('iframe');
       fr.setAttribute('title','Rechnung');
       fr.style.cssText='width:100%;height:100%;border:0;background:#fff';
+      fitPreview(fr);
       fr.srcdoc=page||'<p>Keine Vorschau</p>';
       host.appendChild(fr);
     }
