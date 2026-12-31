@@ -12,7 +12,7 @@
   var MONTHS=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
   var DIRS=['1_Verkauf','2_Einkauf','3_Werkstattbedarf','4_Abonnements'];
   // Subscriptions are recognised by the provider in the file name (archive names: date_provider_number).
-  var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1)(_|\.|$)/i;
+  var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|supabase|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1)(_|\.|$)/i;
   var SALES={'henry-rechnungen':1,'henry-gutschriften':1};
 
   function pad(n){ return String(n).padStart(2,'0'); }
