@@ -176,7 +176,8 @@
     const r=await call({action:'invite', companyId:state.cid, name, email, role});
     if(r.error){ state.busy=false; toast(errText(r.error)); return draw(); }
     // Owner 31.12.2026: every new employee gets the working-hours menu without another click.
-    const timeErr=r.userId?await linkTime({userId:r.userId, name, email, role}):L('e_any');
+    // Not the bookkeeping login: that is usually the tax advisor, who has neither working hours nor leave here.
+    const timeErr=role==='accountant'?'':r.userId?await linkTime({userId:r.userId, name, email, role}):L('e_any');
     state.busy=false;
     if(typeof audit==='function') audit('staff.invite', role);
     state.msg=L('stInvited')+' '+email+(timeErr?' · '+L('stTimeMiss'):''); await load();

@@ -104,7 +104,7 @@
   }
   function panel(emps){
     var list = (emps || []).filter(function(e){ return e.active && e.leave_days != null; });
-    if(!list.length) return '';
+    if(!list.length) return owner() && (emps || []).some(function(e){ return e.active; }) ? '<p class="muted" style="margin-top:12px">' + T('Urlaubs- und Stundenkonto: Urlaubstage pro Jahr und Stunden pro Arbeitstag beim Mitarbeiter unter „Bearbeiten“ eintragen.', 'لحساب الإجازات والساعات: اكتب أيام الإجازة بالسنة وساعات يوم العمل من زر «تعديل» عند الموظف.') + '</p>' : '';
     var title = '<h3 style="margin-top:18px">' + T('Urlaub und Stundenkonto', 'رصيد الإجازات والساعات') + '</h3>';
     if(st.cid !== cid() || !st.rows) return title + '<p class="muted">' + (st.cid === cid() && st.error ? esc(st.error) : T('Lade …', 'جارٍ التحميل …')) + '</p>';
     var td = today(), w = owner();
