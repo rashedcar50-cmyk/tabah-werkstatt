@@ -244,7 +244,7 @@
     tbCheck:'الفحص: ما ينقص أو يحتاج مراجعة',tbOk:'لا توجد نواقص في هذه الفترة.',tbPack:'ملف المحاسب (ZIP)',tbDownload:'تنزيل الملف',tbSend:'إرسال بالإيميل',tbAdvisor:'بريد المحاسب / Steuerberater',
     tbHint:'تحضير للمحاسب وليس إقراراً ضريبياً. الأرقام تُحسب تلقائياً من كل ما سُجّل في البرنامج.',tbNone:'لا شيء في هذه الفترة.',tbOpenExp:'افتح المصروفات',tbOpenPur:'افتح المشتريات',
     tbCount:'العدد',tbBuilding:'جارٍ تجهيز الملف …',tbPackHint:'المعاينة من الجهاز. يعتمد التصدير على الخادم عند توفر سجل الدفعات، ويشمل ملفات XML المحفوظة فقط. راجع MANIFEST/problems.txt. التصدير غير معتمد وفق DSFinV-K.',tbSetup:'البيانات الضريبية لهذه الورشة',tbForm:'الشكل القانوني',tbChoose:'اختر',tbEinzel:'مؤسسة فردية (Einzelunternehmen)',tbPerson:'شركة أشخاص (GbR, OHG, KG)',tbKapital:'شركة أموال (UG, GmbH)',
-    tbVa:'الإقرار الضريبي الدوري',tbMonthly:'شهرياً',tbQuarterly:'كل ربع سنة',tbYearly:'سنوياً فقط',tbMethod:'طريقة احتساب الضريبة',tbSoll:'Soll (حسب تاريخ الفاتورة)',tbIst:'Ist (حسب تاريخ الدفع)',
+    tbVa:'الإقرار الضريبي الدوري',tbMonthly:'شهرياً',tbQuarterly:'كل ربع سنة',tbYearly:'سنوياً فقط',tbMethod:'طريقة احتساب الضريبة',tbSmall:'ضريبة القيمة المضافة',tbSmallNo:'نظام عادي (مع ضريبة)',tbSmallYes:'Kleinunternehmer (§ 19 UStG، بلا ضريبة)',tbSmallAskOn:'من الآن تُكتب كل الفواتير الجديدة بلا ضريبة مع الإشارة إلى § 19 UStG. اختر هذا فقط إذا أكّده مكتب الضرائب أو المحاسب. متابعة؟',tbSmallAskOff:'من الآن تُكتب الفواتير الجديدة مع الضريبة من جديد. متابعة؟',tbSoll:'Soll (حسب تاريخ الفاتورة)',tbIst:'Ist (حسب تاريخ الدفع)',
     tbSetupHint:'كل ورشة تختار بياناتها بنفسها، وتسري على كل أجهزتها.',tbEuer:'السنة: كشف الإيرادات والمصروفات (Anlage EÜR) – تقديري',tbEuerIn:'الإيرادات الصافية',tbEuerOut:'المصروفات الصافية (مشتريات + مصروفات)',tbEuerRes:'الفائض',
     tbEuerHint:'تقدير حسب تاريخ الفاتورة؛ الـ EÜR تحسب الدفعات الفعلية، والإهلاك غير محسوب هنا.',tbBilanz:'السنة: الميزانية الختامية (UG/GmbH)',tbBilanzHint:'شركات UG/GmbH ملزمة بميزانية وحساب أرباح وخسائر مع E-Bilanz ونشر؛ الـ EÜR غير مسموح بها. الأرقام هنا تحضير فقط.',tbElster:'قيم ELSTER – الإقرار الضريبي الشهري (Umsatzsteuer-Voranmeldung)',tbKz81:'المبيعات بنسبة 19 % (صافي، يورو كامل)',tbKz86:'المبيعات بنسبة 7 % (صافي، يورو كامل)',
     tbKz66:'ضريبة المشتريات القابلة للخصم (يورو وسنت)',tbKz83:'المبلغ المستحق (+) أو الفائض (−) – يحسبه ELSTER، للمقارنة فقط',tbCopy:'نسخ',tbCopied:'نُسخ',
@@ -344,6 +344,7 @@
       '<div class="field"><label>'+L('tbForm','Rechtsform')+'</label>'+sel('tbForm',ts.legalForm,[['','— '+L('tbChoose','bitte wählen')+' —'],['einzel',L('tbEinzel','Einzelunternehmen')],['person',L('tbPerson','GbR, OHG, KG')],['kapital',L('tbKapital','UG, GmbH')]])+'</div>'+
       '<div class="field"><label>'+L('tbVa','Umsatzsteuer-Voranmeldung')+'</label>'+sel('tbVa',ts.vaPeriod,[['month',L('tbMonthly','monatlich')],['quarter',L('tbQuarterly','vierteljährlich')],['year',L('tbYearly','nur jährlich')]])+'</div>'+
       '<div class="field"><label>'+L('tbMethod','Versteuerung')+'</label>'+sel('tbMethod',ts.method,[['soll',L('tbSoll','Soll (nach Rechnungsdatum)')],['ist',L('tbIst','Ist (nach Zahlungseingang)')]])+'</div>'+
+      '<div class="field"><label>'+L('tbSmall','Umsatzsteuer')+'</label>'+sel('tbSmall',workshop().taxSmallBusiness===true?'yes':'no',[['no',L('tbSmallNo','Regelbesteuerung (mit Umsatzsteuer)')],['yes',L('tbSmallYes','Kleinunternehmer (§ 19 UStG, ohne Umsatzsteuer)')]])+'</div>'+
       '</div><div class="hint">'+L('tbSetupHint','Jede Werkstatt wählt ihre eigenen Angaben; sie gelten auf allen Geräten dieser Werkstatt.')+'</div></div>';
     var yearCard='';
     if(state.kind==='year' && ts.yearly==='euer') yearCard='<div class="card"><b>'+L('tbEuer','Jahr: Einnahmenüberschussrechnung (Anlage EÜR) – Vorschau')+'</b><table class="tb-t" style="margin-top:6px"><tbody>'+
@@ -384,6 +385,14 @@
     $('#tbForm').onchange=function(){ saveSetup(); draw(); };
     $('#tbVa').onchange=function(){ saveSetup(); state.kind=$('#tbVa').value; state.key=''; draw(); };
     $('#tbMethod').onchange=function(){ saveSetup(); draw(); };
+    // Small business: asked twice, because from then on every new invoice is written without VAT.
+    if($('#tbSmall')) $('#tbSmall').onchange=function(){
+      var on=$('#tbSmall').value==='yes';
+      var ask=on?L('tbSmallAskOn','Ab jetzt werden alle neuen Rechnungen OHNE Umsatzsteuer geschrieben, mit dem Hinweis auf § 19 UStG. Nur wählen, wenn das Finanzamt bzw. die Steuerberatung dies bestätigt hat. Fortfahren?')
+                :L('tbSmallAskOff','Ab jetzt werden neue Rechnungen wieder MIT Umsatzsteuer geschrieben. Fortfahren?');
+      if(!window.confirm(ask)){ $('#tbSmall').value=on?'no':'yes'; return; }
+      patchWorkshop({taxSmallBusiness:on}); if(typeof audit==='function') audit('taxbook.smallbusiness',on?'on':'off'); draw();
+    };
     $('#tbKind').onchange=function(){ state.kind=$('#tbKind').value; state.key=''; draw(); };
     $('#tbKey').onchange=function(){ state.key=$('#tbKey').value; draw(); };
     var saveMail=function(){ var v=$('#tbMail').value.trim(); if(v!==(workshop().taxAdvisorEmail||'')) patchWorkshop({taxAdvisorEmail:v}); };
