@@ -1008,6 +1008,7 @@ function previewInvoice(iid){
          <button type="button" class="btn" id="dlNow">${t('download')||'Download'}</button>
          <button type="button" class="btn" id="xmlNow" title="Strukturierte E-Rechnung (EN 16931) für Geschäftskunden">EN 16931 (CII XML)</button>
          <button type="button" class="btn" id="xrNow">XRechnung (CII XML)</button>
+         <button type="button" class="btn" id="zfNow" title="Rechnungs-PDF mit eingebetteter E-Rechnung (EN 16931)">ZUGFeRD (PDF)</button>
          <small>Lokale Prüfung · nicht durch KoSIT validiert</small>
          <button type="button" class="btn" id="mailNow">${t('email')}</button>
        </div>`, null);
@@ -1038,6 +1039,7 @@ function previewInvoice(iid){
     const xr=$('#xrNow');
     if(xr) xr.onclick=()=>downloadEInvoice(iid,{profile:'xrechnung'});
     const xb=$('#xmlNow'); if(xb) xb.onclick=()=>{ if(typeof downloadEInvoice==='function') downloadEInvoice(iid); };
+    const zf=$('#zfNow'); if(zf) zf.onclick=()=>{ if(typeof exportInvoiceZugferd==='function') exportInvoiceZugferd(iid); };
     const m=$('#mailNow'); if(m) m.onclick=()=>{ try{ exportEmail('invoices', iid); }catch(e){ toast(String(e.message||e)); } };
   }catch(e){
     console.error(e);

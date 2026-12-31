@@ -276,12 +276,8 @@ function fitPreview(frame){
   return frame;
 }
 
-async function exportInvoicePDF(iid){
-  const inv=(db.invoices||[]).find(x=>x.id===iid);
-  if(!inv) return toast(t('invMissing'));
-  toast(t('pdfWait'));
-  try{ await WP.loadPdf(); }catch(e){ return toast(t('pdfFailLib')); }
-  if(!window.html2canvas || !window.jspdf) return toast(t('pdfNotLoaded'));
+// The invoice as pictures of its pages in a PDF. Used by the PDF button and by the ZUGFeRD export.
+async function invoicePagesPdf(iid){
   const page=printDocMarkup('invoices', iid);
   const host=document.createElement('div');
   host.style.cssText='position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1';
@@ -289,10 +285,10 @@ async function exportInvoicePDF(iid){
   fr.style.cssText='width:794px;height:1123px;border:0;background:#fff';
   host.appendChild(fr);
   document.body.appendChild(host);
-  const doc=fr.contentDocument;
-  doc.open(); doc.write(page); doc.close();
-  await new Promise(r=>setTimeout(r,180));
   try{
+    const doc=fr.contentDocument;
+    doc.open(); doc.write(page); doc.close();
+    await new Promise(r=>setTimeout(r,180));
     const canvas=await window.html2canvas(doc.body,{scale:2,backgroundColor:'#ffffff',useCORS:true,windowWidth:794,windowHeight:Math.max(doc.body.scrollHeight,1123)});
     const { jsPDF }=window.jspdf;
     const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
@@ -307,6 +303,17 @@ async function exportInvoicePDF(iid){
       pdf.addImage(img,'JPEG',0, -(offset), pageW, imgH,'inv','FAST');
       left-=pageH; offset+=pageH;
     }
+    return pdf;
+  }finally{ host.remove(); }
+}
+async function exportInvoicePDF(iid){
+  const inv=(db.invoices||[]).find(x=>x.id===iid);
+  if(!inv) return toast(t('invMissing'));
+  toast(t('pdfWait'));
+  try{ await WP.loadPdf(); }catch(e){ return toast(t('pdfFailLib')); }
+  if(!window.html2canvas || !window.jspdf) return toast(t('pdfNotLoaded'));
+  try{
+    const pdf=await invoicePagesPdf(iid);
     const name=(inv.number||'Rechnung').replace(/[^\w.-]+/g,'_')+'.pdf';
     archiveBeleg(inv);
     pdf.save(name);
@@ -315,8 +322,38 @@ async function exportInvoicePDF(iid){
     console.error(e);
     toast(t('pdfFail'));
   }
-  host.remove();
 }
+// ZUGFeRD / Factur-X: the same pages with the archived EN 16931 XML inside (js/zugferd.js).
+async function exportInvoiceZugferd(iid){
+  const inv=(db.invoices||[]).find(x=>x.id===iid);
+  if(!inv) return toast(t('invMissing'));
+  if(typeof issuedEInvoice!=='function' || !window.WP || !WP.Zugferd) return toast(t('pdfFail'));
+  let copy;
+  try{ copy=await issuedEInvoice(iid,{}); }catch(e){ return toast(e.message); }
+  if(!copy) return;
+  // One XML is archived per invoice. If that is an XRechnung, it stays the e-invoice of this document.
+  if(copy.profile!=='en16931') return toast('Für diese Rechnung ist eine XRechnung archiviert. ZUGFeRD gibt es nur mit dem Format EN 16931.');
+  toast(t('pdfWait'));
+  try{ await Promise.all([WP.loadPdf(), WP.Zugferd.load()]); }catch(e){ return toast(t('pdfFailLib')); }
+  if(!window.html2canvas || !window.jspdf || !window.PDFLib) return toast(t('pdfNotLoaded'));
+  try{
+    const pdf=await invoicePagesPdf(iid), w=(typeof workshop==='function'&&workshop())||{};
+    const bytes=await WP.Zugferd.build(new Uint8Array(pdf.output('arraybuffer')), copy.xml,
+      {title:'Rechnung '+inv.number, author:w.workshopName||session?.company?.name||'', subject:'Rechnung '+inv.number, date:new Date(), id:copy.sha256});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    a.download=String(inv.number||'Rechnung').replace(/[^A-Za-z0-9._-]+/g,'_')+'-zugferd.pdf';
+    document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+    archiveBeleg(inv);
+    if(typeof audit==='function') audit('invoice.zugferd',a.download);
+    toast(t('saved'));
+  }catch(e){
+    console.error(e);
+    toast(t('pdfFail'));
+  }
+}
+window.exportInvoiceZugferd=exportInvoiceZugferd;
 window.exportInvoicePDF=exportInvoicePDF;
 
 function exportEmail(type, id){
