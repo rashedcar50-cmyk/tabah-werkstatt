@@ -266,6 +266,10 @@ function bindKbaEnter(hsnId,tsnId,fillIds){
     set(fillIds.make, info.make);
     set(fillIds.model, info.model);
     set(fillIds.year, info.year);
+    // The catalogue knows when the TYPE was built, not the year of this car: the range is shown as a hint in the
+    // empty year field, the year itself comes from the registration paper.
+    { const td=info.typeData||{}, yr=$(fillIds.year), y4=x=>String(x||'').slice(0,4);
+      if(yr && !yr.value && (td.from||td.to)) yr.placeholder=y4(td.from)+'–'+(y4(td.to)||'…'); }
     set(fillIds.kw, info.engine_power_kw);
     set(fillIds.cc, info.engine_displacement_cm3);
     set(fillIds.fuel, info.fuel_type);
