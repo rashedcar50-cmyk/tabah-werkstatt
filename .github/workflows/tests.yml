@@ -73,7 +73,7 @@ jobs:
           curl -sSfL --retry 5 --retry-delay 20 --retry-all-errors -o zf/mustang.jar https://repo1.maven.org/maven2/org/mustangproject/Mustang-CLI/2.27.0/Mustang-CLI-2.27.0.jar
           echo "b1e6b4acc5ff0ea9458d3c57f21291f2614560a10e9ac9bb47df826b5b7641b0  zf/mustang.jar" | sha256sum -c -
       - run: node tools/einvoice-samples.js zf/xml && node tools/zugferd-samples.js zf/xml zf/pdf
-      - name: Prüfen (jede Datei muss gültig sein: PDF/A-3, XML, gesamt)
+      - name: Prüfen (jede Datei muss als PDF/A-3, als XML und gesamt gültig sein)
         run: |
           test "$(ls zf/pdf/*.pdf | wc -l)" -ge 14
           for f in zf/pdf/*.pdf; do
