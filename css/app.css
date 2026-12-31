@@ -593,6 +593,10 @@ select.lang-sel{box-shadow:inset 0 0 0 0 transparent}
 
 /* ELSTER values (1.64.1) */
 .tb-elster .tb-t td:first-child{white-space:nowrap;width:70px}
+/* The description wraps: all three cells in one line needed 795 px on a 390 px phone (measured 31.12.2026). */
+.tb-elster .tb-t{min-width:0}   /* not inside a scroll box: the general table minimum (480 px on phones) does not apply */
+.tb-elster .tb-t td:nth-child(2){white-space:normal;overflow-wrap:anywhere}
+@media (max-width:560px){ .tb-elster .tb-kz{white-space:normal} .tb-elster .tb-kz span{display:block;margin:0 0 4px} }
 .tb-kz{text-align:end;white-space:nowrap}
 .tb-kz span{font-weight:800;font-size:1.05rem;margin-inline-end:6px}
 
