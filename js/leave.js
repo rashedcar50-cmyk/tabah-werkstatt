@@ -4,7 +4,9 @@
  *  - More hours than the contract day raise the balance; fewer hours are taken from the extra hours first, then from leave.
  *  - The statutory minimum leave (20 days in a 5-day week, §§ 3, 13 BUrlG) is never reduced by missing hours:
  *    what goes beyond stays visible as "open minus hours".
- *  - A day without any booking is never deducted by itself. The owner says what it was (leave, sick, closed, absent).
+ *  - A workday without any booking costs one day of leave by itself, without a question (owner 31.12.2026, 17:34).
+ *    Entering leave, sick, closed or the forgotten hours for that day afterwards gives the day back.
+ *  - Counting starts for each employee on leave_from, so nobody loses days from before he was switched on.
  *  - A sick note is photographed once: it counts the days and lies in the archive (krankmeldungen), from where the
  *    package for the tax advisor takes it. Only owner and accountant can open it (migration 0020).
  *  - Public holidays, weekends, leave, sick days and closed days require no hours.
@@ -37,7 +39,7 @@
   var halfUp = function(n){ var f = n - Math.floor(n); return f >= 0.5 - 1e-9 ? Math.ceil(n - 1e-9) : r2(n); };
   // today is not counted: the shift may still run.
   function balance(emp, entries, today, north){
-    var from = emp.hire_date && emp.hire_date > START ? emp.hire_date : START, target = Number(emp.day_hours) || 0;
+    var from = [START, emp.hire_date || '', emp.leave_from || ''].sort().pop(), target = Number(emp.day_hours) || 0;
     var y1 = Math.max(Number(START.slice(0, 4)), Number(today.slice(0, 4))), grant = 0, floor = 0;
     for(var y = Number(START.slice(0, 4)); y <= y1; y++){ var s = share(y, emp.hire_date), g = halfUp((Number(emp.leave_days) || 0) * s); grant += g; floor += Math.min(g, halfUp(MIN_DAYS * s)); }
     var by = {}; (entries || []).forEach(function(x){ if(x.employee_id === emp.id) (by[x.work_date] = by[x.work_date] || []).push(x); });
@@ -48,7 +50,7 @@
       if(shifts.some(function(x){ return !x.start_at || !x.end_at; })){ unfinished.push(d); continue; }
       if(abs && abs.kind !== 'absent') need = 0;
       if(abs && abs.kind === 'sick') continue;               // also when he went home ill during the day: neither plus nor minus
-      if(!shifts.length && !abs){ if(need) open.push(d); continue; }
+      if(!shifts.length && (!abs || abs.kind === 'absent')){ if(need){ open.push(d); diff -= LEAVE_DAY; } continue; }      // one whole day of leave
       diff += shifts.reduce(function(a, x){ return a + hours(x); }, 0) - need;
     }
     diff = r2(diff);
@@ -59,8 +61,9 @@
   // A new employee gets the rule the workshop already uses; a workshop without the rule stays without it.
   function defaults(emps){
     var e = (emps || []).filter(function(x){ return x.leave_days != null; })[0];
-    return e ? { leave_days: Number(e.leave_days), day_hours: LEAVE_DAY } : {};
+    return e ? { leave_days: Number(e.leave_days), day_hours: LEAVE_DAY, leave_from: localToday() } : {};
   }
+  function localToday(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function rangeDays(from, to, north){ var out = []; if(!from || !to || to < from) return out; for(var t = utc(from); t <= utc(to) && out.length < 400; t += DAY){ if(isWorkday(iso(t), north)) out.push(iso(t)); } return out; }
   // Sick periods of one or all employees. Rows with the same note belong together; without a note, neighbouring days do.
   function sickPeriods(entries, north){
@@ -84,7 +87,7 @@
   var cid = function(){ try{ return session && session.company && session.company.id; }catch(e){ return null; } };
   var owner = function(){ return typeof isWorkshopOwner === 'function' && isWorkshopOwner(); };
   var north = function(){ return cid() === 'de'; };          // the owner's workshop is in Schwarzenbek (Schleswig-Holstein)
-  var today = function(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  var today = localToday;
   var de = function(d){ return d.split('-').reverse().join('.'); };
   var num = function(n){ return String(r2(n)).replace('.', ','); };
   var ltr = function(s){ return '<span dir="ltr">' + s + '</span>'; };
@@ -122,7 +125,7 @@
           sickPeriods(st.rows.filter(function(x){ return x.employee_id === e.id; }), north()).filter(function(p){ return !p.file; }).map(function(p){
             return '<div class="lv-warn">' + T('Krank', 'مرض') + ' ' + de(p.from) + (p.to !== p.from ? ' – ' + de(p.to) : '') + ': ' + T('Foto der Krankmeldung fehlt', 'ناقص صورة المرضية') + (w ? ' <button class="btn small" data-lvphoto="' + esc(e.id + '|' + p.from + '|' + p.to) + '">' + T('Foto hinzufügen', 'إضافة الصورة') + '</button>' : '') + '</div>'; }).join('') +
           (b.unfinished.length ? '<div class="lv-warn">' + T('Arbeitsende fehlt am', 'ناقص تسجيل خروج يوم') + ' ' + b.unfinished.slice(0, 5).map(de).join('، ') + '</div>' : '') +
-          (b.open.length ? '<div class="lv-warn">' + b.open.length + ' ' + T('Tage ohne Eintrag (noch nicht abgezogen)', 'أيام بدون تسجيل (لم تُخصم بعد)') + (w ? ' <button class="btn small" data-lvopen="' + esc(e.id) + '">' + T('Klären', 'حدّد السبب') + '</button>' : '') + '</div>' : '') + '</div>';
+          (b.open.length ? line(T('Tage ohne Anmeldung (abgezogen)', 'أيام بدون تسجيل دخول (انخصمت)'), ltr(String(b.open.length)) + (w ? ' <button class="btn small" data-lvopen="' + esc(e.id) + '">' + T('Ansehen', 'عرض') + '</button>' : '')) : '') + '</div>';
       }).join('') + '</div>';
   }
   function row(emp, day, kind, note){ return { company_id: cid(), id: 'a-' + emp + '-' + day, employee_id: emp, work_date: day, start_at: null, end_at: null, break_min: 0, note: note || '', kind: kind }; }
@@ -152,7 +155,7 @@
     if(WP.ImportantInfo && WP.ImportantInfo.refresh) WP.ImportantInfo.refresh();      // the archive page reads its list again
     return (sent[key] = n);
   }
-  var options = function(first){ return first + KINDS.map(function(k){ return '<option value="' + k + '">' + esc(kindName(k)) + '</option>'; }).join(''); };
+  var options = function(first){ return first + KINDS.filter(function(k){ return k !== 'absent'; }).map(function(k){ return '<option value="' + k + '">' + esc(kindName(k)) + '</option>'; }).join(''); };
   function bind(el, emps, done){
     var add = el.querySelector('#lvAdd');
     if(add) add.onclick = function(){ form({}); };
@@ -198,7 +201,7 @@
     }
     el.querySelectorAll('[data-lvopen]').forEach(function(b){ b.onclick = function(){
       var e = emps.find(function(x){ return x.id === b.dataset.lvopen; }), open = balance(e, st.rows, today(), north()).open.slice(0, 60);
-      modal(esc(e.name) + ' · ' + T('Tage ohne Eintrag', 'أيام بدون تسجيل'), '<p class="muted">' + T('Hat er gearbeitet und das Stempeln vergessen? Dann die Zeit unter „Einträge“ nachtragen.', 'إذا اشتغل ونسي يسجّل، أضف ساعاته من «التفاصيل».') + '</p>' +
+      modal(esc(e.name) + ' · ' + T('Tage ohne Anmeldung', 'أيام بدون تسجيل دخول'), '<p class="muted">' + T('Jeder dieser Tage kostet einen Urlaubstag. War er krank oder die Werkstatt geschlossen, hier auswählen, dann kommt der Tag zurück. Hat er gearbeitet und das Anmelden vergessen, die Zeit unter „Einträge“ nachtragen.', 'كل يوم منها انخصم يوم إجازة. إذا كان مريضاً أو الورشة مغلقة، اختر السبب هنا فيرجع اليوم. وإذا اشتغل ونسي يسجّل، أضف ساعاته من «التفاصيل».') + '</p>' +
         open.map(function(d){ return '<div class="lv-line"><span>' + de(d) + '</span><select data-lvday="' + d + '">' + options('<option value="">—</option>') + '</select></div>'; }).join(''), function(){
         var rows = Array.prototype.slice.call(document.querySelectorAll('[data-lvday]')).filter(function(s){ return s.value; }).map(function(s){ return row(e.id, s.dataset.lvday, s.value); });
         if(!rows.length) return toast(T('Bitte mindestens einen Tag wählen.', 'اختر سبب يوم واحد على الأقل.'));

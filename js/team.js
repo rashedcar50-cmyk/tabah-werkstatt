@@ -167,6 +167,7 @@
       field('tmMail', T('E-Mail', 'البريد'), x.email, 'email') + field('tmSalary', T('Monatsgehalt (€)', 'الراتب الشهري (€)'), x.salary, 'number', 'step="0.01"') +
       field('tmRate', T('Stundenlohn (€)', 'أجر الساعة (€)'), x.hourly_rate, 'number', 'step="0.01"') + field('tmHire', T('Eintritt', 'تاريخ التعيين'), x.hire_date, 'date') +
       field('tmLeave', T('Urlaubstage pro Jahr', 'أيام الإجازة بالسنة'), x.leave_days, 'number', 'step="0.5" min="0" max="366"') + field('tmDay', T('Stunden pro Arbeitstag', 'ساعات يوم العمل'), x.day_hours, 'number', 'step="0.01" min="0.1" max="24"') +
+      field('tmFrom', T('Stundenkonto zählt ab', 'حساب الساعات يبدأ من'), x.leave_from, 'date') +
       '<div class="field"><label>' + T('Zugang (für Kommen/Gehen)', 'حساب الدخول (للبصمة)') + '</label><select id="tmUser">' + opts + '</select></div>' +
       '<div class="field"><label><input type="checkbox" id="tmActive"' + (x.active === false ? '' : ' checked') + '> ' + T('aktiv', 'فعّال') + '</label></div>' +
       field('tmNote', T('Notiz', 'ملاحظة'), x.note) + '</div>',
@@ -175,7 +176,8 @@
         var num = function(id){ var s = v(id).replace(',', '.'); return s === '' ? null : Number(s); };
         if(v('tmName').length < 2) return toast(T('Bitte Namen eingeben.', 'اكتب الاسم.'));
         var row = { company_id: cid(), id: x.id || newId('e'), name: v('tmName'), job: v('tmJob'), phone: v('tmPhone'), email: v('tmMail'),
-          salary: num('tmSalary'), hourly_rate: num('tmRate'), hire_date: v('tmHire') || null, leave_days: num('tmLeave'), day_hours: num('tmDay'), user_id: v('tmUser') || null,
+          salary: num('tmSalary'), hourly_rate: num('tmRate'), hire_date: v('tmHire') || null, leave_days: num('tmLeave'), day_hours: num('tmDay'),
+          leave_from: v('tmFrom') || (num('tmLeave') == null ? null : todayLocal()), user_id: v('tmUser') || null,
           active: document.getElementById('tmActive').checked, note: v('tmNote') };
         var r = await sb().from('wp_employees').upsert(row, { onConflict: 'company_id,id' });
         if(r.error) return toast(r.error.message);
