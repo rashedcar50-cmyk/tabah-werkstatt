@@ -852,3 +852,52 @@ window.payCode=function(p){
   if(['bank','تحويل بنكي',t('payBank')].includes(p)) return 'bank';
   return 'open';
 };
+
+// Datenimport
+window.WP_IMPORT_TEXT = {
+  title:['Datenimport','استيراد البيانات'],back:['Einstellungen','الإعدادات'],
+  local:['Die Vorschau entsteht auf diesem Gerät. Gespeicherte Daten gehören zur aktiven Werkstatt und werden mit der Cloud abgeglichen. Der Verlauf bleibt auf diesem Gerät. Mitarbeiter bitte unter „Mitarbeiter & Lohn“ anlegen.','المعاينة بتصير على هالجهاز. البيانات المحفوظة بتتبع الورشة الحالية وبتتزامن مع السحابة. السجل بيضل على هالجهاز. الموظفين ضيفهم من «الموظفون والرواتب».'],
+  choose:['Datei auswählen','اختر ملفاً'],rows:['Zeilen','صفوف'],kind:['Datensatzart','نوع البيانات'],
+  unknown:['Nicht erkannt – bitte auswählen','غير معروف، اختر النوع'],ignore:['Ignorieren','تجاهل'],
+  mapped:['Zugeordnete Spalten','الأعمدة المرتبطة'],left:['Übrige Spalten','الأعمدة المتبقية'],
+  created:['Neu','جديد'],matches:['Treffer','تطابقات'],existing:['Vorhanden','الموجود'],incoming:['Aus der Datei','من الملف'],
+  filled:['Ergänzungen','الإضافات'],decision:['Aktion','الإجراء'],skip:['Überspringen','تخطي'],
+  fill:['Nur leere Felder ergänzen','ملء الحقول الفارغة فقط'],nothing:['Keine leeren Felder zum Ergänzen – übersprungen','لا حقول فارغة للإكمال، سيتم التخطي'],
+  invalid:['Nicht importierbar','تعذّر الاستيراد'],save:['Import speichern','حفظ الاستيراد'],confirmSave:['Neue Datensätze und gewählte Ergänzungen jetzt speichern?','هل تريد حفظ السجلات الجديدة والإضافات المحددة الآن؟'],
+  history:['Importverlauf','سجل الاستيراد'],undo:['Rückgängig','تراجع'],confirmUndo:['Unveränderte, ungenutzte Datensätze entfernen oder wiederherstellen?','حذف أو استعادة السجلات غير المعدّلة وغير المستخدمة؟'],
+  removed:['Entfernt','حُذف'],restored:['Wiederhergestellt','استُعيد'],edited:['Seit dem Import geändert','عُدّل بعد الاستيراد'],missing:['Nicht mehr vorhanden','لم يعد موجوداً'],
+  used_invoices:['In Rechnung verwendet','مستخدم في فاتورة'],used_repairs:['In Auftrag verwendet','مستخدم في أمر إصلاح'],used_appointments:['In Termin verwendet','مستخدم في موعد'],
+  used_vehicles:['Mit Fahrzeug verknüpft','مرتبط بمركبة'],used_oldInvoices:['In alter Rechnung verwendet','مستخدم في فاتورة قديمة'],used_tyreSets:['Im Reifenlager verwendet','مستخدم في مستودع الإطارات'],
+  used_estimates:['In Angebot verwendet','مستخدم في عرض سعر'],used_journal:['Im Journal verwendet','مستخدم في دفتر اليومية'],
+  pdf:['PDF benötigt einen externen Leser. Bitte eine Tabelle wählen.','يتطلب PDF قارئاً خارجياً. اختر جدولاً.'],sizeLimit:['Datei über 15 MB','الملف أكبر من 15 ميغابايت'],
+  unreadable:['Keine lesbare Tabelle','لم يتم العثور على جدول مقروء'],denied:['Kein Zugriff','غير مسموح'],failed:['Speichern fehlgeschlagen','تعذّر الحفظ'],
+  stale:['Daten geändert. Bitte erneut prüfen.','تغيّرت البيانات. راجعها مجدداً.'],repeated:['Zielfeld mehrfach gewählt','تم اختيار الحقل أكثر من مرة'],
+  unmapped:['Keine verwertbaren zugeordneten Werte','لا قيم صالحة مرتبطة'],missingPerson:['Name, Kennzeichen oder FIN fehlt','الاسم أو اللوحة أو رقم الهيكل مفقود'],missingCar:['Fahrzeug nicht gefunden','المركبة غير موجودة'],
+  conflict:['Widersprüchliche Summen','مجاميع متضاربة'],invalid_employees:['Name fehlt','الاسم مفقود'],employeesTeam:['Mitarbeiter werden hier nicht angelegt. Bitte unter „Mitarbeiter & Lohn“ eintragen.','الموظفين ما بينضافوا من هون. ضيفهم من «الموظفون والرواتب».'],cloudLeft:['Warten noch auf die Cloud (werden automatisch gesendet)','لسا ناطرين السحابة (بينبعتوا لحالهم)'],invalid_stock:['Name oder Menge ungültig','الاسم أو الكمية غير صالحة'],
+  invalid_purchases:['Lieferant, Betrag oder Datum ungültig','المورد أو المبلغ أو التاريخ غير صالح'],invalid_expenses:['Datum, Betrag oder Beschreibung ungültig','التاريخ أو المبلغ أو الوصف غير صالح'],
+  invalid_invoices:['Nummer, Datum oder Summe ungültig','الرقم أو التاريخ أو المجموع غير صالح'],invalid_tyres:['Größe, Zuordnung oder Datum ungültig','المقاس أو الربط أو التاريخ غير صالح'],
+  invalid_repairs:['Auftragstext oder Datum ungültig','وصف الإصلاح أو التاريخ غير صالح'],invalid_appointments:['Datum oder Uhrzeit ungültig','التاريخ أو الوقت غير صالح'],
+  match_customers:['Gleicher Name und vereinbare Kontaktdaten','نفس الاسم وبيانات اتصال متوافقة'],match_vehicles:['FIN oder Kennzeichen','رقم الهيكل أو اللوحة'],
+  match_stock:['Artikelnummer oder Name','رقم الصنف أو اسمه'],match_employees:['Gleicher Name','نفس الاسم'],match_invoices:['Rechnungsnummer und Datum','رقم الفاتورة والتاريخ'],
+  match_tyres:['Fahrzeug oder Kunde, Saison, Größe und Lagerplatz','المركبة أو الزبون والموسم والمقاس والموقع'],match_appointments:['Fahrzeug, Datum und Uhrzeit','المركبة والتاريخ والوقت'],
+  match_purchases:['Lieferant und Belegnummer oder Betrag und Datum','المورد ورقم المستند أو المبلغ والتاريخ'],match_expenses:['Datum, Betrag und Belegnummer oder Text','التاريخ والمبلغ ورقم المستند أو النص'],
+  match_repairs:['Fahrzeug und Beanstandung bei offenem Auftrag oder gleichem Datum','المركبة والشكوى مع أمر مفتوح أو نفس التاريخ'],
+  customers:['Kunden und Fahrzeuge','الزبائن والمركبات'],vehicles:['Fahrzeuge','المركبات'],employees:['Mitarbeiter','الموظفون'],stock:['Lagerartikel','المخزون'],
+  purchases:['Einkäufe','المشتريات'],expenses:['Ausgaben','المصروفات'],invoices:['Alte Rechnungen (Archiv)','الفواتير القديمة (الأرشيف)'],appointments:['Termine','المواعيد'],repairs:['Aufträge','أوامر الإصلاح'],tyres:['Reifenlager','مستودع الإطارات'],journal:['Journal','اليومية'],
+  number:['Nummer','الرقم'],salutation:['Anrede','اللقب'],first:['Vorname','الاسم الأول'],last:['Nachname','الكنية'],name:['Name','الاسم'],company:['Firma','الشركة'],
+  street:['Straße','الشارع'],zip:['PLZ','الرمز البريدي'],city:['Ort','المدينة'],address:['Adresse','العنوان'],phone:['Telefon','الهاتف'],mobile:['Mobil','الجوال'],email:['E-Mail','البريد الإلكتروني'],taxId:['Steuer-ID','الرقم الضريبي'],country:['Land','البلد'],
+  plate:['Kennzeichen','اللوحة'],vin:['FIN','رقم الهيكل'],make:['Marke','الماركة'],model:['Modell','الطراز'],year:['Baujahr','سنة الصنع'],firstReg:['Erstzulassung','أول تسجيل'],hsn:['HSN','رمز الصانع'],tsn:['TSN','رمز الطراز'],engine:['Motor','المحرك'],kw:['Leistung (kW)','القدرة بالكيلوواط'],hp:['PS','حصان'],ccm:['Hubraum','سعة المحرك'],fuel:['Kraftstoff','الوقود'],km:['Kilometer','الكيلومترات'],hu:['HU','الفحص الفني'],paint:['Farbe','اللون'],gearbox:['Getriebe','ناقل الحركة'],seats:['Sitze','المقاعد'],
+  maxWeight:['Gesamtgewicht','الوزن الكلي'],unladenWeight:['Leergewicht','الوزن الفارغ'],vehicleClass:['Fahrzeugklasse','فئة المركبة'],emissionClass:['Abgasnorm','معيار الانبعاث'],emissionCode:['Emissionscode','رمز الانبعاث'],ratedRpm:['Nenndrehzahl','سرعة الدوران'],tireAxle1:['Reifen Achse 1','إطارات المحور الأول'],tireAxle2:['Reifen Achse 2','إطارات المحور الثاني'],nextServiceKm:['Nächster Service (km)','الصيانة القادمة (كم)'],brakeFront:['Bremse vorn','الفرامل الأمامية'],brakeRear:['Bremse hinten','الفرامل الخلفية'],notes:['Notizen','الملاحظات'],
+  empNo:['Personalnummer','رقم الموظف'],job:['Tätigkeit','الوظيفة'],hireDate:['Eintritt','تاريخ التعيين'],salary:['Gehalt','الراتب'],hourly:['Stundenlohn','أجر الساعة'],weekHours:['Wochenstunden','ساعات الأسبوع'],active:['Aktiv','نشط'],
+  supplier:['Lieferant','المورد'],invoiceNo:['Eingangsnummer','رقم فاتورة المورد'],date:['Datum','التاريخ'],net:['Netto','الصافي'],tax:['Steuer','الضريبة'],gross:['Brutto','الإجمالي'],rate:['Steuersatz','نسبة الضريبة'],status:['Status','الحالة'],items:['Artikel','الأصناف'],payee:['Empfänger','المستلم'],receiptNo:['Belegnummer','رقم المستند'],note:['Notiz','ملاحظة'],category:['Kategorie','الفئة'],method:['Zahlungsart','طريقة الدفع'],
+  sku:['Artikelnummer','رقم الصنف'],qty:['Menge','الكمية'],minQty:['Mindestbestand','الحد الأدنى'],buy:['Einkaufspreis','سعر الشراء'],sell:['Verkaufspreis','سعر البيع'],maker:['Hersteller','الصانع'],ean:['EAN','الباركود'],hall:['Halle','القاعة'],loc:['Lagerplatz','موقع التخزين'],custNo:['Kundennummer','رقم الزبون'],customer:['Kunde','الزبون'],season:['Saison','الموسم'],brand:['Fabrikat','الماركة'],profile:['Profil','النقشة'],size:['Größe','المقاس'],depth:['Profiltiefe','عمق النقشة'],depthVL:['Tiefe vorne links','العمق الأمامي الأيسر'],depthVR:['Tiefe vorne rechts','العمق الأمامي الأيمن'],depthHL:['Tiefe hinten links','العمق الخلفي الأيسر'],depthHR:['Tiefe hinten rechts','العمق الخلفي الأيمن'],dot:['DOT','تاريخ التصنيع'],rim:['Felge','الجنط'],shelf:['Regal','الرف'],
+  time:['Uhrzeit','الوقت'],tech:['Mechaniker','الفني'],reason:['Grund','السبب'],complaint:['Beanstandung','الشكوى'],work:['Arbeit','العمل'],orderNo:['Auftragsnummer','رقم الطلب'],hours:['Stunden','الساعات'],invNo:['Rechnungsnummer','رقم الفاتورة'],lines:['Positionen','البنود'],
+  customerId:['Kundenverweis','مرجع الزبون'],vehicleId:['Fahrzeugverweis','مرجع المركبة'],contact:['Kontakt','جهة الاتصال'],description:['Beschreibung','الوصف'],wheels:['Räder','العجلات']
+};
+for (const [field,key] of Object.entries({
+  kdNr:'custNo',companyName:'company',customerName:'customer',firstRegistration:'firstReg',engine_power_kw:'kw',
+  engine_displacement_cm3:'ccm',fuel_type:'fuel',nextHu:'hu',gearboxCode:'gearbox',brakeCodeFront:'brakeFront',
+  brakeCodeRear:'brakeRear',specialNotes:'notes',hourly_rate:'hourly',hire_date:'hireDate',invoice_number:'invoiceNo',
+  receipt_number:'receiptNo',warehouse:'hall',total_amount:'gross',subtotal:'net',tax_amount:'tax',net_amount:'net',
+  taxRate:'rate',payment_method:'method',payment_status:'status'
+})) window.WP_IMPORT_TEXT[field]=window.WP_IMPORT_TEXT[key];
