@@ -22,6 +22,7 @@
     'henry-daten':['Henry: alle Daten als Tabellen (CSV/JSON)','Henry: كل البيانات كجداول (CSV/JSON)'],
     'einkauf':['Einkauf (Lieferantenrechnungen)','مشتريات (فواتير الموردين)'],
     'ausgaben':['Ausgaben (Werkstattbedarf)','مصروفات (لوازم الورشة)'],
+    'krankmeldungen':['Krankmeldungen','المرضيات'],
     'eigene':['Eigene Dateien','ملفات أخرى']
   };
   function title(folder){ var t=TITLES[folder]; return t?L(t[0],t[1]):folder; }
@@ -147,7 +148,7 @@
     var cid=session&&session.company&&session.company.id;
     if(state.company!==cid || state.folders===null){ state.folders=null; state.files={}; load(); } else draw();
   }
-  WP.ImportantInfo={root:root, safeName:safeName, title:title, yearOf:yearOf, byYear:byYear, monthOf:monthOf, byMonth:byMonth, BUCKET:BUCKET};
+  WP.ImportantInfo={refresh:function(){ state.folders=null; state.files={}; }, root:root, safeName:safeName, title:title, yearOf:yearOf, byYear:byYear, monthOf:monthOf, byMonth:byMonth, BUCKET:BUCKET};
   WP.pages=WP.pages||{}; WP.pages.important=page;
   if(typeof module!=='undefined' && module.exports) module.exports=WP.ImportantInfo;
 })(typeof window!=='undefined'?window:globalThis);

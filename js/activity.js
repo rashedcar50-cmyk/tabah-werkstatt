@@ -145,7 +145,7 @@
     var rows = st.rows.map(function(x){
       var when = new Date(x.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
       var who = esc(x.user_name || '—') + (x.role ? ' <span class="muted">(' + esc((WP.Staff && WP.Staff.roleName) ? WP.Staff.roleName(x.role) : x.role) + ')</span>' : '');
-      var what = x.entity === 'wp_time_entries' ? (x.action === 'insert' ? T('Kommen', 'حضور') : x.action === 'update' && x.changes && x.changes.end_at ? T('Gehen', 'انصراف') : act(x.action)) : act(x.action);
+      var what = x.entity === 'wp_time_entries' && /^a-/.test(x.entity_id || '') ? T('Urlaub / Abwesenheit', 'إجازة / غياب') + ': ' + act(x.action) : x.entity === 'wp_time_entries' ? (x.action === 'insert' ? T('Kommen', 'حضور') : x.action === 'update' && x.changes && x.changes.end_at ? T('Gehen', 'انصراف') : act(x.action)) : act(x.action);
       return [esc(when), who, esc(what), esc(ent(x.entity)), esc(x.entity === 'wp_time_entries' ? '' : (x.label || x.entity_id || '')), '<span class="muted" style="font-size:12px">' + esc(changesText(x)) + (x.device ? ' · ' + esc(x.device) : '') + '</span>'];
     });
     el.innerHTML = head(T('Aktivitätsprotokoll', 'سجل النشاط')) +

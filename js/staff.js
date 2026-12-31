@@ -77,11 +77,11 @@
     try{
       const sb=window.supabaseClient; if(!sb) return L('e_offline');
       const mail=String(m.email||'').trim().toLowerCase();
-      const {data,error:readErr}=await sb.from('wp_employees').select('id,email,user_id').eq('company_id',state.cid);
+      const {data,error:readErr}=await sb.from('wp_employees').select('id,email,user_id,leave_days,day_hours').eq('company_id',state.cid);
       if(readErr) return readErr.message||L('e_any');
       const mine=(data||[]).find(e=>e.user_id===m.userId) || (data||[]).find(e=>!e.user_id && mail && String(e.email||'').trim().toLowerCase()===mail);
       if(mine){ const {error}=await sb.from('wp_employees').update({user_id:m.userId, active:true}).eq('company_id',state.cid).eq('id',mine.id); return error?(error.message||L('e_any')):''; }
-      const row={company_id:state.cid, id:'u-'+m.userId, name:m.name||m.email||'', email:m.email||'', job:roleName(m.role), user_id:m.userId, active:true};
+      const row={company_id:state.cid, id:'u-'+m.userId, name:m.name||m.email||'', email:m.email||'', job:roleName(m.role), user_id:m.userId, active:true, ...(window.WP&&WP.LeaveCore?WP.LeaveCore.defaults(data):{})};
       const {error}=await sb.from('wp_employees').upsert(row,{onConflict:'company_id,id'});
       return error?(error.message||L('e_any')):'';
     }catch(e){ return L('e_offline'); }
@@ -176,7 +176,8 @@
     const r=await call({action:'invite', companyId:state.cid, name, email, role});
     if(r.error){ state.busy=false; toast(errText(r.error)); return draw(); }
     // Owner 31.12.2026: every new employee gets the working-hours menu without another click.
-    const timeErr=r.userId?await linkTime({userId:r.userId, name, email, role}):L('e_any');
+    // Not the bookkeeping login: that is usually the tax advisor, who has neither working hours nor leave here.
+    const timeErr=role==='accountant'?'':r.userId?await linkTime({userId:r.userId, name, email, role}):L('e_any');
     state.busy=false;
     if(typeof audit==='function') audit('staff.invite', role);
     state.msg=L('stInvited')+' '+email+(timeErr?' · '+L('stTimeMiss'):''); await load();

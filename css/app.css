@@ -686,3 +686,8 @@ html input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!
 .tm-ask .tm-ask-b{display:block;width:100%;min-height:58px;font-size:18px;margin:10px 0 0}
 .tm-ask .btn:disabled{opacity:.4}
 .tm-ask .tm-ask-warn{color:#8a1c1c;font-weight:600}
+/* Leave and hours balance (owner 31.12.2026) */
+.lv-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.lv-card{padding:14px;margin:0}
+.lv-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:17px}.lv-left{font-weight:800;font-size:20px;color:#1d6b40}
+.lv-line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.lv-warn{margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff4e0;color:#6b3d00;font-size:14px}

@@ -4,6 +4,7 @@
 //   2_Einkauf          supplier invoices and credit notes for goods
 //   3_Werkstattbedarf  receipts for workshop needs (fuel, tools, consumables)
 //   4_Abonnements      software, server and telephone subscriptions
+//   5_Krankmeldungen   sick notes and the list of sick days (only months that have some; owner 31.12.2026)
 // plus LIESMICH.txt and 00_Uebersicht.csv. Built in the browser (also on a phone); the files are only read
 // from the archive, nothing is changed there. Works offline from the bucket listing the page already has.
 (function(W){
@@ -11,6 +12,7 @@
   var BUCKET='workshop-receipts';
   var MONTHS=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
   var DIRS=['1_Verkauf','2_Einkauf','3_Werkstattbedarf','4_Abonnements'];
+  var SICK='5_Krankmeldungen';
   // Subscriptions are recognised by the provider in the file name (archive names: date_provider_number).
   var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|supabase|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1)(_|\.|$)/i;
   var SALES={'henry-rechnungen':1,'henry-gutschriften':1};
@@ -75,10 +77,24 @@
         if(dir) entries.push({section:section, name:x.name, month:ym, dir:dir, kind:kind, size:size});
       });
     });
+    // A sick note belongs to every month it covers.
+    (files.krankmeldungen||[]).forEach(function(x){
+      var m=/^(\d{4}-\d{2})-\d{2}_Krankmeldung_(.+)_bis_(\d{4}-\d{2})-\d{2}_/.exec(x.name); if(!m) return;
+      monthsBetween(m[1],m[3]).forEach(function(ym){ if(want[ym]) entries.push({section:'krankmeldungen', name:x.name, month:ym, dir:SICK, kind:'Krankmeldung '+m[2].replace(/_/g,' '), size:x.metadata&&x.metadata.size||0}); });
+    });
     entries.sort(function(a,b){ return (a.month+a.dir+a.name).localeCompare(b.month+b.dir+b.name); });
     return {months:months, entries:entries, mixed:mixed};
   }
 
+  // rows: sick days {employee_id, work_date, note}; names: id -> name. One list per month: {month: csv}.
+  function sickLists(rows, names, months){
+    var out={}, q=function(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }, de=function(d){ return d.split('-').reverse().join('.'); };
+    months.forEach(function(ym){
+      var list=WP.LeaveCore?WP.LeaveCore.sickPeriods((rows||[]).filter(function(x){ return String(x.work_date).slice(0,7)===ym; }).map(function(x){ return Object.assign({kind:'sick'},x); }), true):[];
+      if(list.length) out[ym]='\ufeff'+['Mitarbeiter;Krank von;Krank bis;Arbeitstage;Nachweis'].concat(list.map(function(p){ return [names[p.employee_id]||p.employee_id, de(p.from), de(p.to), p.days, p.file||'fehlt (eAU bei der Krankenkasse abrufen)'].map(q).join(';'); })).join('\r\n')+'\r\n';
+    });
+    return out;
+  }
   function overview(p){
     return '\ufeff'+['Monat;Ordner;Datei;Art'].concat(p.entries.map(function(x){ return [monthFolder(x.month),x.dir,x.name,x.kind].join(';'); })).join('\r\n')+'\r\n';
   }
@@ -92,7 +108,8 @@
       '1_Verkauf          Rechnungen der Werkstatt, Barverkaufsrechnungen, Rechnungen des Onlineshops, Gutschriften',
       '2_Einkauf          Rechnungen und Gutschriften der Lieferanten für Ware',
       '3_Werkstattbedarf  Belege für Werkstattbedarf (Kraftstoff, Werkzeug, Verbrauchsmaterial)',
-      '4_Abonnements      Software, Server und Telefon', '',
+      '4_Abonnements      Software, Server und Telefon',
+      '5_Krankmeldungen   Krankmeldungen und Liste der Krankentage (nur in Monaten mit Krankheit)', '',
       'Hinweise:' ].concat(
       cash?['- Barverkaufsrechnungen fassen die Barverkäufe einer Kalenderwoche zusammen (KW im Dateinamen). Sie liegen im Monat der Verkaufswoche; das Rechnungsdatum kann später liegen.']:[],
       shop?['- Stornierte Onlineshop-Bestellungen: Die Datei enthält die Rechnung und auf Seite 2 die Stornorechnung.']:[],
@@ -102,13 +119,14 @@
 
   // Reads the files and returns {name, bytes, count}. read(section, name) -> Promise<Uint8Array>.
   async function build(opts){
-    var p=opts.plan, root=opts.rootName, files=[], done=0;
+    var p=opts.plan, root=opts.rootName, files=[], done=0, sick=opts.sick||{};
     p.months.forEach(function(m){ DIRS.forEach(function(d){ files.push({name:root+'/'+monthFolder(m)+'/'+d+'/', data:new Uint8Array(0)}); }); });
     for(var i=0;i<p.entries.length;i++){
       var x=p.entries[i];
       files.push({name:root+'/'+monthFolder(x.month)+'/'+x.dir+'/'+x.name, data:await opts.read(x.section, x.name)});
       done++; if(opts.progress) opts.progress(done, p.entries.length);
     }
+    Object.keys(sick).forEach(function(m){ files.push({name:root+'/'+monthFolder(m)+'/'+SICK+'/Krankentage_'+m+'.csv', data:sick[m]}); });
     Object.keys(p.mixed).forEach(function(m){
       files.push({name:root+'/'+monthFolder(m)+'/3_Werkstattbedarf/Hinweis_gemischte_Rechnungen.txt',
         data:'Diese Lieferantenrechnungen enthalten Werkstattbedarf. Sie liegen einmal im Ordner 2_Einkauf dieses Monats:\r\n\r\n'+p.mixed[m].map(function(n){ return '- '+n; }).join('\r\n')+'\r\n'});
@@ -138,7 +156,7 @@
     if(box.getAttribute('data-open')==='1'){ box.innerHTML=''; box.setAttribute('data-open','0'); return; }
     box.setAttribute('data-open','1');
     box.innerHTML='<div class="card" style="margin-top:8px"><b>'+e(L('Paket für den Steuerberater','ملف المحاسب'))+'</b>'+
-      '<p class="muted">'+e(L('Alle Belege des Zeitraums als ZIP: je Monat Verkauf, Einkauf, Werkstattbedarf und Abonnements.','كل فواتير الفترة بملف ZIP: لكل شهر مبيعات ومشتريات ومستلزمات ورشة واشتراكات.'))+'</p>'+
+      '<p class="muted">'+e(L('Alle Belege des Zeitraums als ZIP: je Monat Verkauf, Einkauf, Werkstattbedarf, Abonnements und Krankmeldungen.','كل فواتير الفترة بملف ZIP: لكل شهر مبيعات ومشتريات ومستلزمات ورشة واشتراكات، ومعها المرضيات.'))+'</p>'+
       '<div class="toolbar"><label>'+e(L('Von','من'))+' <input type="month" id="apFrom" value="'+defaultFrom()+'"></label>'+
       '<label>'+e(L('Bis','إلى'))+' <input type="month" id="apTo" value="'+thisMonth()+'"></label>'+
       '<button type="button" class="btn" id="apGo">'+e(L('ZIP erstellen','إنشاء الملف'))+'</button></div>'+
@@ -148,11 +166,19 @@
       var from=box.querySelector('#apFrom').value, to=box.querySelector('#apTo').value;
       if(!from||!to||from>to){ st.textContent=L('Zeitraum prüfen.','تحقق من الفترة.'); return; }
       var p=plan(ctx.files||{}, from, to);
-      if(!p.entries.length){ st.textContent=L('Keine Belege in diesem Zeitraum.','لا توجد فواتير في هذه الفترة.'); return; }
+      var sick={};
+      try{
+        var sbc=W.supabaseClient, last=p.months[p.months.length-1], lp=last.split('-'), end=last+'-'+pad(new Date(Date.UTC(+lp[0],+lp[1],0)).getUTCDate());
+        var em=await sbc.from('wp_employees').select('id,name').eq('company_id',ctx.company); if(em.error) throw em.error;
+        var days=[], names={}; (em.data||[]).forEach(function(x){ names[x.id]=x.name; });
+        for(var o=0;;o+=1000){ var dr=await sbc.from('wp_time_entries').select('id,employee_id,work_date,note').eq('company_id',ctx.company).eq('kind','sick').gte('work_date',p.months[0]+'-01').lte('work_date',end).order('work_date').order('id').range(o,o+999); if(dr.error) throw dr.error; days=days.concat(dr.data||[]); if((dr.data||[]).length<1000) break; }
+        sick=sickLists(days,names,p.months);
+      }catch(x){ st.textContent=L('Krankentage nicht lesbar, bitte noch einmal versuchen: ','تعذّر قراءة أيام المرض، حاول مرة أخرى: ')+(x&&x.message||x); return; }
+      if(!p.entries.length&&!Object.keys(sick).length){ st.textContent=L('Keine Belege in diesem Zeitraum.','لا توجد فواتير في هذه الفترة.'); return; }
       go.disabled=true;
       try{
         var w=workshopInfo(), stand=today(), root='Belege_'+safe(w.brand||w.name)+'_'+from+'_bis_'+to;
-        var res=await build({plan:p, rootName:root, readme:readme(p,w,stand), zip:WP.TaxBook.zip,
+        var res=await build({plan:p, sick:sick, rootName:root, readme:readme(p,w,stand), zip:WP.TaxBook.zip,
           read:async function(section, name){
             var r=await W.supabaseClient.storage.from(BUCKET).download(ctx.company+'/archiv/'+section+'/'+name);
             if(r.error) throw new Error(name+': '+(r.error.message||'nicht lesbar'));
@@ -169,6 +195,6 @@
     };
   }
 
-  WP.AdvisorPack={plan:plan, periodMonth:periodMonth, monthFolder:monthFolder, monthsBetween:monthsBetween, readme:readme, overview:overview, build:build, open:open, DIRS:DIRS};
+  WP.AdvisorPack={sickLists:sickLists, plan:plan, periodMonth:periodMonth, monthFolder:monthFolder, monthsBetween:monthsBetween, readme:readme, overview:overview, build:build, open:open, DIRS:DIRS};
   if(typeof module!=='undefined' && module.exports) module.exports=WP.AdvisorPack;
 })(typeof window!=='undefined'?window:globalThis);
