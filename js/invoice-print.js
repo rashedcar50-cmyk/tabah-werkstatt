@@ -17,6 +17,7 @@ function workshopInfo(){
     taxId: s.workshopTaxId || '',
     steuerNr: s.workshopSteuerNr || '',
     court: s.workshopCourt || '',
+    legalForm: s.taxLegalForm || '',
     owner: s.workshopOwner || '',
     bank: s.workshopBank || '',
     iban: s.workshopIban || '',
@@ -266,11 +267,18 @@ function totBlock(m){
     : `${m.x&&m.x.replacesNumber?`<p class="rh-pay">Diese Rechnung ersetzt die stornierte Rechnung Nr. ${esc(m.x.replacesNumber)}${m.x.replacesDate?' vom '+esc(String(m.x.replacesDate).slice(0,10).split('-').reverse().join('.')):''}.</p>`:''}${m.openAmount?`<p class="rh-pay">Bei Zahlung bitte Kundennummer und Rechnungsnummer angeben. Zahlbar ${Number(m.w.paymentDays||0)>0?('bis zum '+esc(m.dueDate)):'sofort'} ohne Abzug.</p>`:''}
   <p class="rh-legalhint">Eigentumsvorbehalt: Gelieferte Teile bleiben bis zur vollständigen Bezahlung unser Eigentum.</p>`}`;
 }
+// Footer of every printed document. What a company must state depends on its legal form (set in the tax book): a
+// company (UG, GmbH) names its managing director, register court and HRB; a sole trader is named as "Inhaber" and has no
+// register entry; a partnership names its partners (register HRA when it has one). A line without a value is not printed,
+// so no empty "HRB" or "USt-IdNr." appears on the invoice of a workshop that has none.
 function footBlock(w){
+  const form=w.legalForm||'', who=form==='einzel'?'Inhaber':form==='person'?'Gesellschafter':'Geschäftsführer', reg=form==='person'?'HRA':'HRB';
+  const rows=list=>list.filter(Boolean).join('<br>');
+  const register=form==='einzel' ? '' : [w.hrb?reg+' '+esc(w.hrb):'', w.sitz?'Sitz '+esc(w.sitz):''].filter(Boolean).join(' · ');
   return `<div class="rh-foot">
-    <div><b>${esc(w.name)}</b><br>${esc(w.address)}<br>Geschäftsführer: ${esc(w.owner)}</div>
-    <div>Steuernummer: ${esc(w.steuerNr)}<br>USt-IdNr.: ${esc(w.taxId)}<br>HRB ${esc(w.hrb)} · Sitz ${esc(w.sitz)}<br>${esc(w.court)}<br>Mobil: ${esc(w.phone)}</div>
-    <div>${esc(w.email)}<br>${esc(w.bank)}<br>Kontoinhaber: ${esc(w.accountHolder)}<br>IBAN: ${esc(w.iban)}<br>BIC: ${esc(w.bic)}</div>
+    <div>${rows(['<b>'+esc(w.name)+'</b>', esc(w.address), w.owner?who+': '+esc(w.owner):''])}</div>
+    <div>${rows([w.steuerNr?'Steuernummer: '+esc(w.steuerNr):'', w.taxId?'USt-IdNr.: '+esc(w.taxId):'', register, form==='einzel'?'':esc(w.court), w.phone?'Mobil: '+esc(w.phone):''])}</div>
+    <div>${rows([esc(w.email), esc(w.bank), w.iban&&w.accountHolder?'Kontoinhaber: '+esc(w.accountHolder):'', w.iban?'IBAN: '+esc(w.iban):'', w.bic?'BIC: '+esc(w.bic):''])}</div>
   </div>`;
 }
 // An estimate holds for 30 days.
