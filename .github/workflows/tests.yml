@@ -53,6 +53,37 @@ jobs:
           grep -Eq 'Rejected: +0$' kosit/result.txt
           test "$(grep -c 'ACCEPTABLE' kosit/result.txt)" = "$(ls kosit/xml/*.xml | wc -l)"
 
+  # ZUGFeRD / Factur-X: the invoice PDF with its XML inside (js/zugferd.js). Mustang checks the PDF/A-3 container
+  # (veraPDF) and the embedded EN 16931 invoice. Pinned by version and SHA-256 like the KoSIT validator.
+  zugferd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Mustang-Validator 2.27.0
+        run: |
+          mkdir -p zf
+          curl -sSfL --retry 5 --retry-delay 20 --retry-all-errors -o zf/mustang.jar https://repo1.maven.org/maven2/org/mustangproject/Mustang-CLI/2.27.0/Mustang-CLI-2.27.0.jar
+          echo "b1e6b4acc5ff0ea9458d3c57f21291f2614560a10e9ac9bb47df826b5b7641b0  zf/mustang.jar" | sha256sum -c -
+      - run: node tools/einvoice-samples.js zf/xml && node tools/zugferd-samples.js zf/xml zf/pdf
+      - name: Prüfen (jede Datei muss gültig sein: PDF/A-3, XML, gesamt)
+        run: |
+          test "$(ls zf/pdf/*.pdf | wc -l)" -ge 14
+          for f in zf/pdf/*.pdf; do
+            java -jar zf/mustang.jar --action validate --source "$f" > zf/report.xml 2>/dev/null || true
+            if [ "$(grep -c '<summary status="valid"/>' zf/report.xml)" != 3 ] || ! grep -q 'isCompliant="true"' zf/report.xml; then
+              echo "::error::$f ist keine gültige ZUGFeRD-Datei"; cat zf/report.xml; exit 1
+            fi
+            echo "gültig: $f"
+          done
+
   werkstatt-ai-mock:
     needs: node
     runs-on: ubuntu-24.04

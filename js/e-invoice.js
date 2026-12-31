@@ -329,6 +329,14 @@
     if(sb && localOnly) toast('XML nur lokal archiviert. Migration 0014 fehlt. Bis dahin nur auf diesem Gerät exportieren.');
     return copy;
   }
+  // The archived XML of an invoice for another export (ZUGFeRD, js/print.js): the same copy the XML button gives.
+  W.issuedEInvoice=async function(iid,options={}){
+    const inv=typeof rowById==='function'?rowById('invoices',iid):null;
+    if(!inv || exporting.has(inv)) return null;
+    exporting.add(inv);
+    try{ return await issuedCopy(inv,options,()=>W.eInvoiceFor(iid,options)); }
+    finally{ exporting.delete(inv); }
+  };
   W.downloadEInvoice=async function(iid,options={}){
     const inv=typeof rowById==='function'?rowById('invoices',iid):null;
     if(!inv || exporting.has(inv)) return false;
