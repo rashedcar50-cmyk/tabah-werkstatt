@@ -167,6 +167,7 @@
       modal(T('Urlaub / Abwesenheit', 'إجازة أو غياب'), '<div class="form-grid"><div class="field"><label>' + T('Mitarbeiter', 'الموظف') + '</label><select id="lvEmp">' + list.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === pre.emp ? ' selected' : '') + '>' + esc(e.name) + '</option>'; }).join('') + '</select></div>' +
         '<div class="field"><label>' + T('Art', 'النوع') + '</label><select id="lvKind">' + options('') + '</select></div>' +
         '<div class="field"><label>' + T('Von', 'من') + '</label><input type="date" id="lvFrom" min="' + START + '" value="' + (pre.from || '') + '"></div><div class="field"><label>' + T('Bis (einschließlich)', 'إلى (ضمناً)') + '</label><input type="date" id="lvTo" min="' + START + '" value="' + (pre.to || '') + '"></div></div>' +
+        '<p id="lvSpan" aria-live="polite" style="font-weight:700"></p>' +
         '<div id="lvDocBox" hidden><div class="field"><label>' + T('Foto der Krankmeldung (Bild oder PDF)', 'صورة المرضية (صورة أو PDF)') + '</label><input type="file" id="lvDoc" accept="image/*,application/pdf"><button type="button" class="btn primary" id="lvPick">📷 ' + T('Foto aufnehmen oder wählen', 'صوّر المرضية أو اختر ملفاً') + '</button><div id="lvPicked" aria-live="polite" style="margin-top:6px;font-weight:600"></div></div>' +
         '<p class="lv-warn">' + T('Nur das Blatt für den Arbeitgeber, ohne Diagnose. Ohne Foto wird gespeichert, aber als fehlend angezeigt.', 'صوّر فقط الورقة المخصصة لصاحب العمل، بدون التشخيص. بدون صورة تُحفظ المرضية وتظهر ناقصة.') + '</p></div>' +
         '<p class="muted">' + T('Wochenenden und Feiertage werden nicht gezählt.', 'السبت والأحد والعطل الرسمية لا تُحسب.') + '</p>', function(){
@@ -187,6 +188,12 @@
       var doc = document.getElementById('lvDoc');
       document.getElementById('lvPick').onclick = function(){ doc.click(); };
       doc.onchange = function(){ document.getElementById('lvPicked').textContent = doc.files[0] ? '✓ ' + doc.files[0].name : ''; };
+      // The date fields follow the language of the phone; this line always reads day.month.year.
+      var f1 = document.getElementById('lvFrom'), f2 = document.getElementById('lvTo'), span = function(){
+        var a = f1.value, z = f2.value || a, n = rangeDays(a, z, north()).length;
+        document.getElementById('lvSpan').innerHTML = !a || z < a ? '' : ltr(de(a)) + (z !== a ? ' ' + T('bis', 'إلى') + ' ' + ltr(de(z)) : '') + ' · ' + T('Arbeitstage', 'أيام العمل') + ': ' + n;
+      };
+      f1.onchange = f1.oninput = f2.onchange = f2.oninput = span; span();
       if(pre.kind) k.value = pre.kind; k.onchange = show; show();
     }
     el.querySelectorAll('[data-lvopen]').forEach(function(b){ b.onclick = function(){
