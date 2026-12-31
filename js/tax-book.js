@@ -370,6 +370,7 @@
       '<div class="card"><b>'+L('tbPack','Paket für die Steuerberatung (ZIP)')+'</b><div class="form-grid" style="margin-top:8px"><div class="field span2"><label>'+L('tbAdvisor','E-Mail der Steuerberatung')+'</label><input id="tbMail" type="email" dir="ltr" autocomplete="off" value="'+esc(workshop().taxAdvisorEmail||'')+'" placeholder="kanzlei@example.de"></div></div>'+
         '<div class="hint" style="margin-top:6px">'+L('tbPackHint','Lokale Vorschau. Export mit Server-Zahlungsjournal aus Serverdaten, nur archivierte XML. MANIFEST/problems.txt prüfen. Kein zertifizierter DSFinV-K-Export.')+'</div>'+
         '<div class="toolbar" style="margin-top:8px"><button class="btn primary" id="tbDl">⬇ '+L('tbDownload','Paket herunterladen')+'</button><button class="btn" id="tbSend">✉ '+L('tbSend','Per E-Mail senden')+'</button></div></div>'+
+      ((WP.DatevExport&&WP.DatevExport.card)?WP.DatevExport.card():'')+
       '<div class="card"><b>'+L('tbCheck','Prüfung: was fehlt oder geprüft werden sollte')+'</b>'+(real.length?'':'<div class="okbox" style="margin-top:8px">'+L('tbOk','Keine Lücken in diesem Zeitraum.')+'</div>')+
         '<ul class="tb-checks">'+d.checks.map(function(x){ return '<li><span class="badge '+lv[x.level]+'">'+(x.level==='bad'?'FEHLT':x.level==='warn'?'PRÜFEN':'INFO')+'</span> '+esc(x.text)+'</li>'; }).join('')+'</ul></div>'+
       '<div class="card"><div class="tb-h"><b>'+L('tbSales','Ausgangsrechnungen')+'</b><button class="btn small" onclick="goPage(\'invoices\')">'+t('openBtn')+'</button></div>'+
@@ -410,6 +411,7 @@
     }
     $('#tbDl').onclick=()=>run(false);
     $('#tbSend').onclick=()=>run(true);
+    if(WP.DatevExport&&WP.DatevExport.bind) WP.DatevExport.bind(function(){ return d; }, draw);
   }
   // Teiltool invoices of this workshop are booked as purchases before the figures are shown (once per session).
   var ttDone=false;
