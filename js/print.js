@@ -258,6 +258,24 @@ async function exportPDF(type, id){
     toast(t('pdfFail'));
   }
 }
+// Preview on a narrow screen: the A4 sheet is shown whole, scaled to the frame, the way a PDF
+// viewer shows a page. Without this the sheet is squeezed to the phone width and the logo and
+// the invoice details run out of the frame. Screen only: printing from the frame is unchanged.
+const SHEET_PX=794; // 210 mm
+function previewZoom(width){ return width>0 && width<SHEET_PX ? Math.max(0.25, Math.round(width/SHEET_PX*10000)/10000) : 1; }
+function fitPreview(frame){
+  if(!frame) return frame;
+  const fit=()=>{ try{
+    const doc=frame.contentDocument; if(!doc || !doc.head || !doc.querySelector('.rechnung')) return;
+    let st=doc.getElementById('fitPreview');
+    if(!st){ st=doc.createElement('style'); st.id='fitPreview'; doc.head.appendChild(st); }
+    const z=previewZoom(frame.clientWidth);
+    st.textContent= z<1 ? '@media screen{html{zoom:'+z+'}}' : '';
+  }catch(e){} };
+  frame.addEventListener('load',()=>{ fit(); try{ frame.contentWindow.addEventListener('resize',fit); }catch(e){} });
+  return frame;
+}
+
 async function exportInvoicePDF(iid){
   const inv=(db.invoices||[]).find(x=>x.id===iid);
   if(!inv) return toast(t('invMissing'));
