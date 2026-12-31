@@ -810,6 +810,7 @@ function page(){
  WP.Fiscal?.observe();
  WP.run('beforeRender', session);
  fn();
+ if(session.page==='settings') WP.DataImport?.settings();
  if(typeof scrubUiLang==='function'){ scrubUiLang($('#app')); scrubUiLang($('#modalRoot')); }
  WP.run('afterRender', session);
  WP.Fenster?.draw();                                        // icons of this workshop only

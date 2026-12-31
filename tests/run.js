@@ -3181,6 +3181,7 @@ await require('./integrity.js')(assert, root);
 await require('./review.js')(assert, root);
 await require('./quality.js')(assert, root);
 await require('./doc-sync.js')(assert, root);
+await require('./data-import.js')(assert, root);
 await require('./expense-cash.js')(assert, root);
   // Owner 25.12.2026: other workshops use the program, they must never learn who supplies the shop. No file that is
   // delivered to a browser names a supplier.
