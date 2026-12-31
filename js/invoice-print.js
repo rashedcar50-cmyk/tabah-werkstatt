@@ -2,7 +2,7 @@
 function workshopInfo(){
   const s=workshop();
   return {
-    brand: (typeof stripTstToken==='function'?stripTstToken(s.workshopBrand):s.workshopBrand) || 'TABAH AUTO',
+    brand: (typeof stripTstToken==='function'?stripTstToken(s.workshopBrand):s.workshopBrand) || (session?.company?.id==='de' ? 'TABAH AUTO' : (session?.company?.name||'')),
     name: (typeof stripTstToken==='function'?stripTstToken(s.workshopName||session?.company?.name||''): (s.workshopName || session?.company?.name || '')),
     country: s.workshopCountry||'DE',   // owner 21.12.2026: Germany unless the workshop entered another country
     address: s.workshopAddress || '',
