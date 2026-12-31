@@ -65,13 +65,17 @@
       '<path d="' + d[2] + '" fill="#94a3b8" stroke="#0B2A4A" stroke-width="2" stroke-linejoin="round"/>' + wheel(50) + wheel(150) + '</svg>';
   }
   function rows(v, owner) {
-    const kw = Number(v.engine_power_kw) || 0, ccm = Number(v.engine_displacement_cm3) || 0;
+    const kw = Number(v.engine_power_kw) || 0, ccm = Number(v.engine_displacement_cm3) || 0, td = v.typeData || {};
+    const built = td.from || td.to ? [td.from || '?', td.to || L('heute', 'لليوم')].join(' – ') : '';
     return [
       [L('Kennzeichen', 'اللوحة'), v.plate], [L('Hersteller', 'الماركة'), v.make], [L('Modell', 'الموديل'), v.model],
       [L('Baujahr', 'سنة الصنع'), v.year], [L('Erstzulassung', 'أول تسجيل'), v.firstRegistration],
       ['HSN / TSN', [v.hsn, v.tsn].filter(Boolean).join(' / ')], [L('FIN', 'رقم الشاصي'), v.vin],
       [L('Motorcode', 'كود المحرك'), v.engine], [L('Leistung', 'القوة'), kw ? kw + ' kW / ' + Math.round(kw * 1.35962) + ' PS' : ''],
-      [L('Hubraum', 'سعة المحرك'), ccm ? ccm + ' ccm' : ''], [L('Kraftstoff', 'الوقود'), v.fuel_type],
+      [L('Hubraum', 'سعة المحرك'), ccm ? ccm + ' ccm' + (td.liters ? ' (' + String(td.liters).replace('.', ',') + ' l)' : '') : ''], [L('Kraftstoff', 'الوقود'), v.fuel_type],
+      [L('Motorart', 'نوع المحرك'), td.engineType], [L('Zylinder', 'الأسطوانات'), td.cylinders], [L('Ventile je Zylinder', 'الصمامات لكل أسطوانة'), td.valves],
+      [L('Gemischaufbereitung', 'تحضير الخليط'), td.mixture], [L('Antrieb', 'نوع الدفع'), td.drive], [L('Aufbau', 'شكل الهيكل'), v.body_type],
+      [L('Bauzeit des Typs', 'سنوات إنتاج النوع'), built],
       [L('Getriebe', 'ناقل الحركة'), v.gearboxCode], [L('Farbe', 'اللون'), v.paint], [L('Sitze', 'المقاعد'), v.seats],
       [L('km-Stand', 'العداد'), v.km], [L('Nächste HU', 'الفحص القادم'), v.nextHu], [L('Halter', 'المالك'), owner]
     ].filter(r => r[1] != null && String(r[1]).trim() !== '' && String(r[1]) !== '0');
@@ -107,7 +111,7 @@
     // The print button sits above the card: under a long card it was below the fold on a phone.
     modal(L('Fahrzeugdaten', 'بيانات السيارة'), '<div class="toolbar" style="margin:0 0 8px"><button type="button" class="btn" id="vcPrint">🖨️ ' + L('Drucken', 'طباعة') + '</button></div>' + html(v, owner), () => closeModal(), 'OK');
     const cancel = document.getElementById('mcancel'); if (cancel) cancel.style.display = 'none';
-    learnBody(v).then(kind => { const box = document.querySelector('#modalRoot .vc-pic, .vc-pic'); if (kind && box && !ownPhoto(v)) box.innerHTML = symbol(kind); });
+    learnBody(v).then(kind => { const box = document.querySelector('#modalRoot .vc, .vc'); if (kind && box) box.outerHTML = html(v, owner); });
     const b = document.getElementById('vcPrint');
     if (b) b.onclick = () => {
       const fr = document.createElement('iframe');
@@ -118,17 +122,21 @@
     };
     return true;
   }
-  // A vehicle with a KBA number and no stored body shape asks the shop's own vehicle lookup once (the same server the
+  // A vehicle with a KBA number and no stored body shape or type data asks the shop's own vehicle lookup once (the same server the
   // program already uses for the KBA search) and keeps the answer on the vehicle. Several hits must agree.
   async function learnBody(v) {
-    if (!v || v.body_type || !v.hsn || !v.tsn || typeof fetch !== 'function') return '';
+    if (!v || (v.body_type && v.typeData) || !v.hsn || !v.tsn || typeof fetch !== 'function') return '';
     const ctl = typeof AbortController === 'function' ? new AbortController() : null, timer = setTimeout(() => ctl && ctl.abort(), 3500);
     try {
       const r = await fetch(LOOKUP + '/fz/kba?hsn=' + encodeURIComponent(String(v.hsn).trim()) + '&tsn=' + encodeURIComponent(String(v.tsn).trim().toUpperCase().slice(0, 3)), ctl ? {signal: ctl.signal} : {});
-      const bodies = r.ok ? [...new Set(((await r.json()).vehicles || []).map(h => String(h && h.body || '').trim()).filter(Boolean))] : [];
+      const hits = r.ok ? ((await r.json()).vehicles || []).filter(Boolean) : [];
+      const bodies = [...new Set(hits.map(h => String(h.body || '').trim()).filter(Boolean))];
       const kinds = [...new Set(bodies.map(shapeOfBody).filter(Boolean))];
       if (kinds.length !== 1) return '';
       v.body_type = bodies[0];
+      // The further type data are kept only when the number names exactly one type.
+      if (hits.length === 1) { const h = hits[0]; v.typeData = {from: h.from || '', to: h.to || '', drive: h.drive || '', cylinders: h.cylinders || '', valves: h.valves || '',
+        engineType: h.engineType || '', mixture: h.mixture || '', liters: h.liters || ''}; }
       if (typeof save === 'function') save();
       return kinds[0];
     } catch (err) { return ''; } finally { clearTimeout(timer); }

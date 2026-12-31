@@ -28,16 +28,35 @@ module.exports = async function (assert, root) {
     Cabriolet: 'cabrio', 'Pick-up': 'pickup', Bus: 'bus', Kasten: 'van', 'Kasten/Kombi': 'van', 'Pritsche/Fahrgestell': 'lkw', 'Geländewagen geschlossen': 'suv', Motorrad: 'motorrad', '': '', 'Unbekannt': ''};
   assert(Object.entries(live).every(([b, k]) => C.shapeOfBody(b) === k) && C.shape({model: 'Tiguan 2.0 TDI', body_type: 'SUV'}) === 'suv' && C.shape({model: 'Golf VII', body_type: 'Schrägheck'}) === 'schraegheck',
     'VC10: the body names of the vehicle lookup map to the right picture, and a stored body shape wins over the model name');
-  { const calls = []; const answer = bodies => async url => { calls.push(String(url)); return {ok: true, json: async () => ({vehicles: bodies.map(b => ({body: b}))})}; };
+  { const calls = []; const answer = bodies => async url => { calls.push(String(url)); return {ok: true, json: async () => ({vehicles: bodies.map(b => ({body: b, from: '2010-10', to: '2015-10', drive: 'Frontantrieb', cylinders: 4, valves: 4, engineType: 'Otto', mixture: 'Saugrohreinspritzung', liters: 1.4}))})}; };
     const saved = []; globalThis.save = () => saved.push(1);
     globalThis.fetch = answer(['Schrägheck', 'Schrägheck']); const golf = {hsn: '0603', tsn: 'bjmx', model: 'Golf'};
     const k1 = await C.learnBody(golf);
     globalThis.fetch = answer(['Kombi', 'Stufenheck']); const mixed = {hsn: '0603', tsn: 'ADO'}; const k2 = await C.learnBody(mixed);
-    const k3 = await C.learnBody({hsn: '0603', tsn: 'ADO', body_type: 'Kombi'}), k4 = await C.learnBody({model: 'x'});
+    const k3 = await C.learnBody({hsn: '0603', tsn: 'ADO', body_type: 'Kombi', typeData: {}}), k4 = await C.learnBody({model: 'x'});
     globalThis.fetch = async () => { throw Error('offline'); }; const k5 = await C.learnBody({hsn: '1', tsn: 'A'});
     assert(k1 === 'schraegheck' && golf.body_type === 'Schrägheck' && saved.length === 1 && /\/fz\/kba\?hsn=0603&tsn=BJM$/.test(calls[0]) && k2 === '' && !mixed.body_type && k3 === '' && k4 === '' && k5 === '' && calls.length === 2,
       'VC11: the body shape is asked once per vehicle with a KBA number and kept; differing answers, a stored shape, no KBA number or no network change nothing');
+    globalThis.fetch = answer(['Kombi']); const astra = {hsn: '0035', tsn: 'ASL', model: 'ASTRA', engine_displacement_cm3: 1364}; await C.learnBody(astra);
+    const text = C.rows(astra, '').map(r => r.join('=')).join(' | ');
+    assert(astra.typeData && !golf.typeData && /Antrieb=Frontantrieb/.test(text) && /Zylinder=4/.test(text) && /Ventile je Zylinder=4/.test(text) && /Motorart=Otto/.test(text) &&
+      /Aufbau=Kombi/.test(text) && /Bauzeit des Typs=2010-10 – 2015-10/.test(text) && /1364 ccm \(1,4 l\)/.test(text),
+      'VC12: with exactly one type under the KBA number the card also shows drive, cylinders, valves, engine type, body and the years the type was built; two hits keep only the body shape');
     delete globalThis.fetch; delete globalThis.save; }
+  { // KBA search of the vehicle form: the shop's own lookup is the source, the outside free service is gone
+    const src = read('js/lookup.js'), m = src.match(/const KBA_LOOKUP='[^']+';\nasync function lookupTeiltoolKba\(hsn,tsn\)\{[\s\S]*?\n\}\n/);
+    const all = ['js', '.'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => /\.(js|html)$/.test(f)).map(f => read(path.join(d, f)))).join('\n');
+    assert(!!m && !/easywerkstatt/i.test(all), 'VC13: no file of the program names the outside KBA service any more');
+    if (m) {
+      const run = hits => new Function('fetch', 'AbortController', m[0] + 'return lookupTeiltoolKba;')(async () => ({ok: true, json: async () => ({vehicles: hits})}), undefined);
+      const hit = {vehicleId: 908, make: 'OPEL', model: 'ASTRA J Caravan (P10)', engine: '1.4 Turbo (35)', from: '2010-10', to: '2015-10', kw: 103, ps: 140, fuel: 'Benzin', body: 'Kombi', ccm: 1364,
+        engineCodes: 'B 14 NET, A 14 NET', drive: 'Frontantrieb', cylinders: 4, valves: 4, engineType: 'Otto'};
+      const one = await run([hit])('0035', 'ASL'), two = await run([hit, Object.assign({}, hit, {engine: '1.6', kw: 85})])('0035', 'ASL'), none = await run([])('0035', 'ASL');
+      assert(one.make === 'OPEL' && one.model === 'ASTRA J Caravan (P10) 1.4 Turbo (35)' && one.engine_power_kw === 103 && one.engine_displacement_cm3 === 1364 && one.fuel_type === 'Benzin' &&
+        one.engine === 'B 14 NET, A 14 NET' && one.body_type === 'Kombi' && one.catalogVehicleId === '908' && one.typeData.drive === 'Frontantrieb' && one.typeData.cylinders === 4 && one.source === 'teiltool',
+        'VC14: one type under the number fills make, model with engine, power, capacity, fuel, engine codes, body and the further type data');
+      assert(two.make === 'OPEL' && !two.model && !two.engine_power_kw && none === null, 'VC15: differing types under one number fill only the make; no hit leaves the built-in list in charge');
+    } }
   const idx = read('index.html'), sw = read('sw.js'), v = (idx.match(/CUR='([0-9.]+)'/) || [])[1];
   assert(idx.includes('js/vehicle-card.js?v=' + v) && sw.includes("'./js/vehicle-card.js?v=" + v + "'") && /WP\.VehicleCard&&WP\.VehicleCard\.open\('\$\{v\.id\}'\)/.test(read('js/customers.js')),
     'VC8: the vehicle list has the info button and the module is loaded with the version');
