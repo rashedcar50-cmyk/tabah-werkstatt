@@ -1,6 +1,7 @@
 // Vehicle card (owner 31.12.2026): the ⓘ button of a vehicle shows its details with a picture and can be printed.
-// The picture is the workshop's own photo of the car. Without one, a neutral drawing of the body shape made for
-// this program is shown and labelled "Symbolbild". No picture, logo or number of a catalogue provider is used:
+// The picture is the workshop's own photo of the car. Without one, a neutral picture of the body shape is shown and
+// labelled "Symbolbild": six generic vehicles without brand or badge (img/fahrzeug/*.webp, made for this program
+// with an image generator on 31.12.2026, owner's request); the line drawing below stays as the fallback. No picture, logo or number of a catalogue provider is used:
 // everything on the card comes from the vehicle record of the workshop.
 (function (W) {
   'use strict';
@@ -8,6 +9,7 @@
   const ar = () => { try { return W.db.settings.uiLang === 'ar'; } catch (e) { return false; } };
   const L = (de, a) => ar() ? a : de;
   const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const PICTURES = 'img/fahrzeug/';
   const SHAPES = {
     limousine: ['Limousine', 'سيدان', 'M10 60L12 46Q14 40 30 38L62 36Q78 20 100 20L128 20Q146 22 160 38L184 42Q192 44 192 52L192 60Z'],
     kombi: ['Kombi', 'ستيشن', 'M10 60L12 46Q14 40 30 38L58 36Q74 20 96 20L170 20Q182 22 186 38L190 44Q192 48 192 60Z'],
@@ -49,7 +51,8 @@
   function html(v, owner) {
     const photo = ownPhoto(v), kind = shape(v), d = SHAPES[kind];
     const pic = photo ? '<img src="' + e(photo) + '" alt="" style="max-width:100%;max-height:220px;border-radius:8px">'
-      : drawing(kind) + '<div class="vc-note" style="font-size:12px;color:#64748b">' + L('Symbolbild', 'رسم توضيحي') + ' · ' + e(L(d[0], d[1])) + '</div>';
+      : '<img class="vc-symbol" src="' + PICTURES + kind + '.webp" alt="' + e(L(d[0], d[1])) + '" width="520" height="300" style="width:100%;max-width:300px;height:auto"' +
+        ' onerror="this.outerHTML=window.WP.VehicleCard.drawing(\'' + kind + '\')">' + '<div class="vc-note" style="font-size:12px;color:#64748b">' + L('Symbolbild', 'رسم توضيحي') + ' · ' + e(L(d[0], d[1])) + '</div>';
     return '<div class="vc"><div class="vc-pic" style="text-align:center;margin:0 0 10px">' + pic + '</div>' +
       '<div class="vc-title" style="font-weight:800;font-size:1.05rem;margin:0 0 6px">' + e([v.make, v.model].filter(Boolean).join(' ') || '-') + '</div>' +
       '<table class="vc-t" style="width:100%;min-width:0;border-collapse:collapse">' + rows(v, owner).map(r =>
@@ -65,7 +68,8 @@
     const v = (typeof companyRows === 'function' ? companyRows('vehicles') : []).find(x => x.id === vid);
     if (!v || typeof modal !== 'function') return false;
     const owner = typeof customerName === 'function' ? customerName(v.customerId) : '';
-    modal(L('Fahrzeugdaten', 'بيانات السيارة'), html(v, owner) + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn" id="vcPrint">🖨️ ' + L('Drucken', 'طباعة') + '</button></div>', () => closeModal(), 'OK');
+    // The print button sits above the card: under a long card it was below the fold on a phone.
+    modal(L('Fahrzeugdaten', 'بيانات السيارة'), '<div class="toolbar" style="margin:0 0 8px"><button type="button" class="btn" id="vcPrint">🖨️ ' + L('Drucken', 'طباعة') + '</button></div>' + html(v, owner), () => closeModal(), 'OK');
     const cancel = document.getElementById('mcancel'); if (cancel) cancel.style.display = 'none';
     const b = document.getElementById('vcPrint');
     if (b) b.onclick = () => {
@@ -77,6 +81,6 @@
     };
     return true;
   }
-  WP.VehicleCard = {open, html, rows, shape, drawing, printPage, SHAPES};
+  WP.VehicleCard = {open, html, rows, shape, drawing, printPage, SHAPES, PICTURES};
 })(typeof window !== 'undefined' ? window : globalThis);
 if (typeof module !== 'undefined') module.exports = (typeof window !== 'undefined' ? window : globalThis).WP.VehicleCard;
