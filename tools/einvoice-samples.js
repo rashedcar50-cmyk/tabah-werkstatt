@@ -18,12 +18,25 @@ const cases={
   'many-lines':{number:'RE-2026-0003',date:'2026-12-02',
     lines:[{name:'Arbeitszeit',price:79.5,qty:1.5,tax:19},{name:'Ölfilter',price:12.34,qty:1,tax:19},{name:'Motoröl 5W-30',price:9.99,qty:4.5,tax:19}]},
   'half-cent-tie':{number:'RE-2026-0004',date:'2026-12-03',lines:[{name:'Diagnose',price:42.5,qty:1,tax:19}]},
-  'paid-cash':{number:'RE-2026-0005',date:'2026-12-03',payment:'cash',paid:true,lines:[{name:'Reifenwechsel',price:35,qty:1,tax:19}]}
+  'paid-cash':{number:'RE-2026-0005',date:'2026-12-03',payment:'cash',paid:true,lines:[{name:'Reifenwechsel',price:35,qty:1,tax:19}]},
+  // Cancellation documents (type 381) and a replacement invoice, as js/invoice-lifecycle.js writes them: negative quantities,
+  // the number and date of the invoice they belong to.
+  'storno-simple':{number:'RE-2026-0006',date:'2026-12-04',type:'Stornorechnung',stornoOf:'inv1',lines:[{name:'Ölwechsel',price:89.9,qty:-1,tax:19}],
+    opts:{precedingNumber:'RE-2026-0001',precedingDate:'2026-12-01'}},
+  'storno-mixed-rates-discount':{number:'RE-2026-0007',date:'2026-12-04',type:'Stornorechnung',stornoOf:'inv2',discount:-6,
+    lines:[{name:'Bremsscheibe',price:100,qty:-2,tax:19},{name:'Fachbuch',price:20,qty:-1,tax:7}],
+    opts:{precedingNumber:'RE-2026-0002',precedingDate:'2026-12-01'}},
+  'storno-labor-parts':{number:'RE-2026-0008',date:'2026-12-05',type:'Stornorechnung',stornoOf:'inv3',
+    lines:[{name:'Arbeitszeit',kind:'labor',price:79.5,qty:-1.5,tax:19},{name:'Motoröl 5W-30',price:9.99,qty:-4.5,tax:19}],
+    opts:{precedingNumber:'RE-2026-0003',precedingDate:'2026-12-02'}},
+  'replacement':{number:'RE-2026-0009',date:'2026-12-05',lines:[{name:'Ölwechsel',price:79.9,qty:1,tax:19}],
+    opts:{precedingNumber:'RE-2026-0001',precedingDate:'2026-12-01'}},
+  'zero-rate-z':{number:'RE-2026-0010',date:'2026-12-06',lines:[{name:'Diagnose',price:42.5,qty:1,tax:19},{name:'Nullsatz-Position',price:10,qty:1,tax:0,vatCategory:'Z'}]}
 };
 let failed=0;
 for(const [name,inv] of Object.entries(cases)){
   for(const [profile,opts] of [['en16931',{}],['xrechnung',{profile:'xrechnung',buyerReference:'04011000-12345-06',buyerEmail:'kunde@example.org'}]]){
-    const r=E.build(inv,seller,buyer,opts);
+    const r=E.build(inv,seller,buyer,Object.assign({},opts,inv.opts));
     if(!r.ok){ failed++; console.error(name+' '+profile+': generator refused: '+(r.errors||[]).join('; ')); continue; }
     fs.writeFileSync(path.join(out,name+'-'+profile+'.xml'),r.xml);
   }
