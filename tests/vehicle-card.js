@@ -57,6 +57,11 @@ module.exports = async function (assert, root) {
         'VC14: one type under the number fills make, model with engine, power, capacity, fuel, engine codes, body and the further type data');
       assert(two.make === 'OPEL' && !two.model && !two.engine_power_kw && none === null, 'VC15: differing types under one number fill only the make; no hit leaves the built-in list in charge');
     } }
+  { const br = read('js/teiltool-bridge.js'), m = br.match(/  function typeLine\(v\)\{[\s\S]*?\n  \}\n/);
+    assert(!!m && /\+typeLine\(v\); \}/.test(br), 'VC16: the match line of the vehicle window is followed by the further type data');
+    if (m) { const f = new Function('db', m[0] + 'return typeLine;')({settings: {uiLang: 'de'}});
+      assert(f({body: 'Kombi', drive: 'Frontantrieb', cylinders: 4, valves: 4, engineType: 'Otto', liters: 1.4, ps: 140, mixture: 'Saugrohreinspritzung'}) === ' · Kombi · Frontantrieb · 4 Zylinder · 4 Ventile je Zylinder · Otto · 1,4 l · 140 PS · Saugrohreinspritzung' && f({}) === '',
+        'VC17: body, drive, cylinders, valves, engine type, litres, PS and mixture are listed when the answer has them, nothing otherwise'); } }
   const idx = read('index.html'), sw = read('sw.js'), v = (idx.match(/CUR='([0-9.]+)'/) || [])[1];
   assert(idx.includes('js/vehicle-card.js?v=' + v) && sw.includes("'./js/vehicle-card.js?v=" + v + "'") && /WP\.VehicleCard&&WP\.VehicleCard\.open\('\$\{v\.id\}'\)/.test(read('js/customers.js')),
     'VC8: the vehicle list has the info button and the module is loaded with the version');
