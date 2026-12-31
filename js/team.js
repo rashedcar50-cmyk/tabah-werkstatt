@@ -25,7 +25,7 @@
   }
   function summary(employees, entries){
     return (employees || []).map(function(emp){
-      var mine = (entries || []).filter(function(x){ return x.employee_id === emp.id; });
+      var mine = (entries || []).filter(function(x){ return x.employee_id === emp.id && x.start_at; });   // leave and sick days are not days at work
       var days = {}; mine.forEach(function(x){ days[x.work_date] = 1; });
       return { id: emp.id, name: emp.name, days: Object.keys(days).length,
         hours: Math.round(mine.reduce(function(a, x){ return a + entryHours(x); }, 0) * 100) / 100,
@@ -38,7 +38,7 @@
     var t = function(iso){ if(!iso) return ''; var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
     var lines = ['Mitarbeiter;Datum;Beginn;Ende;Pause (Min.);Stunden;Art;Notiz'];
     (entries || []).slice().sort(function(a, b){ return (byId[a.employee_id] || '').localeCompare(byId[b.employee_id] || '') || String(a.work_date).localeCompare(String(b.work_date)) || String(a.start_at).localeCompare(String(b.start_at)); })
-      .forEach(function(x){ lines.push([byId[x.employee_id] || x.employee_id, x.work_date, t(x.start_at), t(x.end_at), x.break_min || 0, String(entryHours(x)).replace('.', ','), x.kind === 'clock' ? 'Stempel' : 'nachgetragen', x.note || ''].map(q).join(';')); });
+      .forEach(function(x){ lines.push([byId[x.employee_id] || x.employee_id, x.work_date, t(x.start_at), t(x.end_at), x.break_min || 0, String(entryHours(x)).replace('.', ','), x.kind === 'clock' ? 'Stempel' : ({ vacation: 'Urlaub', sick: 'Krank', closed: 'Betrieb geschlossen', absent: 'Unentschuldigt' })[x.kind] || 'nachgetragen', x.note || ''].map(q).join(';')); });
     return lines.join('\r\n');
   }
   function fromLocal(list, cid){
@@ -90,6 +90,7 @@
     var mr = monthRange(st.month);
     var t = await sb().from('wp_time_entries').select('*').eq('company_id', c).gte('work_date', mr.from).lte('work_date', mr.to).order('work_date').order('start_at');
     st.entries = t.error ? [] : (t.data || []);
+    if(WP.Leave) try{ await WP.Leave.load(); }catch(x){}
     st.loading = false; st.error = ''; draw();
   }
 
@@ -120,11 +121,12 @@
       detail = '<h3>' + esc(emp.name || '') + ' · ' + esc(st.month) + '</h3>' +
         (canW ? '<div class="toolbar"><button class="btn" id="tmAddTime">' + T('Zeit nachtragen', 'إضافة ساعات') + '</button></div>' : '') +
         table([T('Datum', 'التاريخ'), T('Beginn', 'البداية'), T('Ende', 'النهاية'), T('Pause', 'الاستراحة'), T('Stunden', 'الساعات'), T('Art', 'النوع'), T('Notiz', 'ملاحظة'), ''],
-          mine.map(function(x){ return [esc(x.work_date), hm(x.start_at), x.end_at ? hm(x.end_at) : clockState([x], Date.now()).open ? T('läuft', 'جارٍ') : '<span class="status bad">' + T('fehlt', 'ناقص') + '</span>', (x.break_min || 0) + ' min', String(entryHours(x)).replace('.', ','),
+          mine.map(function(x){ if(!x.start_at) return [esc(x.work_date), '—', '—', '—', '—', esc(WP.Leave ? WP.Leave.kindName(x.kind) : x.kind), esc(x.note || ''), canW ? '<button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : ''];
+            return [esc(x.work_date), hm(x.start_at), x.end_at ? hm(x.end_at) : clockState([x], Date.now()).open ? T('läuft', 'جارٍ') : '<span class="status bad">' + T('fehlt', 'ناقص') + '</span>', (x.break_min || 0) + ' min', String(entryHours(x)).replace('.', ','),
             x.kind === 'clock' ? T('Stempel', 'بصمة') : T('nachgetragen', 'يدوي'), esc(x.note || ''),
             canW ? '<button class="btn small" data-tedit="' + esc(x.id) + '">' + T('Ändern', 'تعديل') + '</button> <button class="btn small bad" data-tdel="' + esc(x.id) + '">✕</button>' : '']; }));
     }
-    el.innerHTML = top + '<h3>' + T('Mitarbeiter', 'الموظفون') + '</h3>' + list +
+    el.innerHTML = top + '<h3>' + T('Mitarbeiter', 'الموظفون') + '</h3>' + list + (WP.Leave ? WP.Leave.panel(st.emps) : '') +
       '<h3 style="margin-top:18px">' + T('Arbeitszeiten', 'ساعات العمل') + '</h3>' +
       '<div class="toolbar"><input type="month" id="tmMonth" value="' + st.month + '"><button class="btn" id="tmCsv">CSV ' + T('für die Lohnabrechnung', 'لكشف الرواتب') + '</button></div>' +
       hours + detail + (st.loading ? '<p class="muted">' + T('Lade …', 'جارٍ التحميل …') + '</p>' : '');
@@ -132,6 +134,7 @@
   }
 
   function bind(el){
+    if(WP.Leave) WP.Leave.bind(el, st.emps || [], loadAll);
     var g = function(id){ return document.getElementById(id); };
     if(g('tmAdd')) g('tmAdd').onclick = function(){ W.teamModal('emp', null); };
     if(g('tmMonth')) g('tmMonth').onchange = function(){ st.month = g('tmMonth').value || ymNow(); loadAll(); };
@@ -157,12 +160,13 @@
   W.teamModal = function(kind, x){ return kind === 'time' ? timeModal(x) : empModal(x); };
   function field(id, label, value, type, extra){ return '<div class="field"><label>' + label + '</label><input id="' + id + '" type="' + (type || 'text') + '" value="' + esc(value == null ? '' : value) + '" ' + (extra || '') + '></div>'; }
   function empModal(x){
-    x = x || {};
+    x = x || Object.assign({}, WP.LeaveCore ? WP.LeaveCore.defaults(st.emps) : {});
     var opts = '<option value="">' + T('— kein Zugang —', '— بدون حساب —') + '</option>' + (st.staff || []).map(function(m){ return '<option value="' + esc(m.user_id) + '"' + (m.user_id === x.user_id ? ' selected' : '') + '>' + esc(m.display_name || m.user_id) + '</option>'; }).join('');
     modal(x.id ? T('Mitarbeiter bearbeiten', 'تعديل موظف') : T('Neuer Mitarbeiter', 'موظف جديد'),
       '<div class="form-grid">' + field('tmName', T('Name', 'الاسم'), x.name) + field('tmJob', T('Tätigkeit', 'الوظيفة'), x.job) + field('tmPhone', T('Telefon', 'الهاتف'), x.phone) +
       field('tmMail', T('E-Mail', 'البريد'), x.email, 'email') + field('tmSalary', T('Monatsgehalt (€)', 'الراتب الشهري (€)'), x.salary, 'number', 'step="0.01"') +
       field('tmRate', T('Stundenlohn (€)', 'أجر الساعة (€)'), x.hourly_rate, 'number', 'step="0.01"') + field('tmHire', T('Eintritt', 'تاريخ التعيين'), x.hire_date, 'date') +
+      field('tmLeave', T('Urlaubstage pro Jahr', 'أيام الإجازة بالسنة'), x.leave_days, 'number', 'step="0.5" min="0" max="366"') + field('tmDay', T('Stunden pro Arbeitstag', 'ساعات يوم العمل'), x.day_hours, 'number', 'step="0.01" min="0.1" max="24"') +
       '<div class="field"><label>' + T('Zugang (für Kommen/Gehen)', 'حساب الدخول (للبصمة)') + '</label><select id="tmUser">' + opts + '</select></div>' +
       '<div class="field"><label><input type="checkbox" id="tmActive"' + (x.active === false ? '' : ' checked') + '> ' + T('aktiv', 'فعّال') + '</label></div>' +
       field('tmNote', T('Notiz', 'ملاحظة'), x.note) + '</div>',
@@ -171,7 +175,7 @@
         var num = function(id){ var s = v(id).replace(',', '.'); return s === '' ? null : Number(s); };
         if(v('tmName').length < 2) return toast(T('Bitte Namen eingeben.', 'اكتب الاسم.'));
         var row = { company_id: cid(), id: x.id || newId('e'), name: v('tmName'), job: v('tmJob'), phone: v('tmPhone'), email: v('tmMail'),
-          salary: num('tmSalary'), hourly_rate: num('tmRate'), hire_date: v('tmHire') || null, user_id: v('tmUser') || null,
+          salary: num('tmSalary'), hourly_rate: num('tmRate'), hire_date: v('tmHire') || null, leave_days: num('tmLeave'), day_hours: num('tmDay'), user_id: v('tmUser') || null,
           active: document.getElementById('tmActive').checked, note: v('tmNote') };
         var r = await sb().from('wp_employees').upsert(row, { onConflict: 'company_id,id' });
         if(r.error) return toast(r.error.message);
