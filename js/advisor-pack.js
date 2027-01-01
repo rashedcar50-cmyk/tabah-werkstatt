@@ -3,7 +3,7 @@
 //   1_Verkauf          own invoices, cash-sale invoices, Teiltool24 shop invoices, credit notes
 //   2_Einkauf          supplier invoices and credit notes for goods
 //   3_Werkstattbedarf  receipts for workshop needs (fuel, tools, consumables)
-//   4_Abonnements      software, server and telephone subscriptions
+//   4_Abonnements      software, server, telephone and alarm system subscriptions
 //   5_Krankmeldungen   sick notes and the list of sick days (only months that have some; owner 31.12.2026)
 //   6_Kontoauszuege    bank statements (only months that have one; owner 01.01.2027)
 // plus LIESMICH.txt and 00_Uebersicht.csv. Built in the browser (also on a phone); the files are only read
@@ -15,7 +15,7 @@
   var DIRS=['1_Verkauf','2_Einkauf','3_Werkstattbedarf','4_Abonnements'];
   var SICK='5_Krankmeldungen', BANK='6_Kontoauszuege';
   // Subscriptions are recognised by the provider in the file name (archive names: date_provider_number).
-  var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|supabase|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1)(_|\.|$)/i;
+  var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|supabase|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1|verisure)(_|\.|$)/i;
   var SALES={'henry-rechnungen':1,'henry-gutschriften':1};
 
   function pad(n){ return String(n).padStart(2,'0'); }
@@ -110,7 +110,7 @@
       '1_Verkauf          Rechnungen der Werkstatt, Barverkaufsrechnungen, Rechnungen des Onlineshops, Gutschriften',
       '2_Einkauf          Rechnungen und Gutschriften der Lieferanten für Ware',
       '3_Werkstattbedarf  Belege für Werkstattbedarf (Kraftstoff, Werkzeug, Verbrauchsmaterial)',
-      '4_Abonnements      Software, Server und Telefon',
+      '4_Abonnements      Software, Server, Telefon und Alarmanlage',
       '5_Krankmeldungen   Krankmeldungen und Liste der Krankentage (nur in Monaten mit Krankheit)',
       '6_Kontoauszuege    Kontoauszüge der Bank (soweit im Archiv)', '',
       'Hinweise:' ].concat(

@@ -2978,6 +2978,7 @@ assert(/p:\s*null/.test(coreSrc),'core.js seed users now start with no password 
         const B=AP.plan({kontoauszuege:[{name:'2026-11-30_Kontoauszug_100200_Nr-011.pdf'},{name:'2026-12-31_Kontoauszug_100200_Nr-012.pdf'}]},'2026-11','2026-12').entries;
         assert(B.map(x=>x.month+'/'+x.dir).join()==='2026-11/6_Kontoauszuege,2026-12/6_Kontoauszuege' && /6_Kontoauszuege/.test(AP.readme(AP.plan({},'2026-11','2026-12'),{name:'X'},'2027-01-01')), 'advisor pack: bank statements of every month in 6_Kontoauszuege (owner 01.01.2027)'); }
       assert(AP.plan({'ausgaben':[{name:'2026-12-24_Supabase_Invoice-PNWXEU-00005.pdf'}]},'2026-12','2026-12').entries[0].dir==='4_Abonnements', 'advisor pack: Supabase is a subscription (month end 31.12.2026)');
+      assert(AP.plan({'ausgaben':[{name:'2026-12-16_Verisure_Rechnung-1.pdf'}]},'2026-12','2026-12').entries[0].dir==='4_Abonnements', 'advisor pack: the alarm system is a subscription (owner 01.01.2027)');
       const names=[]; let zipped=null;
       await AP.build({plan:P, rootName:'Belege_X_2026-10_bis_2026-12', readme:AP.readme(P,{name:'Tabah'},'2026-12-20'), zip:f=>{ zipped=f; return new Uint8Array(3); }, read:async(s,n)=>{ names.push(s+'/'+n); return new Uint8Array([1]); }});
       const zn=zipped.map(f=>f.name);
