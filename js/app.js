@@ -453,6 +453,9 @@ async function teiltoolExact(v){
   finally{ clearTimeout(timer); }
 }
 function openTeiltool(vehicleId, invId){
+  // Owner 01.01.2027: a workshop orders with its own account inside the program, not in the public shop. With an
+  // invoice open the shop stays, its cart comes back into that invoice.
+  if(!invId && !(vehicleId && typeof vehicleId==='object') && !isDev() && WP.Katalog && roleCan('ttKatalog')) return WP.Katalog.open(vehicleId||'');
   const plain=teiltoolOpenUrl(vehicleId, invId);
   const v=vehicleId && typeof vehicleId==='object' ? vehicleId : (vehicleId && typeof vehicleOf==='function' ? vehicleOf(vehicleId) : null);
   // In the installed iPhone app an empty window cannot be sent on to the shop.
@@ -463,6 +466,7 @@ function openTeiltool(vehicleId, invId){
   teiltoolExact(v).then(car=>{ tab.location.replace(car ? teiltoolOpenUrl(car, invId) : plain); });
 }
 function openPartsShop(){
+  if(!isDev() && WP.Katalog && roleCan('ttKatalog')) return WP.Katalog.open('');
   const u=shopUrl();
   if(!u){ toast('Shop-URL in Einstellungen eintragen'); return; }
   window.open(u,'_blank','noopener');
