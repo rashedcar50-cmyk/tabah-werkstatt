@@ -5,6 +5,7 @@
 //   3_Werkstattbedarf  receipts for workshop needs (fuel, tools, consumables)
 //   4_Abonnements      software, server and telephone subscriptions
 //   5_Krankmeldungen   sick notes and the list of sick days (only months that have some; owner 31.12.2026)
+//   6_Kontoauszuege    bank statements (only months that have one; owner 01.01.2027)
 // plus LIESMICH.txt and 00_Uebersicht.csv. Built in the browser (also on a phone); the files are only read
 // from the archive, nothing is changed there. Works offline from the bucket listing the page already has.
 (function(W){
@@ -12,7 +13,7 @@
   var BUCKET='workshop-receipts';
   var MONTHS=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
   var DIRS=['1_Verkauf','2_Einkauf','3_Werkstattbedarf','4_Abonnements'];
-  var SICK='5_Krankmeldungen';
+  var SICK='5_Krankmeldungen', BANK='6_Kontoauszuege';
   // Subscriptions are recognised by the provider in the file name (archive names: date_provider_number).
   var SUBSCRIPTION=/(^|_)(anthropic|github|render|hetzner|supabase|tecalliance|openai|google|microsoft|adobe|shopify|apple|ionos|strato|telekom|vodafone|winsim|o2|1und1)(_|\.|$)/i;
   var SALES={'henry-rechnungen':1,'henry-gutschriften':1};
@@ -74,6 +75,7 @@
           if(SUBSCRIPTION.test(x.name)){ dir='4_Abonnements'; kind='Abonnement '+supplierOf(x.name); }
           else { dir='3_Werkstattbedarf'; kind='Werkstattbedarf '+supplierOf(x.name); }
         }
+        else if(section==='kontoauszuege'){ dir=BANK; kind='Kontoauszug'; }
         if(dir) entries.push({section:section, name:x.name, month:ym, dir:dir, kind:kind, size:size});
       });
     });
@@ -109,7 +111,8 @@
       '2_Einkauf          Rechnungen und Gutschriften der Lieferanten für Ware',
       '3_Werkstattbedarf  Belege für Werkstattbedarf (Kraftstoff, Werkzeug, Verbrauchsmaterial)',
       '4_Abonnements      Software, Server und Telefon',
-      '5_Krankmeldungen   Krankmeldungen und Liste der Krankentage (nur in Monaten mit Krankheit)', '',
+      '5_Krankmeldungen   Krankmeldungen und Liste der Krankentage (nur in Monaten mit Krankheit)',
+      '6_Kontoauszuege    Kontoauszüge der Bank (soweit im Archiv)', '',
       'Hinweise:' ].concat(
       cash?['- Barverkaufsrechnungen fassen die Barverkäufe einer Kalenderwoche zusammen (KW im Dateinamen). Sie liegen im Monat der Verkaufswoche; das Rechnungsdatum kann später liegen.']:[],
       shop?['- Stornierte Onlineshop-Bestellungen: Die Datei enthält die Rechnung und auf Seite 2 die Stornorechnung.']:[],
@@ -156,7 +159,7 @@
     if(box.getAttribute('data-open')==='1'){ box.innerHTML=''; box.setAttribute('data-open','0'); return; }
     box.setAttribute('data-open','1');
     box.innerHTML='<div class="card" style="margin-top:8px"><b>'+e(L('Paket für den Steuerberater','ملف المحاسب'))+'</b>'+
-      '<p class="muted">'+e(L('Alle Belege des Zeitraums als ZIP: je Monat Verkauf, Einkauf, Werkstattbedarf, Abonnements und Krankmeldungen.','كل فواتير الفترة بملف ZIP: لكل شهر مبيعات ومشتريات ومستلزمات ورشة واشتراكات، ومعها المرضيات.'))+'</p>'+
+      '<p class="muted">'+e(L('Alle Belege des Zeitraums als ZIP: je Monat Verkauf, Einkauf, Werkstattbedarf, Abonnements, Krankmeldungen und Kontoauszüge.','كل فواتير الفترة بملف ZIP: لكل شهر مبيعات ومشتريات ومستلزمات ورشة واشتراكات، ومعها المرضيات.'))+'</p>'+
       '<div class="toolbar"><label>'+e(L('Von','من'))+' <input type="month" id="apFrom" value="'+defaultFrom()+'"></label>'+
       '<label>'+e(L('Bis','إلى'))+' <input type="month" id="apTo" value="'+thisMonth()+'"></label>'+
       '<button type="button" class="btn" id="apGo">'+e(L('ZIP erstellen','إنشاء الملف'))+'</button></div>'+

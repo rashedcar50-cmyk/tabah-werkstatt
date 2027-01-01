@@ -23,6 +23,7 @@
     'einkauf':['Einkauf (Lieferantenrechnungen)','مشتريات (فواتير الموردين)'],
     'ausgaben':['Ausgaben (Werkstattbedarf)','مصروفات (لوازم الورشة)'],
     'krankmeldungen':['Krankmeldungen','المرضيات'],
+    'kontoauszuege':['Kontoauszüge (Bank)','كشوف حساب البنك'],
     'eigene':['Eigene Dateien','ملفات أخرى']
   };
   function title(folder){ var t=TITLES[folder]; return t?L(t[0],t[1]):folder; }
@@ -45,6 +46,24 @@
       .map(function(m){ return {month:m, files:g[m].slice().sort(function(a,b){ return a.name.localeCompare(b.name); })}; });
   }
   function safeName(n){ return String(n||'datei').normalize('NFKD').replace(/[^\w.\-]+/g,'_').replace(/^_+/,'').slice(-90)||'datei'; }
+  // Owner 01.01.2027: bank statements go to the tax advisor too. A file with «Kontoauszug» in its name gets its own
+  // section and is filed under the month it covers, so that js/advisor-pack.js finds it:
+  // 100200_2026_Nr.012_Kontoauszug_vom_2026.12.31_….pdf -> 2026-12-31_Kontoauszug_100200_Nr-012.pdf
+  // The number of a monthly statement is its month (a statement for November can carry the date 1 December).
+  // '' when the name is no statement or has no date; such a file stays an own file.
+  function statementName(n){
+    n=String(n||''); if(!/kontoauszug/i.test(n)) return '';
+    var d=/((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])[-_.](0[1-9]|[12]\d|3[01])(?!\d)/.exec(n); if(!d) return '';
+    var ext=(/\.(pdf|jpe?g|png|webp)$/i.exec(n)||[])[1]; if(!ext) return '';
+    var acc=(/(?:^|[_-])(\d{5,10})_(?:19|20)\d{2}_Nr/i.exec(n)||[])[1], nr=/((?:19|20)\d{2})_Nr\.?_?(\d{1,3})(?!\d)/i.exec(n);
+    var y=+d[1], m=+d[2], day=+d[3];
+    if(nr && +nr[2]>=1 && +nr[2]<=12){
+      var gap=(y*12+m)-(+nr[1]*12+ +nr[2]);
+      if(gap===1 && day<=7){ y=+nr[1]; m=+nr[2]; day=new Date(Date.UTC(y,m,0)).getUTCDate(); }
+    }
+    var p=function(x){ return String(x).padStart(2,'0'); };
+    return y+'-'+p(m)+'-'+p(day)+'_Kontoauszug'+(acc?'_'+acc:'')+(nr?'_Nr-'+nr[2]:'')+'.'+ext.toLowerCase();
+  }
   function allowed(){ return typeof roleCan==='function' ? roleCan('important') : false; }
 
   async function listAll(cid){
@@ -79,13 +98,13 @@
   }
   async function upload(files){
     var cid=state.company; if(!cid||!files||!files.length) return;
-    var ok=0, fail=0;
+    var ok=0, fail=0, twice=0;
     for(var i=0;i<files.length;i++){
-      var f=files[i], path=root(cid)+'/eigene/'+Date.now()+'-'+safeName(f.name);
+      var f=files[i], st=statementName(f.name), path=root(cid)+(st?'/kontoauszuege/'+st:'/eigene/'+Date.now()+'-'+safeName(f.name));
       var r=await sb().storage.from(BUCKET).upload(path,f,{contentType:f.type||'application/octet-stream',upsert:false});
-      if(r.error) fail++; else ok++;
+      if(r.error){ fail++; if(st && /exist|duplicate/i.test(String(r.error.message||''))) twice++; } else ok++;
     }
-    toast(L(ok+' Datei(en) gespeichert'+(fail?' · '+fail+' fehlgeschlagen':''), 'حُفظ '+ok+(fail?' · فشل '+fail:'')));
+    toast(L(ok+' Datei(en) gespeichert'+(fail-twice?' · '+(fail-twice)+' fehlgeschlagen':'')+(twice?' · '+twice+' Kontoauszug schon vorhanden':''), 'حُفظ '+ok+(fail-twice?' · فشل '+(fail-twice):'')+(twice?' · '+twice+' كشف موجود من قبل':'')));
     load();
   }
   function draw(){
@@ -148,7 +167,7 @@
     var cid=session&&session.company&&session.company.id;
     if(state.company!==cid || state.folders===null){ state.folders=null; state.files={}; load(); } else draw();
   }
-  WP.ImportantInfo={refresh:function(){ state.folders=null; state.files={}; }, root:root, safeName:safeName, title:title, yearOf:yearOf, byYear:byYear, monthOf:monthOf, byMonth:byMonth, BUCKET:BUCKET};
+  WP.ImportantInfo={refresh:function(){ state.folders=null; state.files={}; }, root:root, safeName:safeName, statementName:statementName, title:title, yearOf:yearOf, byYear:byYear, monthOf:monthOf, byMonth:byMonth, BUCKET:BUCKET};
   WP.pages=WP.pages||{}; WP.pages.important=page;
   if(typeof module!=='undefined' && module.exports) module.exports=WP.ImportantInfo;
 })(typeof window!=='undefined'?window:globalThis);

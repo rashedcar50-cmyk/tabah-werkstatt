@@ -156,7 +156,7 @@
     if(!ts.legalForm) out.push({level:'warn', code:'form', text:'Rechtsform der Werkstatt ist nicht gewählt (oben auf dieser Seite).'});
     if(ts.method==='ist') out.push({level:'warn', code:'ist', text:'Istversteuerung gewählt: das Programm ordnet Rechnungen nach Rechnungsdatum, nicht nach Zahlungseingang. Unbezahlte Rechnungen vor der Voranmeldung abziehen.'});
     if(ts.yearly==='bilanz') out.push({level:'info', code:'bilanz', text:'UG/GmbH: Jahresabschluss (Bilanz und GuV) mit E-Bilanz und Offenlegung ist Pflicht; eine EÜR ist nicht zulässig. Diese Seite liefert nur die Vorbereitung.'});
-    out.push({level:'info', code:'bank', text:'Kontoauszüge sind nicht im Programm – bitte der Steuerberatung zusätzlich senden.'});
+    out.push({level:'info', code:'bank', text:'Kontoauszüge bitte unter «Wichtige Informationen» hinzufügen: dann liegen sie im Paket für den Steuerberater.'});
     out.push({level:'info', code:'keep', text:'Rechnungen und Buchungsbelege 8 Jahre aufbewahren (§ 147 AO, § 14b UStG).'});
     return out;
   }
