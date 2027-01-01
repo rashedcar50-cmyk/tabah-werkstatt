@@ -37,6 +37,7 @@ No workshop, membership, user or sample rows are seeded. Existing membership pro
 | 0028_werkstatt_ai_identity.sql | PostgREST identity binding and effective ACL checks. PostgreSQL 16+, same migration administrator, WAI off. |
 | 0029_werkstatt_ai_limits.sql | Limits shared by all workers (admissions per 60 s, open reservations, live nonces per actor) in one private `capacity` row, and bounded cleanup of expired nonces and stale throttle rows for every actor. No default row: without it nothing new is admitted. Same migration administrator as 0028, WAI off. |
 | 0030_werkstatt_ai_invariants.sql | Command-specific policies with a pinned set, atomic nonce ceiling, settlement independent of capacity, reservation ceiling across periods, no writes while disabled, limit changes ordered after all running calls, operator routine `maintain`. Run after 0029, same administrator, WAI off. No row, key or schedule is created. |
+| 0057_workshop_orders.sql | DRAFT, not applied anywhere; needs the owner's yes. Parts orders of workshops in our own database instead of the shop (owner 01.01.2027): `tt_accounts`, `tt_orders`, `tt_order_lines`, `tt_line_sources` (supplier and purchase price, owner only), `tt_payments`. No table grants, only functions; orders need the signature of the Teiltool server (`private.tt_order_secret`, empty = no orders). Tested by tests/ws-orders-db.sh. Way back: ../rollback/0057_workshop_orders_rollback.sql, refuses once orders or payments exist. |
 
 ## Upgrading an existing workshop
 

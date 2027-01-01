@@ -84,6 +84,18 @@ jobs:
             echo "gültig: $f"
           done
 
+  workshop-orders-db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Workshop orders in a throwaway database
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash tests/ws-orders-db.sh
+
   werkstatt-ai-mock:
     needs: node
     runs-on: ubuntu-24.04
