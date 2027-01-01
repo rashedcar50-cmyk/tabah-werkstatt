@@ -737,6 +737,7 @@ function invoiceDesigner(kind='invoice', customerId='', existing=null, vehicleId
       addInvoiceRow({sku:hit.sku||sku,name:typed||hit.name,qty,price:hit.price,tax:invDefTax(),kind});
       $('#katyHint').textContent=(hit.source||'OK')+' — '+hit.name;
       rememberKatyArticle(hit);
+      refreshInvoiceSums();                                   // the total stood at 0,00 until the next key press
     } else {
       const tax=invDefTax();
       const plain=()=>{
