@@ -205,7 +205,7 @@ function purchaseManualModal(){
   let getPurchaseReceipt=null;
   modal(t('manualBuyTitle'), `
     <div class="form-grid">
-      <div class="field"><label>${t('supplier')}</label><input id="p_supplier" placeholder="z.B. carparts-cat.com"></div>
+      <div class="field"><label>${t('supplier')}</label><input id="p_supplier" placeholder="z.B. Muster-Teile GmbH"></div>
       <div class="field"><label>${t('invNum')}</label><input id="p_inv"></div>
       <div class="field"><label>${t('date')}</label><input id="p_date" class="latnum" lang="de" inputmode="numeric" value="${todayISO()}" placeholder="2026-09-01"></div>
       <div class="field"><label>${t('total')}</label><input id="p_total" class="latnum" inputmode="decimal" lang="de" step="0.01" value="0"></div>

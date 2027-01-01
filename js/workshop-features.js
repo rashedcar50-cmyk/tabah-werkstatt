@@ -17,7 +17,7 @@
   ];
   const KEYS=FEATURES.map(f=>f[0]);
   // Always there, whatever was ticked: Teiltool is part of every workshop (owner 20.12.2026).
-  const ALWAYS=['dashboard','help','settings','company','ttBelege','ttKatalog'];
+  const ALWAYS=['dashboard','help','videos','settings','company','ttBelege','ttKatalog'];
   const state={cid:'', list:null, loaded:false, loading:false, ok:false, maxi:false, staff:false};
   // The app keeps `session` as a script variable, not on window.
   const cidNow=()=>{ try{ return (typeof session!=='undefined'&&session&&session.company&&session.company.id)||''; }catch(x){ return ''; } };
