@@ -1,9 +1,8 @@
 // Teiltool account of a workshop and the owner's page "Werkstatt-Bestellungen" (owner 20.12.2026).
-// When the platform owner creates a workshop he can open its Teiltool shop account in the same dialog, with the
-// margin he chooses: the shop customer gets the tag ws-m<margin> (code WS-M<margin>), and its cart then shows only
-// "Auf Rechnung bestellen" (no address or payment form). The orders of all workshops are listed here for the owner,
-// with supplier and purchase price; nothing is ever ordered from a supplier automatically.
-// Server: fahrzeugsuche/werkstattkonto.py (/wp/ws-konto, /wp/ws-bestellungen), platform owner only.
+// When the platform owner creates a workshop he can open its Teiltool account in the same dialog, with the margin he
+// chooses. Since 01.01.2027 (owner) account and orders are in our own database, not in the shop: page and functions in
+// js/werkstatt-bestellungen.js. Here: the fields of that dialog, the access mail, the list of the older orders that
+// went through the shop (fahrzeugsuche/werkstattkonto.py, /wp/ws-bestellungen) and the badge for new orders.
 (function(W){
   const WP=W.WP=W.WP||{};
   const API='https://teiltool-fahrzeugsuche.onrender.com';
@@ -48,7 +47,7 @@
         <div class="field span2"><label>${T('Lieferadresse: Straße und Nr.','عنوان التوصيل: الشارع والرقم')}</label><input id="${p}Str" value="${e(o.strasse||'')}"></div>
         <div class="field"><label>${T('PLZ','الرمز البريدي')}</label><input id="${p}Plz" inputmode="numeric" dir="ltr" value="${e(o.plz||'')}"></div>
         <div class="field"><label>${T('Ort','المدينة')}</label><input id="${p}Ort" value="${e(o.ort||'')}"></div>
-        <div class="field span2"><div class="hint">${T('Im Warenkorb sieht die Werkstatt dann nur «Auf Rechnung bestellen» – ohne Adresse und Zahlung. Ohne Lieferadresse nur Abholung. Der Shop sendet dabei keine E-Mail.','بالسلة بيظهر للورشة بس «اطلب على الحساب» بدون عنوان ولا دفع. بدون عنوان توصيل بيكون استلام من المحل بس. المتجر ما بيبعت أي إيميل.')}</div></div>
+        <div class="field span2"><div class="hint">${T('Die Werkstatt bestellt dann im Programm unter «Teiltool-Katalog» auf Rechnung, mit ihrem eigenen Zugang. Ohne Lieferadresse nur Abholung.','الورشة بتطلب من جوا البرنامج من «كتالوج Teiltool» على الحساب، بدخولها نفسه. بدون عنوان توصيل: استلام من المحل بس.')}</div></div>
       </div></div>`;
   }
   function bindFields(idp){
@@ -71,12 +70,9 @@
     if(tel&&!/^[0-9+ ()\/-]{5,30}$/.test(tel)) return {error:T('Die Telefonnummer ist nicht gültig.','رقم الهاتف غير صحيح.')};
     return {on:true,marge,telefon:tel,adresse:(str||plz||ort)?{strasse:str,plz,ort,land:'DE'}:null};
   }
-  async function createAccount(email,firma,f){
-    const body={email,firma,marge:f.marge};
-    if(f.adresse) body.adresse=f.adresse;
-    if(f.telefon) body.telefon=f.telefon;
-    const r=await api('/wp/ws-konto',body);
-    return r.ok?{ok:true,data:r.data}:{ok:false,text:errText(r)};
+  async function createAccount(companyId,f){
+    const r=await WP.WsOrders.openAccount(companyId,f);
+    return r.error?{ok:false,text:WP.WsOrders.errText(r.error)}:{ok:true,data:{neu:true,marge:f.marge,aufschlag:f.marge>34,adresse:f.adresse?'neu':'fehlt'}};
   }
   // One line for the confirmation after creating.
   function resultText(res){
@@ -86,28 +82,8 @@
     const addr=d.adresse==='neu'?T('Lieferadresse gespeichert.','انحفظ عنوان التوصيل.'):d.adresse==='vorhanden'?T('Vorhandene Adresse bleibt.','العنوان الموجود بقي كما هو.'):T('Ohne Lieferadresse: nur Abholung.','بدون عنوان توصيل: استلام من المحل بس.');
     return (d.neu?T('Teiltool-Konto angelegt','انفتح حساب Teiltool'):T('Vorhandenes Teiltool-Konto verknüpft','انربط حساب Teiltool الموجود'))+' · '+T('Marge','الربح')+' '+d.marge+' %'+(d.code?' ('+e(d.code)+')':d.aufschlag?T(' (über dem Shop-Preis)',' (فوق سعر المتجر)'):'')+'. '+addr;
   }
-  // Workshops page: open or repair the account of an existing workshop.
-  function accountModal(w){
-    const email=((w.logins||[])[0]||{}).email||'';
-    modal(T('Teiltool-Konto','حساب Teiltool'),`<p><b>${e(w.name||w.id)}</b></p>
-      <div class="field"><label>${T('E-Mail des Kontos','إيميل الحساب')}</label><input id="tkwMail" type="email" dir="ltr" autocomplete="off" value="${e(email)}"></div>
-      <div class="field"><label>${T('Name im Shop','الاسم بالمتجر')}</label><input id="tkwName" value="${e(w.name||'')}"></div>
-      ${fieldsHtml('tkw')}<div class="login-fail" id="tkwErr" role="alert"></div>`,async()=>{
-      const err=document.getElementById('tkwErr'), show=t=>{ if(err) err.textContent=t; toast(t); };
-      const mail=String(document.getElementById('tkwMail').value||'').trim(), name=String(document.getElementById('tkwName').value||'').trim();
-      if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(mail)) return show(T('Die E-Mail-Adresse ist nicht gültig.','الإيميل غير صحيح.'));
-      if(name.length<2) return show(T('Bitte den Namen angeben.','اكتب الاسم.'));
-      const f=readFields('tkw'); if(f.error) return show(f.error);
-      if(!f.on) return closeModal();
-      const btn=document.getElementById('msave'); if(btn) btn.disabled=true;
-      const res=await createAccount(mail,name,f);
-      if(btn) btn.disabled=false;
-      if(!res.ok) return show(res.text);
-      try{ audit('workshop.teiltool', name); }catch(x){}
-      closeModal(); toast(resultText(res));
-    },T('Speichern','حفظ'));
-    bindFields('tkw');
-  }
+  // Workshops page: open or change the account of an existing workshop.
+  function accountModal(w){ return WP.WsOrders.editAccount(w.id,w.name); }
 
   // ---- access of a workshop: user name + password, sent by mail on «send» (owner 21.12.2026)
   // opts: {companyId, name, email, intro (html), username, loadSaved}. With loadSaved the owner's saved copy
@@ -206,16 +182,21 @@
         <div class="toolbar" style="margin-top:6px"><a class="btn small" target="_blank" rel="noopener" href="https://admin.shopify.com/store/kfcjjs-ri/orders/${encodeURIComponent(o.id)}">${T('In Shopify öffnen','افتح في Shopify')}</a></div></div>`;
     }).join('');
     const notes=(state.notes||[]).length?`<div class="alert">${state.notes.map(e).join('<br>')}</div>`:'';
-    host.innerHTML=head(T('Werkstatt-Bestellungen','طلبات الورش'),`<div class="toolbar">${sel}<button class="btn" id="wsoReload" ${state.loading?'disabled':''}>↻ ${T('Aktualisieren','تحديث')}</button></div>`)+
+    host.innerHTML=(WP.WsOrders?WP.WsOrders.tabs('shop'):'')+head(T('Bestellungen aus dem Shop','طلبات من المتجر'),`<div class="toolbar">${sel}<button class="btn" id="wsoReload" ${state.loading?'disabled':''}>↻ ${T('Aktualisieren','تحديث')}</button></div>`)+
       `<p class="hint">${T('Bestellungen der Werkstätten aus dem Shop (auf Rechnung). Lieferant und Einkaufspreis sieht nur der Inhaber. Beim Lieferanten wird nie automatisch bestellt: Claude meldet neue Bestellungen, und Sie sagen, bei wem bestellt wird.','طلبات الورش من المتجر (على الحساب). المورد وسعر الشراء بيشوفهم المالك بس. ما بينطلب شي من المورد تلقائياً: Claude بيبعتلك تنبيه بالطلب الجديد وانت بتقلّه من أي مورد يطلب.')}</p>`+notes+body;
+    if(WP.WsOrders) WP.WsOrders.bindTabs(host);
     const d=document.getElementById('wsoDays'); if(d) d.onchange=()=>{ state.days=parseInt(d.value,10)||30; loadOrders(); };
     const re=document.getElementById('wsoReload'); if(re) re.onclick=loadOrders;
   }
-  function pageFn(){
-    if(!dev()){ toast(T('Nur für den Inhaber.','للمالك فقط.')); session.page='dashboard'; return render(); }
-    state.since=seen();                       // what was new when the page opened stays marked until it is left
+  // The page was opened: returns since when orders count as new, and remembers this visit.
+  function opened(){
+    const since=seen();
     markSeen(new Date().toISOString().replace(/\.\d+Z$/,'Z'));
     state.count=0;
+    return since;
+  }
+  function shopPage(){                        // orders that went through the shop
+    state.since=seen();
     draw();
     if(!state.loading) loadOrders();
   }
@@ -224,10 +205,10 @@
   async function check(){
     if(!dev()) return;
     state.checked=Date.now();
-    const r=await api('/wp/ws-bestellungen?tage=14');
-    if(!r.ok||!r.data) return;
+    const [r,own]=await Promise.all([api('/wp/ws-bestellungen?tage=14'), WP.WsOrders?WP.WsOrders.rpc('tt_owner_orders',{p_days:14}):{}]);
+    if((!r.ok||!r.data) && !own.data) return;
     const since=seen();
-    state.count=(r.data.bestellungen||[]).filter(o=>isNew(o,since)).length;
+    state.count=((r.data&&r.data.bestellungen)||[]).filter(o=>isNew(o,since)).length+(own.data||[]).filter(o=>WP.WsOrders.isNew(o,since)).length;
     paint();
   }
   function paint(){
@@ -249,11 +230,10 @@
       }
     }
   }
-  W.WP.pages=W.WP.pages||{}; W.WP.pages.wsOrders=pageFn;
   if(WP.hook){
     WP.hook('afterLogin',function(){ if(!dev()) return; check(); if(!state.timer) state.timer=setInterval(()=>{ if(document.visibilityState!=='hidden') check(); },600000); });
     WP.hook('afterRender',function(){ paint(); });
   }
-  WP.TTKonto={fieldsHtml,bindFields,readFields,createAccount,resultText,accountModal,accessModal,isNew,MIN,MAX,state};
+  WP.TTKonto={fieldsHtml,bindFields,readFields,createAccount,resultText,accountModal,accessModal,isNew,api,errText,opened,shopPage,MIN,MAX,state};
   if(typeof module!=='undefined' && module.exports) module.exports=WP.TTKonto;
 })(typeof window!=='undefined'?window:globalThis);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Workshop orders (0057) in a throwaway PostgreSQL: the whole migration chain, then invented workshops, orders and
+# Workshop orders (0057, 0058) in a throwaway PostgreSQL: the whole migration chain, then invented workshops, orders and
 # payments. Never touches a real project. Run as an unprivileged user with the PostgreSQL binaries on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,9 +28,9 @@ alter default privileges for role postgres in schema public grant all on tables 
 alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;
 SQL
-only57=supabase/migrations/0057_workshop_orders.sql
+orders="supabase/migrations/0057_workshop_orders.sql supabase/migrations/0058_workshop_orders_net.sql"
 # 0026-0034 and 0036+ of Werkstatt AI check their own signer set-up (tests/wai); nothing of it is used here.
-for f in supabase/migrations/00{01,02,03,04,05,06,07,08,09,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25}_*.sql "$only57"; do
+for f in supabase/migrations/00{01,02,03,04,05,06,07,08,09,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25}_*.sql $orders; do
   q -U postgres -f "$f" >/dev/null 2>"$work/err" || { echo "FAIL $f"; cat "$work/err"; exit 1; }
 done
 q -U supabase_admin -f tests/ws-orders-db.sql

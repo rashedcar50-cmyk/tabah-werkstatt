@@ -1,4 +1,4 @@
--- Checks for 0057, run by tests/ws-orders-db.sh. All workshops, users and parts are invented.
+-- Checks for 0057 and 0058, run by tests/ws-orders-db.sh. All workshops, users and parts are invented.
 \set ON_ERROR_STOP 1
 create schema test; grant usage on schema test to app, authenticated;
 create table test.ticket(n int primary key, b text, s text); grant select on test.ticket to app, authenticated;
@@ -52,7 +52,8 @@ begin
 
  -- without the secret nothing is accepted; then signatures
  perform test.ok(test.place_err('b1', test.body('w1','b1',100), 'aa')='55000', 'no secret: no order');
- update private.tt_order_secret set secret = extensions.digest('invented test secret','sha256');
+ perform test.ok(test.try('b1',$q$select public.tt_owner_key_set(repeat('ab',32))$q$)='42501' and test.try('a0',$q$select public.tt_owner_key_set('short')$q$)='22023', 'only the owner stores a key, and only a real one');
+ perform test.get('a0',$q$select to_jsonb(public.tt_owner_key_set(repeat('ab',32)))$q$);
  b := test.body('w1','b1',100);
  perform test.ok(test.place_err('b1', b, 'aa')='42501', 'wrong signature');
  perform test.ok(test.place_err('b1', replace(b,'100','1'), test.sign(b))='42501', 'a changed price breaks the signature');
@@ -64,9 +65,9 @@ begin
  perform test.ok((r->>'marge')::int=12, 'the server gets the margin');
  perform test.ok(test.try('b1', format('select public.tt_order_basis(%L,%s,%L)','w1',t,'aa'))='42501', 'the browser does not');
 
- -- an order: 2 x 100.10 + 5 deposit
+ -- an order: 2 x 100.10 + 5 deposit = 205.20 net, 38.99 VAT (the program's invoice gives the same)
  b := test.body('w1','b1',100.10,2,'abholung',req); r := test.place('b1', b);
- perform test.ok((r->>'ok')::boolean and r->>'bestellung'='W-1001' and (r->>'betrag')::numeric=205.20 and (r->>'verfuegbar')::numeric=794.80, 'order, total and rest of the limit');
+ perform test.ok((r->>'ok')::boolean and r->>'bestellung'='W-1001' and (r->>'netto')::numeric=205.20 and (r->>'betrag')::numeric=244.19 and (r->>'verfuegbar')::numeric=755.81, 'order, total and rest of the limit');
  perform test.ok((r->>'faellig')::date = private.tt_today()+7, 'due in 7 days');
  oid := (r->>'id')::uuid;
  r := test.place('b1', b); perform test.ok((r->>'id')::uuid=oid and (select count(*) from public.tt_orders)=1, 'the same request twice is one order');
@@ -91,15 +92,15 @@ begin
  -- overdue, payment, block lifted
  update public.tt_orders set due_on = private.tt_today()-1 where id=oid;
  perform test.ok(test.place('b1', test.body('w1','b1',10))->>'text' like '%überfällig%', 'overdue stops further orders');
- r := test.get('a0', format($q$select public.tt_owner_payment('w1',%L,205.20,'ueberweisung',%L)$q$, op, private.tt_today()));
- perform test.ok((r->>'ueberfaellig')::numeric=0 and (r->>'offen')::numeric=15, 'payment settles the oldest order first');
- r := test.get('a0', format($q$select public.tt_owner_payment('w1',%L,205.20,'ueberweisung',%L)$q$, op, private.tt_today()));
- perform test.ok((r->>'offen')::numeric=15 and (select count(*) from public.tt_payments)=1, 'the same payment twice books once');
+ r := test.get('a0', format($q$select public.tt_owner_payment('w1',%L,244.19,'ueberweisung',%L)$q$, op, private.tt_today()));
+ perform test.ok((r->>'ueberfaellig')::numeric=0 and (r->>'offen')::numeric=17.85, 'payment settles the oldest order first');
+ r := test.get('a0', format($q$select public.tt_owner_payment('w1',%L,244.19,'ueberweisung',%L)$q$, op, private.tt_today()));
+ perform test.ok((r->>'offen')::numeric=17.85 and (select count(*) from public.tt_payments)=1, 'the same payment twice books once');
  perform test.ok(test.try('a0', format($q$select public.tt_owner_payment('w1',%L,99,'ueberweisung',%L)$q$, op, private.tt_today()))='23505', 'its number cannot carry another amount');
  perform test.ok(test.try('a0', format($q$select public.tt_owner_payment('w1',gen_random_uuid(),10,'bar',%L)$q$, private.tt_today()))='23514', 'cash is refused here');
  perform test.ok((test.place('b1', test.body('w1','b1',10))->>'ok')::boolean, 'paid: may order again');
- r := test.get('a0', format($q$select public.tt_owner_payment('w1',gen_random_uuid(),-205.20,'lastschrift',%L)$q$, private.tt_today()));
- perform test.ok((r->>'ueberfaellig')::numeric=205.20, 'a returned direct debit opens it again');
+ r := test.get('a0', format($q$select public.tt_owner_payment('w1',gen_random_uuid(),-244.19,'lastschrift',%L)$q$, private.tt_today()));
+ perform test.ok((r->>'ueberfaellig')::numeric=244.19, 'a returned direct debit opens it again');
 
  -- lines and status
  select id into line from public.tt_order_lines where order_id=oid and pos=1;
@@ -109,7 +110,7 @@ begin
  perform test.ok(test.try('a0', format($q$select public.tt_owner_order_set(%L,'storniert')$q$, oid))='55000', 'an order with an invoice is not cancelled');
  perform test.ok(test.try('a0', format($q$select public.tt_owner_order_set(%L,null,'RE-TEST-2')$q$, oid))='55000', 'its invoice number does not change');
  perform test.get('c1',$q$select to_jsonb(1)$q$); r := test.place('c1', test.body('w2','c1',100));
- perform test.ok((test.get('c1',$q$select public.tt_my_account('w2')$q$)->>'offen')::numeric=105, 'open amount of the other workshop');
+ perform test.ok((test.get('c1',$q$select public.tt_my_account('w2')$q$)->>'offen')::numeric=124.95, 'open amount of the other workshop');
  perform test.get('a0', format($q$select public.tt_owner_order_set(%L,'storniert')$q$, r->>'id'));
  perform test.ok((test.get('c1',$q$select public.tt_my_account('w2')$q$)->>'offen')::numeric=0, 'a cancelled order no longer counts');
  perform test.ok(test.try('a0', format($q$select public.tt_owner_order_set(%L,'neu')$q$, r->>'id'))='55000', 'cancelled stays cancelled');
@@ -118,7 +119,7 @@ begin
  insert into public.workshop_access(company_id,plan,trial_ends_at) values ('w2','locked',now()-interval '1 day');
  perform test.ok(test.try('c1',$q$select public.tt_my_account('w2')$q$)='42501' and test.place_err('c1', test.body('w2','c1',10))='42501', 'a locked workshop is refused');
 
- -- two tickets for the parallel check: 600 each, limit 1000, nothing open
+ -- two tickets for the parallel check: about 600 each, limit 1000, nothing open
  perform test.get('a0', format($q$select public.tt_owner_payment('w1',gen_random_uuid(),%s,'ueberweisung',%L)$q$, (select (private.tt_balance('w1')).open), private.tt_today()));
- insert into test.ticket select g, x.b, test.sign(x.b) from generate_series(1,2) g cross join lateral (select test.body('w1','b1',595+0*g) as b) x;
+ insert into test.ticket select g, x.b, test.sign(x.b) from generate_series(1,2) g cross join lateral (select test.body('w1','b1',500+0*g) as b) x;
 end $$;

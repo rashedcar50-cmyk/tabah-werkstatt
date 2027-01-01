@@ -10,7 +10,7 @@
   const WP=W.WP=W.WP||{};
   const state={vehicle:null, kbaHits:[], cats:null, catQ:'', cat:null, items:[], page:1, totalPages:0, mode:'',
     number:'', loading:'', error:'', note:'', avail:{}, availError:'', qty:{}, onlyAvail:false, cart:{}, info:null,
-    konto:null, kontoAt:0, lieferung:'abholung', notiz:'', ordering:false, done:null};
+    konto:null, kontoAt:0, lieferung:'abholung', notiz:'', ordering:false, done:null, request:null};
 
   const lang=()=>{ try{ return (db.settings||{}).uiLang==='ar'?'ar':'de'; }catch(x){ return 'de'; } };
   const L=(de,ar)=>lang()==='ar'?ar:de;
@@ -144,6 +144,24 @@
     const r=await call('/wp/katalog/konto', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+tok}, body:'{}'});
     if(r.ok && r.data){ state.konto=r.data; state.kontoAt=Date.now(); if(state.konto.konto && !state.konto.adresse) state.lieferung='abholung'; draw(); }
   }
+  // One id per order: the same cart sent again after a lost answer is the order that is already stored, not a second one.
+  function requestId(lines){
+    const key=JSON.stringify([lines,state.lieferung]);
+    if(!state.request || state.request.key!==key) state.request={key, id:newId()};
+    return state.request.id;
+  }
+  function newId(){
+    if(W.crypto&&crypto.randomUUID) return crypto.randomUUID();
+    const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=b[6]&15|64; b[8]=b[8]&63|128;
+    return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('');
+  }
+  // Own orders (server answer "eigene"): VAT on the net sum, like the invoice.
+  const own=()=>!!(state.konto&&state.konto.eigene);
+  function total(){
+    const s=cartSum(state.cart); if(!own()) return s;
+    const netto=Math.round((s.netto+(state.konto.konto&&state.lieferung==='versand'?Number(state.konto.versand_netto)||0:0))*100)/100;
+    return {netto, brutto:Math.round(netto*119+Number.EPSILON*100)/100};
+  }
   function orderError(r){
     const d=r&&r.data||{};
     if(d.message && [400,409,422].includes(r.status)) return d.message;
@@ -151,11 +169,11 @@
   }
   function confirmOrder(){
     const lines=orderLines(state.cart); if(!lines.length) return;
-    const sum=cartSum(state.cart), k=state.konto||{};
+    const sum=total(), k=state.konto||{};
     modal(L('Auf Rechnung bestellen','اطلب على الحساب'),
       '<p>'+lines.length+' '+e(L('Artikel','قطعة'))+' · '+money(sum.netto)+' '+e(L('netto','صافي'))+' · '+money(sum.brutto)+' '+e(L('brutto','شامل الضريبة'))+'</p>'+
       '<p>'+e(state.lieferung==='versand'?L('Versand an Ihre Lieferadresse','شحن لعنوان التوصيل تبعك'):L('Abholung: Hans-Koch-Ring 12, 21493 Schwarzenbek','استلام من: Hans-Koch-Ring 12, 21493 Schwarzenbek'))+'</p>'+
-      '<p class="muted">'+e(L('Altteilpfand und Versand kommen dazu. Zahlbar in '+(k.zahlungsziel||7)+' Tagen; die Rechnung kommt per E-Mail.','بينضاف عربون القطع القديمة والشحن. الدفع خلال '+(k.zahlungsziel||7)+' أيام، والفاتورة بتوصل بالإيميل.'))+'</p>',
+      '<p class="muted">'+e(own()?L('Ein Altteilpfand kommt bei einigen Teilen dazu. Zahlbar in '+(k.zahlungsziel||7)+' Tagen.','بعض القطع بينضاف عليها عربون القطعة القديمة. الدفع خلال '+(k.zahlungsziel||7)+' أيام.'):L('Altteilpfand und Versand kommen dazu. Zahlbar in '+(k.zahlungsziel||7)+' Tagen; die Rechnung kommt per E-Mail.','بينضاف عربون القطع القديمة والشحن. الدفع خلال '+(k.zahlungsziel||7)+' أيام، والفاتورة بتوصل بالإيميل.'))+'</p>',
       ()=>{ closeModal(); placeOrder(); }, L('Jetzt bestellen','اطلب هلق'));
   }
   async function placeOrder(){
@@ -164,12 +182,13 @@
     const tok=await bearer(); if(!tok){ toast(L('Bitte neu anmelden.','سجّل الدخول من جديد.')); return; }
     state.ordering=true; state.done=null; draw();
     const r=await call('/wp/katalog/bestellen', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+tok},
-      body:JSON.stringify({lines, lieferung:state.lieferung, notiz:String(state.notiz||'').slice(0,300)})});
+      body:JSON.stringify({lines, request:requestId(lines), lieferung:state.lieferung, notiz:String(state.notiz||'').slice(0,300)})});
     state.ordering=false;
     if(r.ok && r.data && r.data.ok){
-      state.done=r.data; state.cart={}; state.notiz='';
+      state.done=r.data; state.cart={}; state.notiz=''; state.request=null;
       toast(L('Bestellung '+r.data.bestellung+' aufgegeben.','انطلبت الطلبية '+r.data.bestellung+'.'));
       loadKonto(true);
+      if(r.data.eigene && WP.WsOrders) WP.WsOrders.loadMine();
     } else { toast(orderError(r)); state.done={error:orderError(r)}; }
     draw();
   }
@@ -319,29 +338,30 @@
     if(d.error) return '<div class="card alert">'+e(d.error)+'</div>';
     return '<div class="card" style="border:2px solid #1f7a3a"><b>✓ '+e(L('Bestellung','الطلبية'))+' '+e(d.bestellung)+'</b><br>'+
       e(L('Betrag','المبلغ'))+': '+money(d.betrag)+' · '+e(L('zahlbar bis','الدفع لحد'))+' <bdi dir="ltr">'+e(String(d.faellig||'').split('-').reverse().join('.'))+'</bdi><br>'+
-      '<span class="muted">'+e(L('Die Rechnung kommt per E-Mail. Noch verfügbar: ','الفاتورة بتوصل بالإيميل. الباقي من الحد: '))+money(d.verfuegbar)+'</span></div>';
+      '<span class="muted">'+e(d.eigene?L('Sie finden die Bestellung unter «Meine Bestellungen». Noch verfügbar: ','بتلاقي الطلبية تحت «طلباتي». الباقي من الحد: '):L('Die Rechnung kommt per E-Mail. Noch verfügbar: ','الفاتورة بتوصل بالإيميل. الباقي من الحد: '))+money(d.verfuegbar)+'</span></div>';
   }
   function accountBox(){
     const k=state.konto;
+    if(k && k.eigene && !k.konto) return '<div class="alert" style="margin:8px 0">'+e(L('Mit diesem Zugang ist noch keine Bestellung möglich. Bitte wenden Sie sich an Teiltool24.','هالحساب لسا ما بيقدر يطلب. تواصل مع Teiltool24.'))+'</div>';
     if(!k || !k.konto) return '';
     if(k.gesperrt) return '<div class="alert" style="margin:8px 0">'+e(k.grund||L('Kauf auf Rechnung ist gerade gesperrt.','الشراء على الحساب موقوف هلق.'))+'</div>';
     return '<div style="border-top:1px solid #eee;margin-top:8px;padding-top:8px">'+
       '<div class="form-grid"><div class="field"><label>'+e(L('Lieferung','التسليم'))+'</label><select id="tkLief" style="width:auto">'+
       '<option value="abholung"'+(state.lieferung==='abholung'?' selected':'')+'>'+e(L('Abholung','استلام من المحل'))+'</option>'+
-      (k.adresse?'<option value="versand"'+(state.lieferung==='versand'?' selected':'')+'>'+e(L('Versand','شحن'))+'</option>':'')+'</select></div>'+
+      (k.adresse?'<option value="versand"'+(state.lieferung==='versand'?' selected':'')+'>'+e(k.eigene?L('Lieferung','توصيل')+' ('+eur(k.versand_netto)+' '+L('netto','صافي')+')':L('Versand','شحن'))+'</option>':'')+'</select></div>'+
       '<div class="field"><label>'+e(L('Notiz (z. B. Kennzeichen)','ملاحظة (مثلاً رقم السيارة)'))+'</label><input id="tkNotiz" maxlength="300" value="'+e(state.notiz)+'"></div></div>'+
       '<p class="muted" style="font-size:12px;margin:4px 0">'+e(L('Noch verfügbar auf Rechnung: ','الباقي من حد الشراء على الحساب: '))+money(k.verfuegbar)+'</p>'+
       '<button type="button" class="btn primary" id="tkOrder"'+(state.ordering?' disabled':'')+'>'+e(state.ordering?L('Wird bestellt …','عم ينطلب …'):L('Auf Rechnung bestellen','اطلب على الحساب'))+'</button></div>';
   }
   function cartBox(){
     const keys=Object.keys(state.cart); if(!keys.length) return doneBox();
-    const sum=cartSum(state.cart);
+    const sum=total();
     return '<div class="card" style="border:2px solid #1f7a3a"><h3 style="margin-top:0">'+e(L('Warenkorb','السلة'))+' ('+keys.length+')</h3>'+
       keys.map(v=>{ const c=state.cart[v]; return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #eee;padding:4px 0"><span>'+c.qty+' × '+e(c.title)+'</span><span>'+money(c.price.netto*c.qty)+' <button type="button" class="btn small ghost" data-tk-del="'+e(v)+'">✕</button></span></div>'; }).join('')+
       '<p><b>'+e(L('Summe','المجموع'))+': '+money(sum.netto)+' '+e(L('netto','صافي'))+'</b> <span class="muted">· '+money(sum.brutto)+' '+e(L('brutto','شامل الضريبة'))+'</span></p>'+
       accountBox()+
-      '<div class="toolbar" style="gap:8px;margin-top:8px"><button type="button" class="btn '+(state.konto&&state.konto.konto?'':'primary')+'" id="tkCartGo">'+e(L('Im Teiltool24-Shop bestellen','اطلب من متجر Teiltool24'))+'</button><button type="button" class="btn ghost" id="tkCartClear">'+e(L('Leeren','فضّي السلة'))+'</button></div>'+
-      '<p class="muted" style="font-size:12px;margin-bottom:0">'+e(L('«Im Shop bestellen» öffnet den Teiltool24-Warenkorb mit diesen Teilen (ersetzt den bisherigen Warenkorb); dort mit der E-Mail anmelden. Das Altteilpfand ergänzt der Shop.','«اطلب من المتجر» بيفتح سلة Teiltool24 بهالقطع (بتحل محل السلة القديمة) وبتسجّل دخول هناك بالإيميل. عربون القطع القديمة بيضيفه المتجر لحاله.'))+'</p></div>';
+      '<div class="toolbar" style="gap:8px;margin-top:8px">'+(own()?'':'<button type="button" class="btn '+(state.konto&&state.konto.konto?'':'primary')+'" id="tkCartGo">'+e(L('Im Teiltool24-Shop bestellen','اطلب من متجر Teiltool24'))+'</button>')+'<button type="button" class="btn ghost" id="tkCartClear">'+e(L('Leeren','فضّي السلة'))+'</button></div>'+
+      (own()?'':'<p class="muted" style="font-size:12px;margin-bottom:0">'+e(L('«Im Shop bestellen» öffnet den Teiltool24-Warenkorb mit diesen Teilen (ersetzt den bisherigen Warenkorb); dort mit der E-Mail anmelden. Das Altteilpfand ergänzt der Shop.','«اطلب من المتجر» بيفتح سلة Teiltool24 بهالقطع (بتحل محل السلة القديمة) وبتسجّل دخول هناك بالإيميل. عربون القطع القديمة بيضيفه المتجر لحاله.'))+'</p>')+'</div>';
   }
   function draw(){
     const c=document.getElementById('content'); if(!c || session.page!=='ttKatalog') return;
@@ -351,8 +371,9 @@
       (state.loading?'<div class="card muted">'+e(state.loading)+'</div>':'')+
       (state.error?'<div class="card alert">'+e(state.error)+'</div>':'')+
       (state.note?'<div class="card muted">'+e(state.note)+'</div>':'')+
-      listBox();
+      listBox()+(own()&&WP.WsOrders?WP.WsOrders.mineHtml():'');
     bind(c);
+    if(WP.WsOrders) WP.WsOrders.bindMine();
   }
   function toResults(){ const h=document.getElementById('tkList'); if(h&&h.scrollIntoView) try{ h.scrollIntoView({behavior:'smooth', block:'start'}); }catch(x){} }
   function bind(c){
@@ -367,7 +388,7 @@
     if($('tkMore')) $('tkMore').onclick=()=>loadParts(state.cat, state.page+1);
     if($('tkCartClear')) $('tkCartClear').onclick=()=>{ state.cart={}; draw(); };
     if($('tkCartGo')) $('tkCartGo').onclick=()=>{ const u=cartUrl(state.cart); if(u) W.open(u,'_blank','noopener'); };
-    if($('tkLief')) $('tkLief').onchange=ev=>{ state.lieferung=ev.target.value==='versand'?'versand':'abholung'; };
+    if($('tkLief')) $('tkLief').onchange=ev=>{ state.lieferung=ev.target.value==='versand'?'versand':'abholung'; if(own()) draw(); };
     if($('tkNotiz')) $('tkNotiz').oninput=ev=>{ state.notiz=ev.target.value; };
     if($('tkOrder')) $('tkOrder').onclick=confirmOrder;
     c.querySelectorAll('[data-tk-hit]').forEach(b=>b.onclick=()=>{ const v=state.kbaHits[Number(b.getAttribute('data-tk-hit'))]; if(v) setVehicle({id:String(v.vehicleId), label:vehicleLabel(v)}); });
@@ -394,7 +415,7 @@
     if(vehicleId) fromOwnVehicle(vehicleId);
   }
 
-  WP.Katalog={status, statusText, leaves, findLeaves, cartUrl, cartSum, fixQty, oneSide, isPair, open, orderLines};
+  WP.Katalog={state, status, statusText, leaves, findLeaves, cartUrl, cartSum, fixQty, oneSide, isPair, open, orderLines};
   WP.pages=WP.pages||{}; WP.pages.ttKatalog=page;
   if(typeof module!=='undefined' && module.exports) module.exports=WP.Katalog;
 })(typeof window!=='undefined'?window:globalThis);

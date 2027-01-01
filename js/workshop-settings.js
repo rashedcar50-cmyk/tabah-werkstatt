@@ -42,7 +42,7 @@ function newWorkshopModal(){
       }catch(e){ err='offline'; }
       let shop=null;
       if(res && res.companyId && !res.kept && tk.on){
-        try{ shop=await WP.TTKonto.createAccount(email,brand||name,tk); }catch(e){ shop={ok:false,text:String(e&&e.message||e)}; }
+        try{ shop=await WP.TTKonto.createAccount(res.companyId,tk); }catch(e){ shop={ok:false,text:String(e&&e.message||e)}; }
       }
       if(btn) btn.disabled=false;
       if(!res || !res.companyId){
